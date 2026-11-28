@@ -154,6 +154,9 @@ class Company(models.Model):
         help_text="Auto-generated unique company ID (e.g. F@RS001). Employees use this to register.",
     )
 
+    primary_color = models.CharField(max_length=7, default='#87CEEB', blank=True)
+    secondary_color = models.CharField(max_length=7, default='#0284c5', blank=True)
+
     name = models.CharField(max_length=200)
     business_type = models.ForeignKey(BusinessType, on_delete=models.SET_NULL, null=True, related_name='companies')
     registration_number = models.CharField(max_length=100, unique=True, blank=True)

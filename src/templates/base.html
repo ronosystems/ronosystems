@@ -25,14 +25,42 @@
             --sidebar-width: 280px;
             --sidebar-collapsed: 70px;
 
-            --primary-color: {{ site_primary_color|default:"#2d5f7c" }};
-            --sidebar-bg: {{ site_accent_color|default:"#1e4e6d" }};
+            /* Check if we have a company AND it actually has a primary color set */
+            {% if current_company and current_company.primary_color %}
+                --primary-color: {{ current_company.primary_color }};
+                --sidebar-bg: {{ current_company.secondary_color|default:"#1e4e6d" }};
+            {% else %}
+                /* Fallback to System Settings */
+                --primary-color: {{ site_primary_color|default:"#2d5f7c" }};
+                --sidebar-bg: {{ site_accent_color|default:"#1e4e6d" }};
+            {% endif %}
+            
+            --accent-green:    #7bc043;
+            --border-green:    #66cc33;
+            --link-color:      #2a6496;
+            --soft-tint:       #eaf2f8;
+            --soft-tint-hover: #f0f7fa;
 
-            --sidebar-hover: color-mix(in srgb, var(--sidebar-bg) 80%, #000);
+            --sidebar-hover:   color-mix(in srgb, var(--sidebar-bg) 80%, #000);
+            --sidebar-active:  color-mix(in srgb, var(--sidebar-bg) 60%, #000);
             --secondary-color: color-mix(in srgb, var(--primary-color) 85%, #000);
-
             --text-light: #e0f7fa;
+
+            /* -- CONTENT AREA VARIABLES -- */
+            /* If company exists, use company colors. Else fallback to default */
+            {% if current_company %}
+                --content-primary: {{ current_company.primary_color|default:"#2d5f7c" }};
+                --content-secondary: {{ current_company.secondary_color|default:"#1e4e6d" }};
+            {% elif site_primary_color %}
+                --content-primary: {{ site_primary_color }};
+                --content-secondary: {{ site_accent_color|default:"#1e4e6d" }};
+            {% else %}
+                --content-primary: #2d5f7c;
+                --content-secondary: #1e4e6d;
+            {% endif %}
+
         }
+        
 
         * {
             margin: 0;
@@ -322,7 +350,8 @@
            TOP NAVBAR
         ============================================ */
         .top-navbar {
-            background: #fff;
+            background: var(--sidebar-bg);    /* was: #fff */
+            color: #fff;
             padding: 12px 30px;
             box-shadow: 0 2px 10px #fffcfc0d;
             border-top: 3px solid #000000;
@@ -338,12 +367,12 @@
         .top-navbar .page-title {
             font-size: 1.1rem;
             font-weight: 700;
-            color: #000000;
+            color: #fff;                      /* was: #000000 */
         }
 
         .top-navbar .page-title small {
             font-weight: 400;
-            color: #000000;
+            color: rgba(255,255,255,0.8);     /* was: #000000 */
             font-size: 0.85rem;
         }
 
@@ -362,13 +391,13 @@
             border-radius: 4px;
             transition: all 0.3s;
             text-decoration: none;
-            color: #000000;
-            border: 2px solid #ffffff;
+            color: #fff;                      /* was: #000000 */
+            border: 2px solid rgba(255,255,255,0.2);   /* was: #ffffff */
             box-shadow: 0 2px 10px #fffcfc0d;
         }
 
         .top-navbar .user-profile:hover {
-            background: #f8f9fa;
+            background: rgba(255,255,255,0.1);  /* was: #f8f9fa */
             border-color: var(--primary-color);
         }
 
@@ -397,12 +426,12 @@
         .top-navbar .user-profile .user-name {
             font-weight: 600;
             font-size: 0.9rem;
-            color: #000000;
+            color: #fff;                      /* was: #000000 */
         }
 
         .top-navbar .user-profile .user-role {
             font-size: 0.7rem;
-            color: #000000;
+            color: rgba(255,255,255,0.8);     /* was: #000000 */
         }
 
         .sidebar-toggle-mobile {
@@ -410,14 +439,14 @@
             background: none;
             border: none;
             font-size: 1.5rem;
-            color: #000000;
+            color: #fff;                      /* was: #000000 */
             cursor: pointer;
             padding: 5px 10px;
             border-radius: 4px;
             transition: background 0.3s;
         }
 
-        .sidebar-toggle-mobile:hover { background: #f0f2f5; }
+        .sidebar-toggle-mobile:hover { background: rgba(255,255,255,0.1); }   /* was: #f0f2f5 */
 
         /* ============================================
            CONTENT AREA
@@ -436,7 +465,8 @@
            FOOTER
         ============================================ */
         .footer {
-            background: #fff;
+            background: var(--sidebar-bg);    /* was: #fff */
+            color: #fff;
             padding: 15px 30px;
             border-top: 2px solid #000000;
             display: flex;
@@ -448,25 +478,25 @@
 
         .footer .copyright {
             font-size: 0.85rem;
-            color: #000000;
+            color: #fff;                      /* was: #000000 */
         }
 
-        .footer .copyright i { color: #7bc043; }
+        .footer .copyright i { color: #7bc043; }   /* keep the green copyright icon */
 
         .footer .powered-by {
             font-size: 0.85rem;
-            color: #000000;
+            color: rgba(255,255,255,0.85);    /* was: #000000 */
         }
 
         .footer .powered-by a {
-            color: #2a6496;
+            color: var(--primary-color);      /* keep the link highlighted */
             text-decoration: none;
             font-weight: 700;
         }
 
         .footer .powered-by a:hover {
             text-decoration: underline;
-            color: var(--primary-color);
+            color: #fff;                      /* was: var(--primary-color) */
         }
 
         /* ============================================
@@ -1012,6 +1042,144 @@
                 display: none !important;
             }
         }
+
+
+        /* ============================================
+        CENTERED MESSAGE MODAL (replaces inline alerts)
+        ============================================ */
+        .app-msg-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.55);
+            z-index: 100000;               /* above sidebar + support banner */
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            animation: appMsgFadeIn 0.18s ease-out;
+        }
+        .app-msg-overlay.open { display: flex; }
+
+        @keyframes appMsgFadeIn {
+            from { opacity: 0; }
+            to   { opacity: 1; }
+        }
+
+        .app-msg-dialog {
+            background: #fff;
+            border: 3px solid #000;
+            border-radius: 8px;
+            width: 100%;
+            max-width: 440px;
+            padding: 26px 24px 20px;
+            text-align: center;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+            animation: appMsgPop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        @keyframes appMsgPop {
+            0%   { transform: scale(0.85); opacity: 0; }
+            100% { transform: scale(1);    opacity: 1; }
+        }
+
+        /* Icon circle — color driven by data-kind */
+        .app-msg-icon {
+            width: 64px;
+            height: 64px;
+            margin: 0 auto 16px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.9rem;
+            border: 3px solid #000;
+            background: #cce5ff;
+            color: #004085;
+        }
+
+        .app-msg-icon.kind-success { background: #d4edda; color: #155724; }
+        .app-msg-icon.kind-error   { background: #f8d7da; color: #721c24; }
+        .app-msg-icon.kind-warning { background: #fff3cd; color: #856404; }
+        .app-msg-icon.kind-info    { background: #cce5ff; color: #004085; }
+        .app-msg-icon.kind-debug   { background: #e2e3e5; color: #383d41; }
+
+        .app-msg-title {
+            font-size: 1.15rem;
+            font-weight: 800;
+            margin: 0 0 8px;
+            color: #000;
+            letter-spacing: 0.3px;
+        }
+
+        .app-msg-body {
+            font-size: 0.95rem;
+            line-height: 1.55;
+            color: #333;
+            margin-bottom: 20px;
+            word-wrap: break-word;
+            white-space: pre-wrap;         /* honour newlines in messages */
+        }
+
+        .app-msg-actions {
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        .app-msg-close {
+            background: var(--primary-color, #2d5f7c);
+            color: #fff;
+            border: 2px solid #000;
+            border-radius: 5px;
+            padding: 9px 28px;
+            font-weight: 700;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .app-msg-close:hover {
+            background: #000;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+        }
+
+        /* Small mobile tweak */
+        @media (max-width: 576px) {
+            .app-msg-dialog { padding: 22px 18px 16px; }
+            .app-msg-icon   { width: 54px; height: 54px; font-size: 1.5rem; }
+            .app-msg-title  { font-size: 1.02rem; }
+            .app-msg-body   { font-size: 0.88rem; }
+        }
+
+
+        /* Auto-dismiss progress bar (success / info only) */
+        .app-msg-dialog { position: relative; overflow: hidden; }
+
+        .app-msg-dialog::after {
+            content: "";
+            position: absolute;
+            left: 0; bottom: 0;
+            height: 4px;
+            width: 100%;
+            background: var(--primary-color, #2d5f7c);
+            transform: scaleX(0);
+            transform-origin: left center;
+        }
+
+        .app-msg-overlay.is-auto .app-msg-dialog::after {
+            animation: appMsgCountdown 3s linear forwards;
+        }
+
+        @keyframes appMsgCountdown {
+            from { transform: scaleX(1); }
+            to   { transform: scaleX(0); }
+        }
+
+
+
 
     </style>
     {% block extra_css %}{% endblock %}
@@ -1609,6 +1777,8 @@
                 </div>
             </div>
 
+
+
             <div class="navbar-actions">
 
                 <!-- ============================================ -->
@@ -1618,7 +1788,6 @@
                 <a href="{{ system_website_url|default:'/' }}"
                 class="user-profile text-decoration-none me-2"
                 title="Go to system website"
-                style="background: #fff;"
                 target="_blank" rel="noopener">
                     <i class="fas fa-globe" style="font-size: 1.1rem; color: #00bdf7;"></i>
                     <div class="d-none d-sm-block fw-bold" style="font-size: 0.9rem; color: #0011ff;">Website</div>
@@ -1635,19 +1804,17 @@
                 <a href="/" 
                    class="user-profile text-decoration-none me-2" 
                    title="Go to {{ current_company.display_name }} website"
-                   style="background: #fff;"
                    target="_blank" rel="noopener">
-                    <i class="fas fa-globe" style="font-size: 1.1rem; color: #00f7ff;"></i>
-                    <div class="d-none d-sm-block fw-bold" style="font-size: 0.9rem; color: #0011ff;">Website</div>
+                        <i class="fas fa-globe" style="font-size: 1.1rem; color: #fff;"></i>
+                        <div class="d-none d-sm-block fw-bold" style="font-size: 0.9rem; color: #fff;">Website</div>
                 </a>
 
                 <!-- Company Notification Bell -->
                 {% if user.is_authenticated and user.role == 'company_admin' or user.role == 'company_manager' %}
                 <a href="{% url 'notification_center' %}" 
                    class="user-profile text-decoration-none position-relative me-2" 
-                   title="View Notifications"
-                   style="background: #fff;">
-                    <i class="fas fa-bell" style="font-size: 1.1rem; color: #08105e;"></i>
+                   title="View Notifications">
+                    <i class="fas fa-bell" style="font-size: 1.1rem; color: #fff;"></i> <!-- Changed to white -->
                     
                     {% if total_notifications_count and total_notifications_count > 0 %}
                         <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" 
@@ -1667,9 +1834,8 @@
                 {% if not is_custom_domain and user.is_authenticated and user.role == 'super_admin' %}
                 <a href="{% url 'notification_center' %}" 
                    class="user-profile text-decoration-none position-relative me-2" 
-                   title="View System Notifications"
-                   style="background: #fff;">
-                    <i class="fas fa-bell" style="font-size: 1.1rem; color: #7c6601;"></i>
+                   title="View System Notifications">
+                    <i class="fas fa-bell" style="font-size: 1.1rem; color: #fff;"></i> <!-- Changed to white -->
                     
                     {% if total_notifications_count and total_notifications_count > 0 %}
                         <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" 
@@ -1679,6 +1845,8 @@
                     {% endif %}
                 </a>
                 {% endif %}
+
+
 
 
 
@@ -1694,7 +1862,7 @@
                         <div class="user-name">{{ user.first_name|default:user.username }}</div>
                         <div class="user-role">{{ user.role|title }}</div>
                     </div>
-                    <i class="fas fa-chevron-down text-muted" style="font-size: 0.7rem; color: #000000 !important;"></i>
+                    <i class="fas fa-chevron-down" style="font-size: 0.7rem; color: #fff !important;"></i>
                 </a>
                 
                 <ul class="dropdown-menu dropdown-menu-end" style="border: 2px solid #000000; border-radius: 4px;">
@@ -1719,28 +1887,58 @@
         </nav>
         {% endif %}
 
+
+
+
+
+
+        
         <!-- ============================================
         CONTENT AREA
         ============================================ -->
         <div class="content-area{% if is_embed %} embed-area{% endif %}">
+            {# ============================================ #}
+            {# DJANGO MESSAGES → CENTERED MODAL PAYLOAD     #}
+            {# ============================================ #}
             {% if not is_embed and messages %}
-                {% for message in messages %}
-                    <div class="alert alert-{{ message.tags }} alert-dismissible fade show">
-                        <i class="fas fa-{% if message.tags == 'success' %}check-circle{% elif message.tags == 'error' %}exclamation-circle{% else %}info-circle{% endif %}"></i>
-                        {{ message }}
-                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                    </div>
-                {% endfor %}
+            <script id="django-messages-data" type="application/json">
+            [
+            {% for message in messages %}
+                {
+                "tags": "{{ message.tags|escapejs }}",
+                "text": "{{ message|escapejs }}"
+                }{% if not forloop.last %},{% endif %}
+            {% endfor %}
+            ]
+            </script>
             {% endif %}
+
+            {# Centered message modal (hidden until JS populates it) #}
+            <div id="appMessageModal" class="app-msg-overlay" aria-hidden="true">
+                <div class="app-msg-dialog" role="alertdialog" aria-modal="true" aria-labelledby="appMessageTitle">
+                    <div class="app-msg-icon" id="appMessageIcon">
+                        <i class="fas fa-info-circle"></i>
+                    </div>
+                    <h4 class="app-msg-title" id="appMessageTitle">Notice</h4>
+                    <div class="app-msg-body" id="appMessageBody"></div>
+                    <div class="app-msg-actions">
+                        <button type="button" class="app-msg-close" onclick="closeAppMessage()">
+                            <i class="fas fa-check"></i> OK
+                        </button>
+                    </div>
+                </div>
+            </div>
 
             {% block content %}{% endblock %}
         </div>
 
 
-        {% if not is_embed %}
+
+
         <!-- ============================================
         FOOTER
         ============================================ -->
+        {% if not is_embed %}
         <footer class="footer">
             <div class="copyright">
                 Copyright <i class="fas fa-copyright"></i> {% now "Y" %}.  {{ current_company.display_name|default:system_name }}
@@ -2233,6 +2431,151 @@
             });
         }
     </script>
+
+
+
+    <script>
+    /* ============================================================
+    DJANGO MESSAGES → CENTERED MODAL (with auto-dismiss)
+    - success / info  → auto-close after 3 s (pause on hover)
+    - warning / error → require manual OK
+    - multiple messages queue one after another
+    ============================================================ */
+    (function () {
+        const dataEl = document.getElementById('django-messages-data');
+        const modal  = document.getElementById('appMessageModal');
+        if (!dataEl || !modal) return;
+
+        let messages = [];
+        try {
+            messages = JSON.parse(dataEl.textContent) || [];
+        } catch (e) {
+            console.warn('Could not parse django messages payload', e);
+            return;
+        }
+        if (!messages.length) return;
+
+        const bodyEl  = document.getElementById('appMessageBody');
+        const titleEl = document.getElementById('appMessageTitle');
+        const iconEl  = document.getElementById('appMessageIcon');
+        const okBtn   = modal.querySelector('.app-msg-close');
+
+        /* ---- Tag → visual style map ---- */
+        const STYLES = {
+            success: { icon: 'fa-check-circle',         title: 'Success', kind: 'success', auto: true  },
+            error:   { icon: 'fa-exclamation-circle',   title: 'Error',   kind: 'error',   auto: false },
+            warning: { icon: 'fa-exclamation-triangle', title: 'Warning', kind: 'warning', auto: false },
+            info:    { icon: 'fa-info-circle',          title: 'Notice',  kind: 'info',    auto: true  },
+            debug:   { icon: 'fa-bug',                  title: 'Debug',   kind: 'debug',   auto: false }
+        };
+
+        const AUTO_DISMISS_MS = 3000;   // ← change duration here
+
+        let queue    = messages.slice();
+        let current  = null;
+        let autoTimer = null;
+        let remainingMs = 0;
+        let startedAt = 0;
+
+        /* ---- Timer helpers (support hover-pause) ---- */
+        function startTimer(ms) {
+            clearTimeout(autoTimer);
+            remainingMs = ms;
+            startedAt = Date.now();
+            autoTimer = setTimeout(advance, ms);
+        }
+
+        function pauseTimer() {
+            if (!autoTimer) return;
+            clearTimeout(autoTimer);
+            autoTimer = null;
+            remainingMs -= (Date.now() - startedAt);
+            if (remainingMs < 0) remainingMs = 0;
+        }
+
+        function resumeTimer() {
+            if (autoTimer || !current || !current._auto) return;
+            startTimer(remainingMs);
+        }
+
+        function clearTimer() {
+            clearTimeout(autoTimer);
+            autoTimer = null;
+            remainingMs = 0;
+        }
+
+        /* ---- Render one message ---- */
+        function render(msg) {
+            current = msg;
+
+            // Django tags may be "success extra-classes" — take the first token
+            const tag  = (msg.tags || 'info').trim().split(/\s+/)[0];
+            const meta = STYLES[tag] || STYLES.info;
+
+            titleEl.textContent = meta.title;
+            bodyEl.textContent  = msg.text || '';   // textContent = XSS-safe
+
+            iconEl.className = 'app-msg-icon kind-' + meta.kind;
+            iconEl.innerHTML = '<i class="fas ' + meta.icon + '"></i>';
+
+            current._auto = meta.auto;
+
+            modal.classList.add('open');
+            modal.setAttribute('aria-hidden', 'false');
+            document.body.style.overflow = 'hidden';
+
+            // Progress bar + auto-dismiss only for auto messages
+            if (meta.auto) {
+                modal.classList.add('is-auto');
+                startTimer(AUTO_DISMISS_MS);
+            } else {
+                modal.classList.remove('is-auto');
+                clearTimer();
+            }
+
+            if (okBtn) okBtn.focus();
+        }
+
+        /* ---- Advance to next message (or close) ---- */
+        function advance() {
+            clearTimer();
+            current = null;
+
+            modal.classList.remove('open', 'is-auto');
+            modal.setAttribute('aria-hidden', 'true');
+            document.body.style.overflow = '';
+
+            if (queue.length) {
+                // Small beat so the next pop reads as a new event
+                setTimeout(() => render(queue.shift()), 120);
+            }
+        }
+
+        /* ---- Public close handler (OK button) ---- */
+        window.closeAppMessage = advance;
+
+        /* ---- Dismiss interactions ---- */
+        modal.addEventListener('click', function (e) {
+            if (e.target === modal) advance();     // click dark backdrop
+        });
+
+        document.addEventListener('keydown', function (e) {
+            if (!modal.classList.contains('open')) return;
+            if (e.key === 'Escape' || e.key === 'Enter') {
+                e.preventDefault();
+                advance();
+            }
+        });
+
+        /* ---- Hover to pause the auto-timer ---- */
+        modal.addEventListener('mouseenter', pauseTimer);
+        modal.addEventListener('mouseleave', resumeTimer);
+
+        /* ---- Kick off ---- */
+        render(queue.shift());
+    })();
+    </script>
+
 
 
     {% block extra_js %}{% endblock %}

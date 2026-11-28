@@ -328,21 +328,29 @@ def settings_company(request):
                 return redirect('companies:company-settings-company')
 
             # ---------- 3) Text fields ----------
-            company_name = request.POST.get('company_name')
-            company_email = request.POST.get('company_email')
-            company_phone = request.POST.get('company_phone')
-            company_address = request.POST.get('company_address')
-            company_pin     = request.POST.get('company_pin')
-            hero_title      = request.POST.get('hero_title', '')
-            hero_subtitle   = request.POST.get('hero_subtitle', '')
-
-            # New About Page Fields
+            company_name      = request.POST.get('company_name')
+            company_email     = request.POST.get('company_email')
+            company_phone     = request.POST.get('company_phone')
+            company_address   = request.POST.get('company_address')
+            company_pin       = request.POST.get('company_pin')
+            hero_title        = request.POST.get('hero_title', '')
+            hero_subtitle     = request.POST.get('hero_subtitle', '')
+            primary_color     = request.POST.get('primary_color', '').strip()
+            secondary_color   = request.POST.get('secondary_color', '').strip()
             about_tagline     = request.POST.get('about_tagline', '')
             about_mission     = request.POST.get('about_mission', '')
             about_vision      = request.POST.get('about_vision', '')
             about_story       = request.POST.get('about_story', '')
             founded_year_raw  = request.POST.get('founded_year', '').strip()
             years_biz_raw     = request.POST.get('years_in_business', '').strip()
+            facebook_url    = request.POST.get('facebook_url', '').strip()
+            twitter_url     = request.POST.get('twitter_url', '').strip()
+            instagram_url   = request.POST.get('instagram_url', '').strip()
+            linkedin_url    = request.POST.get('linkedin_url', '').strip()
+            telegram_url    = request.POST.get('telegram_url', '').strip()
+            whatsapp_number = request.POST.get('whatsapp_number', '').strip()
+
+
 
             text_changed = False
             if company_name and company.name != company_name:
@@ -366,8 +374,12 @@ def settings_company(request):
             if company.hero_subtitle != hero_subtitle:
                 company.hero_subtitle = hero_subtitle
                 text_changed = True
-
-            # About Page Fields
+            if company.primary_color != primary_color:
+                company.primary_color = primary_color
+                text_changed = True
+            if company.secondary_color != secondary_color:
+                company.secondary_color = secondary_color
+                text_changed = True
             if company.about_tagline != about_tagline:
                 company.about_tagline = about_tagline
                 text_changed = True
@@ -380,16 +392,6 @@ def settings_company(request):
             if company.about_story != about_story:
                 company.about_story = about_story
                 text_changed = True
-
-                
-            # --- NEW: Social Media Links ---
-            facebook_url    = request.POST.get('facebook_url', '').strip()
-            twitter_url     = request.POST.get('twitter_url', '').strip()
-            instagram_url   = request.POST.get('instagram_url', '').strip()
-            linkedin_url    = request.POST.get('linkedin_url', '').strip()
-            telegram_url    = request.POST.get('telegram_url', '').strip()
-            whatsapp_number = request.POST.get('whatsapp_number', '').strip()
-
             if company.facebook_url != facebook_url:
                 company.facebook_url = facebook_url
                 text_changed = True
