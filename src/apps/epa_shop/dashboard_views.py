@@ -4,6 +4,7 @@ from django.contrib import messages
 from django.db.models import Sum, Q
 from django.utils import timezone
 from datetime import timedelta, date
+from django.contrib.contenttypes.models import ContentType
 from .models import Electronic, Phone, Accessory, Sale, Unit, SaleItem, Owner
 from apps.companies.models import Company
 
@@ -14,7 +15,6 @@ from apps.companies.models import Company
 def get_active_company(request):
     user = request.user
 
-    # 1. Custom domain resolution (with isolation check)
     tenant_company = getattr(request, 'tenant_company', None)
     if tenant_company is not None:
         user_company = getattr(user, 'company', None) if user.is_authenticated else None
@@ -25,7 +25,6 @@ def get_active_company(request):
         ):
             return tenant_company, False
 
-    # 2. Support Mode: Super admin viewing a specific company
     if user.is_authenticated and user.role == 'super_admin':
         viewing_company_id = request.session.get('viewing_company_id')
         if viewing_company_id:
@@ -37,7 +36,6 @@ def get_active_company(request):
                 request.session.pop('support_mode', None)
                 request.session.pop('support_started_at', None)
 
-    # 3. Regular mode: user's own company
     if user.is_authenticated and user.company:
         return user.company, False
 
@@ -53,18 +51,9 @@ def is_support_mode(request):
 
 # ============================================
 # CASH / M-PESA HELPER
-# Sale inaweza kuwa na cash_amount/mpesa_amount au payment_method
-# Hii function inajaribu njia zote, ikishindwa inarudisha 0 - haivunji page
 # ============================================
 
 def _payment_totals(qs):
-    """
-    Returns (cash, mpesa, net) for a Sale queryset.
-    Inajaribu:
-    1. cash_amount + mpesa_amount fields (kama zipo)
-    2. payment_method = 'cash' / 'mpesa' + net_amount
-    3. Fallback: net_amount yote = cash
-    """
     total_cash = 0
     total_mpesa = 0
     total_net = 0
@@ -72,7 +61,6 @@ def _payment_totals(qs):
     if not qs.exists():
         return 0, 0, 0
 
-    # Angalia kama Sale ina hizo fields
     field_names = {f.name for f in Sale._meta.get_fields()}
 
     try:
@@ -86,7 +74,6 @@ def _payment_totals(qs):
             total_mpesa = agg['mpesa'] or 0
             total_net = agg['net'] or 0
         elif 'payment_method' in field_names:
-            # payment_method inaweza kuwa 'cash', 'mpesa', 'CASH', 'M-PESA', n.k
             agg_cash = qs.filter(
                 Q(payment_method__iexact='cash') | Q(payment_method__iexact='CASH')
             ).aggregate(total=Sum('net_amount'))['total'] or 0
@@ -95,12 +82,9 @@ def _payment_totals(qs):
                 Q(payment_method__iexact='m-pesa') | Q(payment_method__iexact='M-Pesa')
             ).aggregate(total=Sum('net_amount'))['total'] or 0
             agg_net = qs.aggregate(total=Sum('net_amount'))['total'] or 0
-            # Kama zote ni 0 lakini kuna sales, weka net kama cash (fallback)
             total_cash = agg_cash
             total_mpesa = agg_mpesa
             total_net = agg_net
-            # Kama payment_method ni nyingine (card/bank), net bado inahesabiwa
-            # lakini cash/mpesa zinabaki kama zilivyopatikana
         else:
             total_net = qs.aggregate(total=Sum('net_amount'))['total'] or 0
             total_cash = total_net
@@ -118,19 +102,15 @@ def _payment_totals(qs):
 
 @login_required
 def epa_dashboard(request):
-    """EPA Shop Web Dashboard - Shows company-specific EPA data in HTML"""
-
     company, is_viewing_company = get_active_company(request)
 
     if not company:
         if request.user.role == 'super_admin':
             messages.info(request, 'Please select a company to view.')
             return redirect('/api/support/select/')
-
         if not request.user.company:
             messages.warning(request, 'You are not assigned to any company.')
             return redirect('/dashboard/')
-
         company = request.user.company
 
     if not is_viewing_company:
@@ -174,7 +154,7 @@ def epa_dashboard(request):
     total_unit_items = total_units.count()
 
     # ============================================
-    # DONUT CHART DATA
+    # DONUT CHART DATA - STOCK
     # ============================================
     phones_unit_count = Unit.objects.filter(phone__company=company).count()
     electronics_unit_count = Unit.objects.filter(electronic__company=company).count()
@@ -190,11 +170,10 @@ def epa_dashboard(request):
     accessories_unit_count = total_accessory_stock
 
     # ============================================
-    # Sales data (base queryset - kabla ya filter ya role)
+    # Sales data (base queryset)
     # ============================================
     sales = Sale.objects.filter(company=company)
 
-    # Role-based filtering - hii ndiyo inayotumika kwa stats zote
     if not is_viewing_company:
         if user.role == 'company_agent':
             sales = sales.filter(sold_by=user)
@@ -208,21 +187,40 @@ def epa_dashboard(request):
     total_revenue = sales.aggregate(total=Sum('net_amount'))['total'] or 0
 
     # ============================================
-    # CASH / M-PESA / NET - FIX YA VariableDoesNotExist
-    # Hizi ndizo template inazitafuta: total_cash, agent_cash, n.k
+    # DONUT CHART DATA - SALES REVENUE (NEW)
     # ============================================
-    # 1. Kwa company yote (au kwa role-filtered sales)
+    # Get ContentTypes for the three product models
+    phone_ct = ContentType.objects.get_for_model(Phone)
+    electronic_ct = ContentType.objects.get_for_model(Electronic)
+    accessory_ct = ContentType.objects.get_for_model(Accessory)
+
+    # Calculate revenue per category based on the filtered sales
+    phones_revenue = SaleItem.objects.filter(
+        sale__in=sales,
+        content_type=phone_ct
+    ).aggregate(total=Sum('total_price'))['total'] or 0
+
+    electronics_revenue = SaleItem.objects.filter(
+        sale__in=sales,
+        content_type=electronic_ct
+    ).aggregate(total=Sum('total_price'))['total'] or 0
+
+    accessories_revenue = SaleItem.objects.filter(
+        sale__in=sales,
+        content_type=accessory_ct
+    ).aggregate(total=Sum('total_price'))['total'] or 0
+
+    # ============================================
+    # CASH / M-PESA / NET
+    # ============================================
     total_cash, total_mpesa, total_net = _payment_totals(sales)
 
-    # 2. Kwa agent pekee (kama ni agent, = yake mwenyewe, kama ni admin = company yote)
     if user.role == 'company_agent' and not is_viewing_company:
-        agent_sales = sales  # tayari ime-filter sold_by=user hapo juu
+        agent_sales = sales
         agent_cash, agent_mpesa, agent_net = _payment_totals(agent_sales)
     else:
-        # Admin / manager / cashier wanaona za company
         agent_cash, agent_mpesa, agent_net = total_cash, total_mpesa, total_net
 
-    # 3. Today cash/mpesa
     today = timezone.localtime(timezone.now()).date()
     today_qs = sales.filter(sale_date__date=today)
     today_cash, today_mpesa, today_net = _payment_totals(today_qs)
@@ -329,7 +327,7 @@ def epa_dashboard(request):
         pass
 
     # ============================================
-    # Stats & Context - SASA INA CASH/M-PESA ZOTE
+    # Stats & Context
     # ============================================
     stats = {
         'total_products': total_products,
@@ -353,12 +351,17 @@ def epa_dashboard(request):
         'agent_available': agent_available_units,
         'agent_sold': agent_sold_units,
 
-        # DONUT CHART
+        # DONUT CHART - STOCK
         'phones_unit_count': phones_unit_count,
         'electronics_unit_count': electronics_unit_count,
         'accessories_unit_count': accessories_unit_count,
 
-        # CASH / M-PESA - pia ndani ya stats ili {{ stats.total_cash }} ifanye kazi
+        # DONUT CHART - SALES REVENUE
+        'phones_revenue': phones_revenue,
+        'electronics_revenue': electronics_revenue,
+        'accessories_revenue': accessories_revenue,
+
+        # CASH / M-PESA
         'total_cash': total_cash,
         'total_mpesa': total_mpesa,
         'total_net': total_net,
@@ -394,9 +397,7 @@ def epa_dashboard(request):
         'page_title': f'EPA Dashboard - {company.name}' if is_viewing_company else 'EPA Dashboard',
         'page_subtitle': f'Welcome back, {user.get_full_name() or user.username}!',
 
-        # ===== FIX YA VariableDoesNotExist - LAZIMA ZIWE HAPA =====
-        # Template inatumia hizi moja kwa moja: {{ agent_cash }}, {{ total_cash }}, n.k
-        # Bila hizi, Django 6.1 inatupa VariableDoesNotExist kwenye |default:total_cash
+        # Direct variables for template
         'agent_cash': agent_cash,
         'agent_mpesa': agent_mpesa,
         'agent_net': agent_net,
@@ -409,7 +410,6 @@ def epa_dashboard(request):
         'week_mpesa': week_mpesa,
         'month_cash': month_cash,
         'month_mpesa': month_mpesa,
-        # Aliases - kama template nyingine inatumia majina haya
         'cash_total': total_cash,
         'mpesa_total': total_mpesa,
         'cash': total_cash,

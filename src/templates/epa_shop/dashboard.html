@@ -149,35 +149,37 @@
     .admin-announce-meta i { color: #036a77; margin-right: 4px; }
 
     /* ============================================
-       NEW DASHBOARD GRID (Chart 2fr + Finance 1fr)
+       NEW DASHBOARD GRID (3 Columns)
     ============================================ */
     .dashboard-charts-row {
         display: grid;
-        grid-template-columns: 2fr 1fr;
-        gap: 20px;
+        grid-template-columns: 1.2fr 1fr 1.2fr; /* 3 columns: Chart 1, Chart 2, Finance */
+        gap: 16px;
         margin-bottom: 24px;
         align-items: stretch;
         width: 100%;
     }
     .panel-card {
         background: #ffffff; border: 2px solid #000000;
-        border-radius: 6px; padding: 20px;
+        border-radius: 6px; padding: 16px;
         box-shadow: 0 4px 10px rgba(0,0,0,0.03);
         height: 100%; display: flex; flex-direction: column;
         overflow: hidden;
     }
     .panel-title {
         font-size: 0.85rem; font-weight: 800; text-transform: uppercase;
-        color: #000; margin-bottom: 16px; border-bottom: 2px solid #000;
-        padding-bottom: 8px; display: flex; justify-content: space-between;
+        color: #000; margin-bottom: 12px; border-bottom: 2px solid #000;
+        padding-bottom: 6px; display: flex; justify-content: space-between;
         align-items: center;
     }
+
+    /* Chart Wrapper - Reduced Size */
     .chart-wrapper {
         position: relative;
         flex: 1;
         width: 100%;
-        min-height: 250px;
-        max-height: 400px;
+        min-height: 180px;
+        max-height: 220px;
         display: flex;
         justify-content: center;
         align-items: center;
@@ -192,21 +194,25 @@
         position: absolute; top: 50%; left: 50%;
         transform: translate(-50%, -50%); text-align: center;
     }
-    .chart-center-value { font-size: 1.8rem; font-weight: 900; color: #000; line-height: 1; }
-    .chart-center-label { font-size: 0.65rem; font-weight: 700; text-transform: uppercase; color: #555; margin-top: 4px; letter-spacing: 0.5px; }
+    .chart-center-value { font-size: 1.4rem; font-weight: 900; color: #000; line-height: 1; }
+    .chart-center-label { font-size: 0.55rem; font-weight: 700; text-transform: uppercase; color: #555; margin-top: 2px; letter-spacing: 0.5px; }
 
+    /* Finance Grid - 2 Columns */
     .finance-grid {
-        display: grid; grid-template-columns: 1fr;
-        gap: 12px; height: 100%; align-content: stretch;
+        display: grid; 
+        grid-template-columns: 1fr 1fr; /* 2 Columns */
+        gap: 10px; 
+        height: 100%; 
+        align-content: stretch;
     }
     .finance-card {
         background: #f8f9fa; border: 2px solid #000000;
-        border-radius: 6px; padding: 14px 16px;
+        border-radius: 6px; padding: 12px;
         display: flex; flex-direction: column; justify-content: center;
     }
     .finance-card .finance-label { font-size: 0.65rem; font-weight: 700; color: #555; text-transform: uppercase; margin-bottom: 4px; }
-    .finance-card .finance-value { font-size: 1.25rem; font-weight: 800; color: #000; line-height: 1.1; margin-bottom: 2px; }
-    .finance-card .finance-sub { font-size: 0.7rem; color: #555; font-weight: 600; }
+    .finance-card .finance-value { font-size: 1.05rem; font-weight: 800; color: #000; line-height: 1.1; margin-bottom: 2px; }
+    .finance-card .finance-sub { font-size: 0.65rem; color: #555; font-weight: 600; }
 
     /* ============================================
        TABLES & LISTS
@@ -362,7 +368,8 @@
         .quick-actions { grid-template-columns: repeat(3, 1fr); }
         .quick-actions .btn { padding: 10px 8px; font-size: 12px; gap: 6px; }
         .quick-actions .btn i { font-size: 14px; }
-        .chart-wrapper { height: 300px; min-height: 300px; max-height: 300px; }
+        .chart-wrapper { height: 200px; min-height: 200px; max-height: 200px; }
+        .finance-grid { grid-template-columns: 1fr 1fr; } /* Keep 2 columns on tablet */
     }
 
     @media (max-width: 768px) {
@@ -385,8 +392,7 @@
         .admin-announce-sub { font-size: 0.78rem; }
         .admin-announce-meta { gap: 8px; font-size: 0.68rem; }
 
-        .finance-grid { grid-template-columns: 1fr; gap: 10px; }
-        .chart-wrapper { height: 250px; min-height: 250px; max-height: 250px; }
+        .chart-wrapper { height: 200px; min-height: 200px; max-height: 200px; }
 
         .quick-actions { grid-template-columns: repeat(2, 1fr); gap: 8px; }
         .quick-actions .btn { font-size: 11px; padding: 10px 6px; gap: 4px; }
@@ -406,6 +412,7 @@
         .admin-announce-greeting { font-size: 0.88rem; }
         .admin-announce-sub { font-size: 0.72rem; }
         .admin-announce-meta { font-size: 0.62rem; gap: 6px; }
+        .finance-grid { grid-template-columns: 1fr; } /* Stack on phone */
     }
 
     @media (max-width: 600px) {
@@ -584,15 +591,16 @@
                 </div>
             </div>
 
-            <!-- CHART + FINANCE GRID -->
+            <!-- NEW: 3-COLUMN GRID (Charts + Finance) -->
             <div class="dashboard-charts-row">
+                <!-- Chart 1: Stock Levels -->
                 <div class="panel-card">
                     <div class="panel-title">
                         <span>Stock Overview</span>
-                        <span style="font-size: 0.7rem; background: #eee; padding: 2px 8px; border-radius: 4px; border: 1px solid #ccc;">{{ stats.total_products }} Models</span>
+                        <span style="font-size: 0.65rem; background: #eee; padding: 2px 6px; border-radius: 4px; border: 1px solid #ccc;">{{ stats.total_products }} Models</span>
                     </div>
                     <div class="chart-wrapper">
-                        <canvas id="inventoryChart"></canvas>
+                        <canvas id="stockChart"></canvas>
                         <div class="chart-center-text">
                             <div class="chart-center-value">{{ stats.total_unit_items }}</div>
                             <div class="chart-center-label">Total Units</div>
@@ -600,6 +608,22 @@
                     </div>
                 </div>
 
+                <!-- Chart 2: Sales Overview -->
+                <div class="panel-card">
+                    <div class="panel-title">
+                        <span>Sales Overview</span>
+                        <span style="font-size: 0.65rem; background: #eee; padding: 2px 6px; border-radius: 4px; border: 1px solid #ccc;">All Time</span>
+                    </div>
+                    <div class="chart-wrapper">
+                        <canvas id="salesChart"></canvas>
+                        <div class="chart-center-text">
+                            <div class="chart-center-value">KSh {{ stats.total_revenue|floatformat:0 }}</div>
+                            <div class="chart-center-label">Total Revenue</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Financial Overview (2 Cards per Row) -->
                 <div class="panel-card">
                     <div class="panel-title"><span>Financial Overview</span></div>
                     <div class="finance-grid">
@@ -920,10 +944,10 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    // 2. Draw Donut Chart (admin/manager only)
-    const chartCanvas = document.getElementById('inventoryChart');
-    if (chartCanvas) {
-        const ctx = chartCanvas.getContext('2d');
+    // 2. Draw Stock Overview Chart
+    const stockCanvas = document.getElementById('stockChart');
+    if (stockCanvas) {
+        const ctx = stockCanvas.getContext('2d');
         new Chart(ctx, {
             type: 'doughnut',
             data: {
@@ -939,9 +963,36 @@ document.addEventListener('DOMContentLoaded', function() {
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                cutout: '75%',
-                plugins: {
-                    legend: { position: 'bottom', labels: { font: { size: 11, weight: 'bold' }, usePointStyle: true, boxWidth: 8 } }
+                cutout: '70%',
+                plugins: { 
+                    legend: { position: 'bottom', labels: { font: { size: 10, weight: 'bold' }, usePointStyle: true, boxWidth: 6 } } 
+                }
+            }
+        });
+    }
+
+    // 3. Draw Sales Overview Chart
+    const salesCanvas = document.getElementById('salesChart');
+    if (salesCanvas) {
+        const ctx = salesCanvas.getContext('2d');
+        new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: ['Phones', 'Electronics', 'Accessories'],
+                datasets: [{
+                    data: [{{ stats.phones_revenue|default:0 }}, {{ stats.electronics_revenue|default:0 }}, {{ stats.accessories_revenue|default:0 }}],
+                    backgroundColor: ['#87CEEB', '#28a745', '#ffc107'],
+                    borderColor: '#000000',
+                    borderWidth: 2,
+                    hoverOffset: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '70%',
+                plugins: { 
+                    legend: { position: 'bottom', labels: { font: { size: 10, weight: 'bold' }, usePointStyle: true, boxWidth: 6 } } 
                 }
             }
         });
