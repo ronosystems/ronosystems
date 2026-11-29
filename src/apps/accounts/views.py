@@ -143,6 +143,9 @@ def _bind_session(request, user, membership):
         request.session.pop('active_membership_id', None)
         request.session.pop('active_company_id', None)
 
+
+
+
 # ============================================================
 # WEB LOGIN (HTML) - kwa session expired / browser
 # Inatumia LoginSerializer ile ile kama API, kwa hiyo
@@ -150,16 +153,16 @@ def _bind_session(request, user, membership):
 # ===========================================================
 
 def web_login(request):
-    # Kama tayari amelogin
+    # If already logged in
     if request.user.is_authenticated:
         next_url = request.GET.get('next') or request.POST.get('next')
         if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
             return redirect(next_url)
         return post_login_redirect(request)
 
+    form_errors = None
+
     if request.method == 'POST':
-        # Template yako inatuma field inaitwa "login", serializer inataka "username"
-        # Tuna-convert hapa
         data = {
             'username': request.POST.get('login', '').strip(),
             'password': request.POST.get('password', ''),
@@ -169,34 +172,25 @@ def web_login(request):
         if serializer.is_valid():
             user = serializer.validated_data['user']
             membership = getattr(user, 'active_membership', None)
-
-            # Hii ndiyo ile _bind_session yako uliyonayo - inaweka Django session
             _bind_session(request, user, membership)
 
             next_url = request.POST.get('next') or request.GET.get('next')
             if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
                 return redirect(next_url)
 
-            # Tumia logic yako ya post_login_redirect (superadmin -> /superadmin/, wengine -> /dashboard/)
             return post_login_redirect(request)
         else:
-            # Weka error ili template yako ionyeshe modal
-            # Template yako inacheck form.errors - tunatuma form dummy
+            # Real errors from the serializer — dict-like, template-friendly
+            form_errors = serializer.errors
             messages.error(request, 'Invalid Phone/Email or PIN.')
-            # Weka form.errors ili trigger ya modal ifanye kazi
-            from django import forms
-            class DummyForm(forms.Form):
-                pass
-            form = DummyForm()
-            form.add_error(None, 'Invalid login')
-    else:
-        form = None
 
     return render(request, 'account/login.html', {
-        'form': form,
+        'form_errors': form_errors,
         'current_company': _active_company(request),
         'next': request.GET.get('next', ''),
     })
+
+    
 
 # ============================================================
 # SESSION / TEMPLATE VIEWS  (unchanged behaviour, safer lookups)

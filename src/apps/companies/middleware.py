@@ -2,7 +2,7 @@
 
 from django.conf import settings
 from django.http import Http404, HttpResponseForbidden
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.urls import NoReverseMatch
 from django.contrib import messages
 
@@ -52,6 +52,7 @@ def _trust_csrf_origin(origin: str) -> None:
     except Exception:
         pass
     _RUNTIME_TRUSTED_ORIGINS.add(origin)
+
 
 
 # ============================================================
@@ -148,10 +149,15 @@ class TenantMiddleware:
                     has_access = True
 
             if not has_access:
-                return HttpResponseForbidden(
-                    "You don't belong to this business. "
-                    f"Go to your own domain. You are trying to access {company.name}."
-                )
+                # BYPASS: Allow the user to actually reach the error page and auth pages
+                allowed_paths = ['/accounts/', '/auth/', '/no-access/']
+                if any(request.path_info.startswith(p) for p in allowed_paths):
+                    return self.get_response(request)
+
+                # Render the custom error page safely
+                return render(request, 'account/no_access.html', {
+                    'company_name': company.display_name if hasattr(company, 'display_name') else company.name
+                }, status=403)
 
         return self.get_response(request)
 

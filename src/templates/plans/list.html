@@ -204,6 +204,39 @@
     }
 
     /* ============================================
+       FEEDBACK / CONFIRM MODALS
+    ============================================ */
+    .pl-modal .modal-content {
+        border: 2px solid #000000;
+        border-radius: 4px;
+    }
+    .pl-modal .modal-header {
+        border-bottom: 2px solid #000000;
+        color: #ffffff;
+        padding: 10px 16px;
+    }
+    .pl-modal .modal-title {
+        font-weight: 700;
+        font-size: 1rem;
+    }
+    .pl-modal .modal-body {
+        font-size: .95rem;
+        color: #000000;
+        padding: 18px 16px;
+    }
+    .pl-modal .modal-body strong {
+        font-weight: 700;
+    }
+    .pl-modal .modal-footer {
+        border-top: 2px solid #000000;
+        padding: 10px 16px;
+        gap: 8px;
+    }
+    .pl-modal .btn-close { filter: invert(1); opacity: 0.85; }
+    .pl-modal .btn-close:hover { opacity: 1; }
+    .pl-modal .modal-body p { margin-bottom: 0; }
+
+    /* ============================================
        RESPONSIVE
     ============================================ */
     @media (max-width: 992px) {
@@ -473,16 +506,18 @@
                             <a href="{% url 'plans:plan-edit' plan.id %}" class="btn btn-outline-primary btn-sm flex-grow-1">
                                 <i class="fas fa-edit"></i> Edit
                             </a>
-                            <a href="{% url 'plans:plan-delete' plan.id %}" class="btn btn-outline-danger btn-sm"
-                               onclick="return confirm('Are you sure you want to delete {{ plan.display_name }}?')">
+                            <a href="{% url 'plans:plan-delete' plan.id %}" class="btn btn-outline-danger btn-sm js-plan-delete"
+                               data-plan-name="{{ plan.display_name }}"
+                               data-delete-url="{% url 'plans:plan-delete' plan.id %}">
                                 <i class="fas fa-trash"></i>
                             </a>
                         </div>
                         <div class="mt-2 d-flex gap-2">
-                            <form method="post" action="{% url 'plans:plan-toggle-status' plan.id %}" style="display:inline; width:100%;">
+                            <form method="post" action="{% url 'plans:plan-toggle-status' plan.id %}" class="js-plan-toggle" style="display:inline; width:100%;"
+                                  data-plan-name="{{ plan.display_name }}"
+                                  data-is-active="{% if plan.is_active %}1{% else %}0{% endif %}">
                                 {% csrf_token %}
-                                <button type="submit" class="btn btn-sm w-100 {% if plan.is_active %}btn-outline-warning{% else %}btn-outline-success{% endif %}"
-                                        onclick="return confirm('Are you sure you want to {% if plan.is_active %}deactivate{% else %}activate{% endif %} {{ plan.display_name }}?')">
+                                <button type="submit" class="btn btn-sm w-100 {% if plan.is_active %}btn-outline-warning{% else %}btn-outline-success{% endif %}">
                                     <i class="fas {% if plan.is_active %}fa-pause{% else %}fa-play{% endif %}"></i>
                                     {% if plan.is_active %}Deactivate{% else %}Activate{% endif %}
                                 </button>
@@ -506,4 +541,176 @@
         </div>
     </div>
 </div>
+
+{# ═══════════════════════════════════════════ #}
+{# FEEDBACK MODAL (success / error / warning)    #}
+{# ═══════════════════════════════════════════ #}
+<div class="modal fade pl-modal" id="plFeedbackModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header" id="plFeedbackHeader">
+                <h5 class="modal-title" id="plFeedbackTitle">
+                    <i class="fas fa-info-circle"></i> Notice
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="plFeedbackBody">…</div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">
+                    <i class="fas fa-check"></i> OK
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{# ═══════════════════════════════════════════ #}
+{# CONFIRM MODAL (destructive / state changes)   #}
+{# ═══════════════════════════════════════════ #}
+<div class="modal fade pl-modal" id="plConfirmModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header" id="plConfirmHeader" style="background:#dc3545; color:#fff;">
+                <h5 class="modal-title" id="plConfirmTitle">
+                    <i class="fas fa-exclamation-triangle"></i> Confirm
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body" id="plConfirmBody">Are you sure?</div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-primary" data-bs-dismiss="modal" id="plConfirmCancel">
+                    <i class="fas fa-times"></i> Cancel
+                </button>
+                <button type="button" class="btn btn-outline-danger" id="plConfirmOk">
+                    <i class="fas fa-check"></i> Confirm
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    'use strict';
+
+    // ═══════════════════════════════════════════
+    // FEEDBACK MODAL
+    // ═══════════════════════════════════════════
+    const feedbackModalEl = document.getElementById('plFeedbackModal');
+    const feedbackModal   = (feedbackModalEl && window.bootstrap)
+        ? new bootstrap.Modal(feedbackModalEl) : null;
+
+    function showFeedback(type, message, title) {
+        if (!feedbackModal) { window.alert(message); return; }
+
+        const header  = document.getElementById('plFeedbackHeader');
+        const titleEl = document.getElementById('plFeedbackTitle');
+        const bodyEl  = document.getElementById('plFeedbackBody');
+
+        const config = {
+            success: { bg: '#28a745', color: '#fff', icon: 'fa-check-circle',        label: title || 'Success' },
+            error:   { bg: '#dc3545', color: '#fff', icon: 'fa-exclamation-triangle',label: title || 'Error'   },
+            warning: { bg: '#ffc107', color: '#000', icon: 'fa-exclamation-circle',  label: title || 'Warning' },
+            info:    { bg: '#87CEEB', color: '#000', icon: 'fa-info-circle',         label: title || 'Notice'  },
+        }[type] || { bg: '#87CEEB', color: '#000', icon: 'fa-info-circle', label: 'Notice' };
+
+        header.style.background = config.bg;
+        header.style.color      = config.color;
+        titleEl.innerHTML       = `<i class="fas ${config.icon}"></i> ${config.label}`;
+        bodyEl.textContent      = message;
+
+        feedbackModal.show();
+    }
+
+    // ═══════════════════════════════════════════
+    // CONFIRM MODAL (Promise-based)
+    // ═══════════════════════════════════════════
+    const confirmModalEl = document.getElementById('plConfirmModal');
+    const confirmModal   = (confirmModalEl && window.bootstrap)
+        ? new bootstrap.Modal(confirmModalEl) : null;
+    const confirmBody    = document.getElementById('plConfirmBody');
+    const confirmTitle   = document.getElementById('plConfirmTitle');
+    const confirmHeader  = document.getElementById('plConfirmHeader');
+    const confirmOk      = document.getElementById('plConfirmOk');
+    let   confirmResolver = null;
+
+    function showConfirm(message, opts) {
+        opts = opts || {};
+        if (!confirmModal) {
+            return Promise.resolve(window.confirm(message));
+        }
+
+        confirmBody.textContent = message;
+        confirmTitle.innerHTML = `<i class="fas fa-exclamation-triangle"></i> ${opts.title || 'Confirm'}`;
+        confirmOk.innerHTML = `<i class="fas fa-check"></i> ${opts.okLabel || 'Confirm'}`;
+
+        // Color the header based on the action type
+        const bg = opts.color || '#dc3545';
+        confirmHeader.style.background = bg;
+        confirmHeader.style.color = (bg === '#ffc107' || bg === '#87CEEB') ? '#000' : '#fff';
+
+        return new Promise(function (resolve) {
+            confirmResolver = resolve;
+            confirmModal.show();
+        });
+    }
+
+    if (confirmOk) {
+        confirmOk.addEventListener('click', function () {
+            if (confirmResolver) { confirmResolver(true); confirmResolver = null; }
+            if (confirmModal) confirmModal.hide();
+        });
+    }
+    if (confirmModalEl) {
+        confirmModalEl.addEventListener('hidden.bs.modal', function () {
+            if (confirmResolver) { confirmResolver(false); confirmResolver = null; }
+        });
+    }
+
+    // ═══════════════════════════════════════════
+    // DELETE PLAN
+    // ═══════════════════════════════════════════
+    document.querySelectorAll('.js-plan-delete').forEach(function (link) {
+        link.addEventListener('click', function (e) {
+            e.preventDefault();
+            const planName = this.dataset.planName || 'this plan';
+            const url      = this.dataset.deleteUrl;
+
+            showConfirm(
+                `Are you sure you want to delete "${planName}"? This action cannot be undone.`,
+                { title: 'Delete Plan', okLabel: 'Delete', color: '#dc3545' }
+            ).then(function (ok) {
+                if (!ok) return;
+                // Navigate to the delete confirmation page as originally intended
+                window.location.href = url;
+            });
+        });
+    });
+
+    // ═══════════════════════════════════════════
+    // TOGGLE PLAN STATUS (activate / deactivate)
+    // ═══════════════════════════════════════════
+    document.querySelectorAll('.js-plan-toggle').forEach(function (form) {
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            const planName  = this.dataset.planName || 'this plan';
+            const isActive  = this.dataset.isActive === '1';
+            const action    = isActive ? 'deactivate' : 'activate';
+            const color     = isActive ? '#ffc107' : '#28a745';
+            const okLabel   = isActive ? 'Deactivate' : 'Activate';
+
+            showConfirm(
+                `Are you sure you want to ${action} "${planName}"?`,
+                { title: `${okLabel} Plan`, okLabel: okLabel, color: color }
+            ).then(function (ok) {
+                if (!ok) return;
+                // Submit the form natively (no re-trigger of the handler)
+                form.submit();
+            });
+        });
+    });
+});
+</script>
 {% endblock %}
