@@ -294,32 +294,23 @@ def company_features_context(request):
 # ============================================
 # SYSTEM WEBSITE URL
 # ============================================
+
 def system_website_url(request):
+    # 1. Allow explicit override via settings/env if it exists
     explicit = getattr(settings, 'SYSTEM_WEBSITE_URL', None) or os.getenv('SYSTEM_WEBSITE_URL', '')
     if explicit:
         return {'system_website_url': explicit.rstrip('/') + '/'}
 
-    full_host = request.get_host()
-    host, _, port = full_host.partition(':')
-    host = host.lower()
-
-    system_domain = getattr(settings, 'SYSTEM_DOMAIN', None) or os.getenv('SYSTEM_DOMAIN', '')
-    if system_domain:
-        host = system_domain
-    else:
-        SYSTEM_ROOTS = ('localhost', 'ronosystems.onrender.com', 'ronosystems.co.ke')
-        for root in SYSTEM_ROOTS:
-            if host == root or host.endswith('.' + root):
-                host = root
-                break
-        else:
-            if settings.DEBUG:
-                host = 'localhost'
-
-    scheme = 'https' if request.is_secure() else 'http'
-    port_part = f':{port}' if port else ''
-    return {'system_website_url': f'{scheme}://{host}{port_part}/'}
-
+    # 2. Get the mother domain from settings
+    # In prod: 'ronosystems.onrender.com'
+    # In dev: 'localhost:8000'
+    system_domain = getattr(settings, 'SYSTEM_DOMAIN', 'localhost:8000')
+    
+    # 3. Ensure the scheme is https for production, http for local
+    scheme = 'http' if settings.DEBUG or 'localhost' in system_domain or '127.0.0.1' in system_domain else 'https'
+    
+    return {'system_website_url': f'{scheme}://{system_domain.rstrip("/")}/'}
+    
 
 # ============================================
 # UNREAD CONTACT MESSAGES
