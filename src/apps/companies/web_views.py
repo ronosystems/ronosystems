@@ -388,7 +388,7 @@ def apply_company(request):
                 "Application submitted successfully! Our team will review it and contact you shortly.", 
                 extra_tags='modal-success'
             )
-            return redirect('/auth/login/')
+            return redirect('/accounts/login/')
             
         except Exception as e:
             logger.exception("Company application failed")

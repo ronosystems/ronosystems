@@ -17,7 +17,8 @@ PUBLIC_PREFIXES = (
     '/subscription-expired/',
     '/payments/',
     '/plans/',
-    '/contact/', '/about/', '/features/', '/pricing/',   # public marketing pages
+    '/contact/', '/about/', '/features/', '/pricing/',
+    '/companies/apply/', 
     '/manifest.json', '/sw.js', '/favicon.ico',
 )
 
