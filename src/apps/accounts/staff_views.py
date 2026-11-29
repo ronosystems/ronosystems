@@ -22,8 +22,8 @@ from .models import User, Membership
 # DOMAIN / RESET LINK HELPERS
 # ============================================
 # PRIORITY:
-# 1. Company custom domain verified -> fieldmax.shop (inashinda kila kitu)
-# 2. Current request domain -> kama uko fieldmax.shop, tumia fieldmax.shop
+# 1. Company custom domain verified -> example.shop (inashinda kila kitu)
+# 2. Current request domain -> kama uko example.shop, tumia example.shop
 #    kama uko ronosystems.onrender.com, tumia ronosystems.onrender.com
 # 3. MUHIMU: Usiwahi tengeneza {subdomain}.ronosystems.onrender.com
 #    Certificate ya *.onrender.com haifuniki nested subdomain -> ERR_SSL_VERSION_OR_CIPHER_MISMATCH
@@ -38,7 +38,7 @@ def _get_reset_link(request, company, uid, token):
         # 2. FALLBACK: Current request domain
         host = request.get_host()
         # Safety: nested onrender subdomain inavunja SSL
-        # fieldmax.ronosystems.onrender.com -> tumia ronosystems.onrender.com
+        # example.ronosystems.onrender.com -> tumia ronosystems.onrender.com
         if host.endswith('.onrender.com') and host.count('.') > 2:
             host = getattr(settings, 'SYSTEM_DOMAIN', 'ronosystems.onrender.com')
             host = host.replace('http://', '').replace('https://', '').strip('/')

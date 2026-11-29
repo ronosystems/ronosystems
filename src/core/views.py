@@ -792,9 +792,6 @@ def asset_links(request):
         return HttpResponse('Not found', status=404)
 
 
-
-
-
 @login_required
 def super_admin_dashboard(request):
     if getattr(request.user, 'role', None) != 'super_admin':
@@ -994,21 +991,24 @@ def super_admin_dashboard(request):
 
 @login_required
 def dashboard_router(request):
+    from apps.companies.context_processors import _get_effective_company, _is_super_admin
+
     user = request.user
 
     # 0. SUPER ADMIN -> dashboard yake mwenyewe
-    if getattr(user, 'role', None) == 'super_admin':
+    if _is_super_admin(user):
         # Kama yuko kwenye Support Mode, mpeleke kwenye dashboard ya hiyo company
-        support_id = request.session.get('support_company_id')
-        if support_id:
-            from apps.companies.models import Company
-            company = Company.objects.filter(id=support_id).first()
-            if company:
-                slug = getattr(company, 'business_type_slug', None)
-                bt = BusinessTypeEnum.get_by_slug(slug) if slug else None
-                url_name = (bt.value.get('integration') or {}).get('web_dashboard_url_name') if bt else None
-                if url_name:
-                    return redirect(url_name)
+        if request.session.get('support_mode'):
+            support_id = request.session.get('viewing_company_id') or request.session.get('support_company_id')
+            if support_id:
+                from apps.companies.models import Company
+                company = Company.objects.filter(id=support_id).first()
+                if company:
+                    slug = getattr(company, 'business_type_slug', None)
+                    bt = BusinessTypeEnum.get_by_slug(slug) if slug else None
+                    url_name = (bt.value.get('integration') or {}).get('web_dashboard_url_name') if bt else None
+                    if url_name:
+                        return redirect(url_name)
         # Sio support mode -> super admin dashboard
         return redirect('super-admin-dashboard')
 
@@ -1016,10 +1016,19 @@ def dashboard_router(request):
     if getattr(user, 'role', None) == 'customer':
         return redirect('customers:dashboard')
 
-    # 2. Pata company
-    company = getattr(user, 'company', None)
+    # 2. Pata company - SOURCE OF TRUTH: tenant (domain) / support mode / session
+    #    SIO user.company (ni ya zamani, haibadiliki uki-switch)
+    company = _get_effective_company(request)
+
+    # Fallback tu kama tenant haipo
     if not company:
-        company_id = request.session.get('current_company_id') or request.session.get('company_id')
+        company = getattr(user, 'company', None)
+    if not company:
+        company_id = (
+            request.session.get('current_tenant_id')
+            or request.session.get('current_company_id')
+            or request.session.get('company_id')
+        )
         if company_id:
             from apps.companies.models import Company
             company = Company.objects.filter(id=company_id).first()
@@ -1028,8 +1037,6 @@ def dashboard_router(request):
         return redirect('companies:company-list')
 
     # 3. business_type ni FK -> tumia slug
-    #    company.business_type_slug inarudi 'epa-shop', 'supermarket', 'kuku-biz', 'chama'
-    #    (kutoka models.py:464-465)
     slug = getattr(company, 'business_type_slug', None)
     bt = BusinessTypeEnum.get_by_slug(slug) if slug else None
     integration = bt.value.get('integration') if bt else None
@@ -1038,5 +1045,5 @@ def dashboard_router(request):
     if url_name:
         return redirect(url_name)
 
-    # 4. Fallback: hakuna business_type / inactive
+    # 4. Fallback
     return redirect('epa_shop:web-dashboard')

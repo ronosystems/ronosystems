@@ -447,3 +447,49 @@ def total_notifications_count(request):
             pass
 
     return {'total_notifications_count': total}
+
+
+def active_company_role(request):
+    """
+    Get the user's role within the ACTIVE company (from request.tenant).
+    Falls back to global user.role if no membership is found.
+    PRIORITY: Membership.role (hii company) > super_admin > global user.role
+    """
+    from apps.accounts.models import Membership
+
+    user = getattr(request, 'user', None)
+    company = _get_effective_company(request)
+
+    if not user or not user.is_authenticated:
+        return {'current_role': 'guest', 'current_company': company, 'current_membership': None}
+
+    if not company:
+        # Hana company active - kama ni superuser, bado ni super_admin
+        if getattr(user, 'is_superuser', False):
+            return {'current_role': 'super_admin', 'current_company': None, 'current_membership': None}
+        return {'current_role': user.role, 'current_company': None, 'current_membership': None}
+
+    # Get membership for THIS specific company
+    membership = Membership.objects.filter(
+        user=user,
+        company=company,
+        is_active=True,
+    ).select_related('company', 'branch').first()
+
+    if membership:
+        request.membership = membership
+        return {
+            'current_role': membership.role,
+            'current_membership': membership,
+            'current_company': company,
+        }
+
+    # No membership — superuser anaingia kwenye company yoyote
+    if getattr(user, 'is_superuser', False):
+        request.membership = None
+        return {'current_role': 'super_admin', 'current_company': company, 'current_membership': None}
+
+    # No membership — fall back to global role
+    request.membership = None
+    return {'current_role': user.role, 'current_company': company, 'current_membership': None}
+

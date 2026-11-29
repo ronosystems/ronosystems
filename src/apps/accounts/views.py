@@ -1,6 +1,4 @@
-# apps/accounts/views.py
-
-from django.shortcuts import render, redirect
+from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth import get_user_model, logout, login as django_login
@@ -30,17 +28,13 @@ from .permissions import (
     HasCompanyAccess, IsSameCompany,
 )
 
-
 User = get_user_model()
-
-
-
 
 # ============================================================
 # DOMAIN / RESET LINK HELPERS
 # ============================================================
 # Mother: ronosystems.onrender.com
-# Tenant: fieldmax.shop (custom domain, kama verified)
+# Tenant: example.shop (custom domain, kama verified)
 # USITENGENEZE {subdomain}.ronosystems.onrender.com - inavunja SSL
 
 def _get_company_host(company=None):
@@ -64,21 +58,19 @@ def _get_company_host(company=None):
 
     return system_domain
 
-
 def _get_reset_link(request, company, uid, token):
     """
     STRICTLY use current request domain.
-    - Uko fieldmax.shop -> link ni fieldmax.shop
+    - Uko example.shop -> link ni example.shop
     - Uko ronosystems.onrender.com -> link ni ronosystems.onrender.com
     - Uko localhost:8000 -> link ni localhost:8000
-    - Uko fieldmax.ronosystems.onrender.com (nested, SSL inavunja) -> fallback mother domain
+    - Uko example.ronosystems.onrender.com (nested, SSL inavunja) -> fallback mother domain
     """
-    host = request.get_host()  # <-- HII ndiyo fix
+    host = request.get_host()
 
     # Safety: kama host ni nested onrender subdomain, inavunja SSL
-    # fieldmax.ronosystems.onrender.com -> tumia ronosystems.onrender.com
+    # example.ronosystems.onrender.com -> tumia ronosystems.onrender.com
     if host.endswith('.onrender.com') and host.count('.') > 2:
-        # mfano: fieldmax.ronosystems.onrender.com ina dots 3
         system_domain = getattr(settings, 'SYSTEM_DOMAIN', 'ronosystems.onrender.com')
         host = system_domain.replace('http://', '').replace('https://', '').strip('/')
 
@@ -93,18 +85,34 @@ def _get_reset_link(request, company, uid, token):
     )
     return f"{protocol}://{host}{reset_path}"
 
-
 def _get_company_dashboard_url(company, request=None):
     """
-    URL ya dashboard ya company.
-    - Localhost: http://fieldmax.localhost:8000/dashboard/
-    - Render bila custom domain: https://ronosystems.onrender.com/dashboard/
-      (tenant atachaguliwa kwa membership, sio subdomain)
-    - Render na custom domain: https://fieldmax.shop/dashboard/
+    RUDISHA PATH TU - ibaki localhost:8000
+    HAKUNA HARDCODED kalwal/fieldmax/chama/shop hapa.
+    Dashboard inatoka kwa Company.business_type.integration['module']
+    e.g. BusinessType(name='Chama') -> integration.module='chama' -> /chama/dashboard/
+         BusinessType(name='EPA Shop') -> integration.module='epa_shop' -> /epa_shop/dashboard/
+    CONVENTION: Kila module dashboard yake ni /<module>/dashboard/
+    BusinessType mpya kesho = ongeza tu kwenye BusinessTypeEnum, views haigusiwi.
     """
-    protocol = 'https' if not settings.DEBUG else 'http'
-    host = _get_company_host(company)
-    return f"{protocol}://{host}/dashboard/"
+    bt = getattr(company, 'business_type', None)
+    module = ''
+    if bt:
+        # integration ni @property kwenye BusinessType -> {'module': 'epa_shop', ...}
+        integ = getattr(bt, 'integration', None) or {}
+        module = (integ.get('module') if isinstance(integ, dict) else '') or ''
+        if not module:
+            # Fallback: app = 'apps.epa_shop' -> toa 'apps.' -> 'epa_shop'
+            app = (getattr(bt, 'app_module', '') or '').strip()
+            module = app.replace('apps.', '') if app else ''
+        # slug = 'epa-shop' (hyphen) -> badilisha kuwa 'epa_shop' ili URL ifanane na urls.py
+        module = module.strip().replace('-', '_')
+    # CONVENTION: Kila BusinessType dashboard yake ni /<module>/dashboard/
+    # epa_shop -> /epa_shop/dashboard/ | chama -> /chama/dashboard/
+    # Module mpya lazima iwe na path('dashboard/', ...) kwenye urls.py yake
+    if module:
+        return f'/{module}/dashboard/'
+    return '/dashboard/'
 
 # ============================================================
 # HELPERS
@@ -135,13 +143,23 @@ def _issue_tokens_for(user, membership=None):
 
 def _bind_session(request, user, membership):
     """Keep Django session in sync (so template pages also work)."""
-    django_login(request, user)
+    # FIX: Kama user tayari amesha-login, usiite django_login tena - Django 6.1 itadai backend
+    if not (request.user.is_authenticated and request.user.pk == user.pk):
+        backend = getattr(user, 'backend', None)
+        if not backend:
+            backend = settings.AUTHENTICATION_BACKENDS[0]
+        django_login(request, user, backend=backend)
     if membership:
         request.session['active_membership_id'] = membership.id
         request.session['active_company_id'] = membership.company_id
+        # Keys zinazotumiwa na context_processors / dashboard_router
+        request.session['current_tenant_id'] = membership.company_id
+        request.session['viewing_company_id'] = membership.company_id
     else:
         request.session.pop('active_membership_id', None)
         request.session.pop('active_company_id', None)
+        request.session.pop('current_tenant_id', None)
+        request.session.pop('viewing_company_id', None)
 
 
 
@@ -153,12 +171,18 @@ def _bind_session(request, user, membership):
 # ===========================================================
 
 def web_login(request):
-    # If already logged in
-    if request.user.is_authenticated:
-        next_url = request.GET.get('next') or request.POST.get('next')
-        if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
-            return redirect(next_url)
-        return post_login_redirect(request)
+    """
+    FLOW:
+    Step 1: Username + Password -> Submit -> VALIDATE TU, USILOGIN
+    Step 2a: membership 1 -> login moja kwa moja -> dashboard
+    Step 2b: memberships 2+ -> selection template -> chagua -> NDIPO login
+    """
+    # Kama tayari amesha-login kikamilifu -> dashboard
+    # Superuser kwanza - hana company, asipelekwe /dashboard/ ya company
+    if request.user.is_authenticated and (request.user.is_superuser or request.user.role == 'super_admin'):
+        return redirect('web_accounts:super-admin-dashboard')
+    if request.user.is_authenticated and _active_company(request):
+        return redirect('/dashboard/')
 
     form_errors = None
 
@@ -167,48 +191,118 @@ def web_login(request):
             'username': request.POST.get('login', '').strip(),
             'password': request.POST.get('password', ''),
         }
+        # 1. Validate credentials TU - bila kuitisha company
+        #    Usipitishe company hapa, tunataka memberships ZOTE za user
         serializer = LoginSerializer(data=data, context={'request': request})
-
         if serializer.is_valid():
             user = serializer.validated_data['user']
-            membership = getattr(user, 'active_membership', None)
-            _bind_session(request, user, membership)
 
-            next_url = request.POST.get('next') or request.GET.get('next')
-            if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}):
-                return redirect(next_url)
+            # SUPERUSER / SUPER_ADMIN: hana company, asipelekwe kwenye membership logic
+            # Membership 0 -> asingekuwa na 2c "You have no active company" na kurudi login
+            if user.is_superuser or user.role == 'super_admin':
+                from django.contrib.auth import login as auth_login
+                auth_login(request, user)
+                request.session.pop('pending_login_user_id', None)
+                request.session.pop('viewing_company_id', None)
+                request.session.pop('support_mode', None)
+                return redirect('web_accounts:super-admin-dashboard')
 
-            return post_login_redirect(request)
+            memberships = user.memberships.filter(is_active=True).select_related('company')
+
+            # 2a. Membership 1 tu -> LOGIN MOJA KWA MOJA
+            if memberships.count() == 1:
+                m = memberships.first()
+                _bind_session(request, user, m)
+                # Futa pending yoyote ya zamani
+                request.session.pop('pending_login_user_id', None)
+                return redirect(_get_company_dashboard_url(m.company, request))
+
+            # 2b. Memberships 2+ -> USILOGIN BADO, weka pending, onyesha selection
+            if memberships.count() >= 2:
+                request.session['pending_login_user_id'] = user.id
+                request.session.set_expiry(300)  # dakika 5 tu kuchagua
+                return redirect('accounts:select-company-pending')
+
+            # 2c. Hana membership yoyote
+            messages.error(request, 'You have no active company. Contact admin.')
+            form_errors = serializer.errors
         else:
-            # Real errors from the serializer — dict-like, template-friendly
             form_errors = serializer.errors
             messages.error(request, 'Invalid Phone/Email or PIN.')
 
     return render(request, 'account/login.html', {
         'form_errors': form_errors,
-        'current_company': _active_company(request),
         'next': request.GET.get('next', ''),
     })
 
-    
+
+
+def select_company_pending(request):
+    """
+    Step 2b: Selection template - user BADO hajalogin.
+    Anachagua company, ndipo tunamlogin.
+    """
+    pending_id = request.session.get('pending_login_user_id')
+    if not pending_id:
+        # Hakuna pending - rudi login
+        return redirect('account_login')
+
+    user = get_object_or_404(get_user_model(), pk=pending_id)
+    memberships = user.memberships.filter(is_active=True).select_related('company')
+
+    # Kama kwa bahati mbaya akawa na 1 tu (membership imefutwa) - login moja kwa moja
+    if memberships.count() == 1:
+        m = memberships.first()
+        _bind_session(request, user, m)
+        request.session.pop('pending_login_user_id', None)
+        return redirect(_get_company_dashboard_url(m.company, request))
+
+    if request.method == 'POST':
+        company_id = request.POST.get('company_id')
+        membership = memberships.filter(company_id=company_id).first()
+        if not membership:
+            messages.error(request, 'Invalid company selection.')
+            return redirect('accounts:select-company-pending')
+
+        # *** HAPA NDIPO TUNALOGIN - baada ya kuchagua company ***
+        _bind_session(request, user, membership)
+        request.session.pop('pending_login_user_id', None)
+        return redirect(_get_company_dashboard_url(membership.company, request))
+
+    return render(request, 'accounts/select_company_pending.html', {
+        'memberships': memberships,
+        'pending_user': user,
+    })
+
+
+
+
 
 # ============================================================
-# SESSION / TEMPLATE VIEWS  (unchanged behaviour, safer lookups)
+# SESSION / TEMPLATE VIEWS
 # ============================================================
 
 @login_required
 def post_login_redirect(request):
     """Where to send the user after login (template flow)."""
     user = request.user
-    current_company = _active_company(request)
 
+    # SUPER ADMIN kwanza
     if user.is_superuser or user.role == 'super_admin':
-        return redirect('/superadmin/dashboard/')
+        # URL halisi ni /auth/super-dashboard/ (web_urls.py, namespace='web_accounts')
+        # Kamwe usi-hardcode URL - tumia reverse()
+        return redirect('web_accounts:super-admin-dashboard')
 
-    if current_company:
+    # SYSTEM DOMAIN: 2+ memberships -> selector, HATA KAMA _active_company ipo
+    # Sababu: _active_company inarudi user.company (Fieldmax) ya zamani
+    # Kama uko kwenye company domain (request.company ipo), usirudi selector
+    memberships = user.memberships.filter(is_active=True)
+    if memberships.count() >= 2 and not getattr(request, 'company', None):
+        return redirect('accounts:select-company')
+
+    if _active_company(request):
         return redirect('/dashboard/')
-
-    return redirect('/select-company/')
+    return redirect('accounts:select-company')
 
 @login_required
 def select_company(request):
@@ -219,17 +313,31 @@ def select_company(request):
         .select_related('company', 'branch')
     )
 
+    # 1 membership tu -> bind + redirect moja kwa moja
     if memberships.count() == 1:
-        m = memberships.first()
-        return redirect_to_company_dashboard(m.company, request)
+        return _choose_and_redirect(request, memberships.first())
 
     return render(request, 'accounts/select_company.html', {
         'memberships': memberships,
     })
 
+@login_required
+def select_company_choose(request, membership_id):
+    """User ame-click card - bind session kwenye hiyo membership, ndipo redirect."""
+    m = get_object_or_404(
+        request.user.memberships.filter(is_active=True),
+        id=membership_id
+    )
+    return _choose_and_redirect(request, m)
+
+def _choose_and_redirect(request, membership):
+    """Bind session + redirect kwenye dashboard sahihi (localhost / Render / custom domain)."""
+    _bind_session(request, request.user, membership)
+    return redirect(_get_company_dashboard_url(membership.company, request))
+
 def redirect_to_company_dashboard(company, request):
     """
-    Build the absolute URL for a company dashboard.
+    Backward compat.
     FIX: Usitengeneze {subdomain}.ronosystems.onrender.com - inavunja SSL.
     Kwenye Render tumia mother domain, tenant atapatikana kupitia session/membership.
     """
@@ -285,7 +393,7 @@ class LoginView(APIView):
     def post(self, request):
         serializer = LoginSerializer(
             data=request.data,
-            context={'request': request},   # ← REQUIRED for MembershipBackend
+            context={'request': request},
         )
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -322,6 +430,8 @@ class LogoutView(APIView):
         logout(request)
         request.session.pop('active_membership_id', None)
         request.session.pop('active_company_id', None)
+        request.session.pop('current_tenant_id', None)
+        request.session.pop('viewing_company_id', None)
 
         return Response({'success': True, 'message': 'Logout successful'})
 
@@ -365,6 +475,8 @@ class SwitchCompanyView(APIView):
         refresh = _issue_tokens_for(request.user, membership)
         request.session['active_membership_id'] = membership.id
         request.session['active_company_id'] = membership.company_id
+        request.session['current_tenant_id'] = membership.company_id
+        request.session['viewing_company_id'] = membership.company_id
 
         # Expose membership on the user for the response serializer
         request.user.active_membership = membership
@@ -418,7 +530,7 @@ class UserListView(APIView):
 class CompanyUserListView(APIView):
     """
     List users in a specific company.
-    Uses Membership (source of truth) — not just User.company.
+    Uses Membership (source of truth) - not just User.company.
     """
     permission_classes = [IsAuthenticated, IsSuperAdminOrCompanyAdmin, HasCompanyAccess]
 
@@ -581,7 +693,7 @@ class UserBranchUpdateView(APIView):
 class UserChangePasswordView(APIView):
     """
     Change password. If there's an active membership, its password
-    is updated too — so per-company login stays consistent.
+    is updated too - so per-company login stays consistent.
     """
     permission_classes = [IsAuthenticated]
 
@@ -634,7 +746,7 @@ class UserPasswordResetView(APIView):
         # Tumia company ya user kama ana primary membership, vinginevyo mother domain
         membership = user.get_primary_membership()
         company = membership.company if membership else None
-        reset_link = _get_reset_link(company, uid, token)
+        reset_link = _get_reset_link(request, company, uid, token)
 
         try:
             html_message = render_to_string('emails/password_reset.html', {
@@ -703,7 +815,6 @@ class UserRoleInfoView(APIView):
             'can_process_sales': effective_role in ['super_admin', 'company_admin', 'company_manager', 'company_cashier', 'company_agent'],
             'can_handle_tickets': effective_role in ['super_admin', 'company_admin', 'company_manager', 'customer_care'],
             'can_perform_jobs': effective_role in ['super_admin', 'company_admin', 'company_manager', 'company_technician'],
-
             'can_manage_members': effective_role in ['super_admin', 'company_admin', 'company_manager', 'chairperson', 'vice_chairperson', 'secretary', 'vice_secretary'],
             'can_manage_savings': effective_role in ['super_admin', 'company_admin', 'company_manager', 'chairperson', 'vice_chairperson', 'treasurer'],
             'can_manage_loans': effective_role in ['super_admin', 'company_admin', 'company_manager', 'chairperson', 'vice_chairperson', 'treasurer', 'loan_officer'],

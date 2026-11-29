@@ -1,12 +1,10 @@
-# apps/accounts/urls.py
-
 from django.contrib.auth.views import (
     PasswordResetView,
     PasswordResetDoneView,
     PasswordResetConfirmView,
     PasswordResetCompleteView,
 )
-from django.urls import path, reverse_lazy
+from django.urls import path, include, reverse_lazy
 from django.contrib.auth.forms import PasswordResetForm
 from django.utils.http import urlsafe_base64_encode
 from django.utils.encoding import force_bytes
@@ -16,7 +14,6 @@ from . import views
 from . import staff_views, users_views
 
 app_name = 'accounts'
-
 
 # ============================================================
 # CUSTOM PASSWORD RESET FORM
@@ -76,9 +73,8 @@ class CustomPasswordResetForm(PasswordResetForm):
                 html_email_template_name=html_email_template_name,
             )
 
-
 # ============================================================
-# API ROUTES  — all under /api/ to avoid collisions with HTML views
+# API ROUTES  - all under /api/ to avoid collisions with HTML views
 # ============================================================
 api_urlpatterns = [
     # Multi-tenant auth
@@ -88,8 +84,9 @@ api_urlpatterns = [
     path('profile/',        views.UserProfileView.as_view(),    name='api-profile'),
     path('role-info/',      views.UserRoleInfoView.as_view(),   name='api-role-info'),
 
-    # Multi-tenant profiles
+    # Multi-tenant profiles - JSON tu, sio HTML selector
     path('memberships/',    views.MyMembershipsView.as_view(),  name='api-my-memberships'),
+    path('select-company-pending/', views.select_company_pending, name='select-company-pending'),
     path('switch-company/', views.SwitchCompanyView.as_view(),  name='api-switch-company'),
 
     # Admin (API)
@@ -101,11 +98,10 @@ api_urlpatterns = [
     path('users/<int:user_id>/',         views.UserDeleteView.as_view(),        name='api-user-delete'),
     path('users/<int:user_id>/status/',  views.UserStatusToggleView.as_view(),  name='api-user-status'),
 
-    # Password (API — sends JSON response, custom URL)
+    # Password (API - sends JSON response, custom URL)
     path('password/change/', views.UserChangePasswordView.as_view(), name='api-password-change'),
     path('password/forgot/', views.UserPasswordResetView.as_view(),  name='api-password-forgot'),
 ]
-
 
 # ============================================================
 # HTML / TEMPLATE ROUTES
@@ -114,9 +110,10 @@ urlpatterns = [
     # ---------- Post-login / company selector ----------
     path('post-login/',     views.post_login_redirect, name='post-login'),
     path('select-company/', views.select_company,      name='select-company'),
+    path('select-company/<int:membership_id>/', views.select_company_choose, name='select-company-choose'),
 
     # ---------- API (namespaced) ----------
-    path('api/', __import__('django.urls', fromlist=['include']).include(api_urlpatterns)),
+    path('api/', include(api_urlpatterns)),
 
     # ---------- Password Reset (Django template flow) ----------
     path(
@@ -153,7 +150,7 @@ urlpatterns = [
         name='password_reset_complete',
     ),
 
-    # ---------- Company Admin — Staff (HTML) ----------
+    # ---------- Company Admin - Staff (HTML) ----------
     path('staff/',                              staff_views.staff_list,          name='staff-list'),
     path('staff/create/',                       staff_views.staff_create,        name='staff-create'),
     path('staff/<int:membership_id>/edit/',     staff_views.staff_edit,          name='staff-edit'),
@@ -162,7 +159,7 @@ urlpatterns = [
     path('staff/<int:membership_id>/toggle/',   staff_views.staff_toggle_status, name='staff-toggle'),
     path('staff/<int:membership_id>/resend-invite/', staff_views.staff_resend_invite, name='staff-resend-invite'),
 
-    # ---------- Super Admin — Global users (HTML) ----------
+    # ---------- Super Admin - Global users (HTML) ----------
     path('manage/users/',                           users_views.user_list,             name='user-list'),
     path('manage/users/create/',                    users_views.user_create,           name='user-create'),
     path('manage/users/<int:user_id>/',             users_views.user_detail,           name='user-detail'),

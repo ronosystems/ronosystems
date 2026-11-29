@@ -800,7 +800,7 @@
         <div class="sidebar-nav-wrapper" id="sidebarNavWrapper">
             <nav class="sidebar-nav">
                 <ul class="nav flex-column">
-                    {% with role=user.role url_name=request.resolver_match.url_name %}
+                    {% with role=current_role url_name=request.resolver_match.url_name %}
 
                     {# ========== MAIN HOME ========== #}
                     {% if role == 'super_admin' or role == 'company_admin' or role == 'company_manager' or role == 'chairperson' or role == 'vice_chairperson' or role == 'treasurer' or role == 'secretary' or role == 'vice_secretary' or role == 'coopted_member' or role == 'loan_officer' or role == 'member' or user.is_superuser %}
@@ -1092,7 +1092,7 @@
                 <!-- ============================================ -->
                 <!-- SYSTEM WEB BUTTON (SUPER ADMIN ONLY)         -->
                 <!-- ============================================ -->
-                {% if user.is_authenticated and user.role == 'super_admin' %}
+                {% if user.is_authenticated and current_role == 'super_admin' %}
                 <a href="{{ system_website_url|default:'/' }}"
                 class="user-profile text-decoration-none me-2"
                 title="Go to system website"
@@ -1118,7 +1118,7 @@
                 </a>
 
                 <!-- Company Notification Bell -->
-                {% if user.is_authenticated and user.role == 'company_admin' or user.role == 'chairperson' %}
+                {% if user.is_authenticated and current_role == 'company_admin' or current_role == 'chairperson' %}
                 <a href="{% url 'notification_center' %}" 
                    class="user-profile text-decoration-none position-relative me-2" 
                    title="View Notifications">
@@ -1139,7 +1139,7 @@
                 <!-- ============================================ -->
                 <!-- 2. SYSTEM DOMAIN NOTIFICATIONS (SUPER ADMIN) -->
                 <!-- ============================================ -->
-                {% if not is_custom_domain and user.is_authenticated and user.role == 'super_admin' %}
+                {% if not is_custom_domain and user.is_authenticated and current_role == 'super_admin' %}
                 <a href="{% url 'notification_center' %}" 
                    class="user-profile text-decoration-none position-relative me-2" 
                    title="View System Notifications">
@@ -1165,7 +1165,7 @@
                     </div>
                     <div>
                         <div class="user-name">{{ user.first_name|default:user.username }}</div>
-                        <div class="user-role">{{ user.role|title }}</div>
+                        <div class="user-role">{{ current_role|title }}</div>
                     </div>
                     <i class="fas fa-chevron-down" style="font-size: 0.7rem; color: #fff !important;"></i>
                 </a>

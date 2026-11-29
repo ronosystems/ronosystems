@@ -23,6 +23,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 from apps.settings.models import SystemSetting
 from apps.companies.models import Branch
+from apps.accounts.models import Membership
 from apps.plans.models import Plan, Subscription
 
 from .models import (
@@ -481,7 +482,7 @@ def approve_company_application(request, app_id):
                 )
 
                 # 2. Create Company Admin User
-                User.objects.create(
+                admin_user = User.objects.create(
                     username=application.admin_email,
                     email=application.admin_email,
                     first_name=application.admin_first_name,
@@ -492,6 +493,14 @@ def approve_company_application(request, app_id):
                     password=application.password_hash,
                     is_verified=True,
                     is_active=True,
+                )
+
+                # 2b. Create Membership - BILA HII ADMIN HAWEZI LOGIN
+                # Login inasoma user.memberships, sio user.company
+                Membership.objects.get_or_create(
+                    user=admin_user,
+                    company=company,
+                    defaults={'role': 'company_admin', 'is_active': True},
                 )
 
                 # 3. Create Subscription

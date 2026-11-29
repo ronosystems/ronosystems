@@ -216,6 +216,7 @@ TEMPLATES = [
 
                 # ===== COMPANIES — SOURCE OF TRUTH FOR TENANT =====
                 'apps.companies.context_processors.system_website_url',
+                'apps.companies.context_processors.active_company_role',
                 'apps.companies.context_processors.active_base_template',
                 'apps.companies.context_processors.support_mode_context',
                 'apps.companies.context_processors.pending_join_requests',
@@ -341,8 +342,8 @@ ACCOUNT_LOGIN_METHODS = {'username'}
 ACCOUNT_SIGNUP_FIELDS = ['username*', 'email', 'password1*', 'password2*']
 ACCOUNT_USER_MODEL_USERNAME_FIELD = 'username'
 ACCOUNT_EMAIL_VERIFICATION = 'optional'
-LOGIN_REDIRECT_URL = '/dashboard/'
-ACCOUNT_LOGIN_REDIRECT_URL = '/dashboard/'
+LOGIN_REDIRECT_URL = 'accounts:post-login'
+ACCOUNT_LOGIN_REDIRECT_URL = 'accounts:post-login'
 ACCOUNT_LOGOUT_ON_GET = True
 ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
 ACCOUNT_SESSION_REMEMBER = True
@@ -505,7 +506,7 @@ SIMPLE_JWT = {
 # FIX: route unauthenticated users to the multi-tenant login endpoint
 # instead of allauth's username-only login, so company_username works.
 LOGIN_URL = '/accounts/login/'
-LOGIN_REDIRECT_URL = '/dashboard/'
+LOGIN_REDIRECT_URL = 'accounts:post-login'
 ACCOUNT_LOGOUT_REDIRECT_URL = '/accounts/login/'
 LOGOUT_REDIRECT_URL = '/accounts/login/'
 

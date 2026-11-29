@@ -1,0 +1,144 @@
+{% extends "web_base.html" %}
+{% load static %}
+{% block title %}Choose Company{% endblock %}
+{% block marquee_text %}Choose your company to continue{% endblock %}
+{% block breadcrumb %}Choose Company{% endblock %}
+{% block content %}
+<div class="login-bg-panel">
+<div class="panel-header"><i class="fas fa-building me-1"></i> Choose Company</div>
+<div class="panel-body">
+<div class="login-card">
+<div class="login-left">
+<div class="logo-wrap">
+{% if site_logo_url %}
+<img src="{{ site_logo_url }}" alt="{{ system_name|default:'RonoSystems' }}">
+{% else %}
+<i class="fas fa-rocket"></i>
+{% endif %}
+</div>
+<h1 class="welcome-title">Hello, Welcome</h1>
+<p class="welcome-sub">You belong to more than one company.<br>Pick one to continue.</p>
+{% if current_company %}
+<a href="{% url 'account_login' %}" class="btn-register">{{ current_company.display_name }}</a>
+{% endif %}
+</div>
+<div class="login-right">
+<h2 class="form-title">Choose Company</h2>
+<p class="picker-hint">Signed in as <strong>{{ pending_user.get_full_name|default:pending_user.email|default:pending_user.username }}</strong></p>
+{% if messages %}
+{% for message in messages %}
+<div class="alert {{ message.tags }}">{{ message }}</div>
+{% endfor %}
+{% endif %}
+{% if memberships %}
+<form method="post" id="companyPickerForm" novalidate>
+{% csrf_token %}
+<div class="company-list" role="radiogroup" aria-label="Choose company">
+{% for m in memberships %}
+<label class="company-option">
+<input type="radio" name="company_id" value="{{ m.company.id }}" {% if forloop.first %}checked{% endif %} required>
+<span class="company-logo company-initial">{{ m.company.display_name|default:m.company.name|first|upper }}</span>
+<span class="company-meta">
+<span class="company-name">{{ m.company.display_name|default:m.company.name }}</span>
+<span class="company-role">{{ m.role|default:"Member"|title }}</span>
+</span>
+<span class="company-check"><i class="fas fa-check"></i></span>
+</label>
+{% endfor %}
+</div>
+<button type="submit" id="companyPickerBtn" class="btn-login-gradient">Continue <i class="fas fa-arrow-right"></i></button>
+</form>
+{% elif companies %}
+<form method="post" id="companyPickerForm" novalidate>
+{% csrf_token %}
+<div class="company-list" role="radiogroup" aria-label="Choose company">
+{% for company in companies %}
+<label class="company-option">
+<input type="radio" name="company_id" value="{{ company.id }}" {% if forloop.first %}checked{% endif %} required>
+<span class="company-logo company-initial">{{ company.display_name|default:company.name|first|upper }}</span>
+<span class="company-meta">
+<span class="company-name">{{ company.display_name|default:company.name }}</span>
+<span class="company-role">{{ company.company_type|default:"Company"|title }}</span>
+</span>
+<span class="company-check"><i class="fas fa-check"></i></span>
+</label>
+{% endfor %}
+</div>
+<button type="submit" id="companyPickerBtn" class="btn-login-gradient">Continue <i class="fas fa-arrow-right"></i></button>
+</form>
+{% else %}
+<div class="alert"><i class="fas fa-exclamation-circle"></i><span>No active company found. Contact admin.</span></div>
+{% endif %}
+<div class="divider-text">or</div>
+<a href="{% url 'account_login' %}" class="btn-back-login"><i class="fas fa-arrow-left"></i> Back to Sign in</a>
+</div>
+</div>
+</div>
+</div>
+{% endblock %}
+{% block extra_css %}
+.login-bg-panel { position: relative; background-color: #ffffff; border: 1px solid var(--ff-border); margin-bottom: 25px; box-shadow: 0 1px 3px rgb(0, 0, 0); overflow: hidden; border-radius: 4px; }
+.login-bg-panel::before { content: ''; position: absolute; inset: 0; z-index: 0; background: linear-gradient(135deg, #e8f2f7 0%, #d5e6ef 100%); }
+.login-bg-panel::after { content: ''; position: absolute; inset: 0; z-index: 0; background: linear-gradient(135deg, rgba(240,244,247,0.2) 0%, rgba(240,244,247,0.4) 100%); pointer-events: none; }
+.login-bg-panel > * { position: relative; z-index: 1; }
+.login-bg-panel .panel-header { background: rgba(230,230,230,0.92); padding: 8px 15px; border-bottom: 1px solid var(--ff-border); font-weight: 700; font-size: 12px; text-transform: uppercase; color: #333; }
+.login-bg-panel .panel-body { padding: 30px 20px 40px; }
+.login-card { display: flex; width: 100%; max-width: 900px; min-height: 500px; margin: 0 auto; background: rgba(255,255,255,0.95); box-shadow: 0 20px 50px rgb(0,0,0); overflow: hidden; position: relative; z-index: 2; }
+.login-left { flex: 1; background: linear-gradient(160deg, var(--nav-bg-top) 0%, var(--nav-bg-bottom) 100%); color: #fff; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 40px 30px; text-align: center; border-top-right-radius: 55% 100%; border-bottom-right-radius: 55% 100%; }
+.login-left .logo-wrap { width: 90px; height: 90px; display: flex; align-items: center; justify-content: center; margin-bottom: 18px; background: #fff; border-radius: 16px; padding: 8px; }
+.login-left .logo-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.login-left .logo-wrap i { font-size: 2.2rem; color: var(--nav-bg-bottom); }
+.login-left .welcome-title { font-size: 2.1rem; font-weight: 800; margin: 0 0 8px 0; }
+.login-left .welcome-sub { font-size: 0.95rem; margin-bottom: 26px; opacity: 0.95; }
+.login-left .btn-register { display: inline-block; padding: 12px 48px; border: 2px solid #fff; border-radius: 50px; color: #fff; font-weight: 700; font-size: 0.95rem; text-decoration: none; }
+.login-right { flex: 1; padding: 50px 45px; display: flex; flex-direction: column; justify-content: center; background: #fff; }
+.login-right .form-title { font-size: 2rem; font-weight: 800; color: var(--nav-bg-bottom); text-align: center; margin: 0 0 8px 0; }
+.picker-hint { text-align: center; color: #6b7280; font-size: 0.85rem; margin: 0 0 22px 0; }
+.btn-login-gradient { width: 100%; padding: 14px; border: none; border-radius: 50px; background: linear-gradient(90deg, var(--nav-bg-bottom) 0%, var(--nav-bg-top) 100%); color: #fff; font-weight: 700; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 6px 18px rgba(30,78,109,0.25); }
+.btn-login-gradient:disabled { opacity: 0.75; cursor: not-allowed; }
+.divider-text { text-align: center; color: #6b7280; font-size: 0.82rem; margin: 22px 0 16px; }
+.alert { padding: 10px 14px; border-radius: 10px; font-size: 0.82rem; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+.company-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; max-height: 320px; overflow-y: auto; }
+.company-option { display: flex; align-items: center; gap: 14px; background: #f3f4f6; border: 1px solid transparent; border-radius: 10px; padding: 12px 16px; cursor: pointer; }
+.company-option:hover { background: #f9fafb; border-color: var(--nav-bg-top); }
+.company-option input { position: absolute; opacity: 0; pointer-events: none; }
+.company-option:has(input:checked) { background: #f9fafb; border-color: var(--nav-bg-top); box-shadow: 0 0 0 3px rgba(45,95,124,0.15); }
+.company-logo { width: 44px; height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: #fff; border-radius: 10px; overflow: hidden; }
+.company-logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.company-logo i { font-size: 1.2rem; color: var(--nav-bg-bottom); }
+.company-initial { background: linear-gradient(160deg, var(--nav-bg-top) 0%, var(--nav-bg-bottom) 100%); color: #fff; font-weight: 800; font-size: 1.3rem; }
+.company-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.company-name { font-weight: 700; font-size: 0.95rem; color: #1f2937; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.company-role { font-size: 0.8rem; color: #6b7280; }
+.company-check { width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%; background: #e5e7eb; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; }
+.company-option:has(input:checked) .company-check { background: var(--nav-bg-bottom); }
+.btn-back-login { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 12px; border-radius: 50px; border: 2px solid var(--nav-bg-top); color: var(--nav-bg-top); font-weight: 700; font-size: 0.9rem; text-decoration: none; }
+.btn-back-login:hover { background: var(--nav-bg-top); color: #fff; }
+@media (max-width: 768px) {
+.login-bg-panel .panel-body { padding: 20px 12px 25px; }
+.login-card { flex-direction: column; max-width: 440px; min-height: auto; border-radius: 22px; }
+.login-left { border-top-right-radius: 22px; border-top-left-radius: 22px; border-bottom-right-radius: 40px; border-bottom-left-radius: 40px; padding: 32px 24px; min-height: 240px; }
+.login-left .logo-wrap { width: 70px; height: 70px; }
+.login-left .welcome-title { font-size: 1.6rem; }
+.login-right { padding: 34px 24px; }
+.login-right .form-title { font-size: 1.6rem; }
+.company-list { max-height: none; }
+}
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {
+var form = document.getElementById('companyPickerForm');
+if (!form) return;
+var isSubmitting = false;
+var btn = document.getElementById('companyPickerBtn');
+var originalHTML = btn ? btn.innerHTML : '';
+form.addEventListener('submit', function (e) {
+if (isSubmitting) { e.preventDefault(); return false; }
+if (!form.querySelector('input[name="company_id"]:checked')) { e.preventDefault(); alert('Please choose a company to continue.'); return false; }
+isSubmitting = true;
+if (btn) { btn.disabled = true; btn.innerHTML = 'Opening...'; }
+});
+})();
+</script>
+{% endblock %}

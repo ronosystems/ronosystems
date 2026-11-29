@@ -411,10 +411,14 @@
                                                 title="View Details">
                                             <i class="fas fa-eye"></i> View
                                         </button>
-                                        <a href="{% url 'companies:approve-company-application' app.id %}"
-                                           class="btn btn-outline-primary"
+                                        <!-- UPDATED APPROVE BUTTON -->
+                                        <a href="#"
+                                           class="btn btn-outline-primary approve-btn"
                                            title="Approve & Create"
-                                           onclick="return confirm('Approve {{ app.company_name|escapejs }} and create the company?');">
+                                           data-bs-toggle="modal"
+                                           data-bs-target="#approveConfirmModal"
+                                           data-company="{{ app.company_name|escapejs }}"
+                                           data-url="{% url 'companies:approve-company-application' app.id %}">
                                             <i class="fas fa-check"></i> Approve
                                         </a>
                                         <a href="{% url 'companies:reject-company-application' app.id %}"
@@ -490,9 +494,13 @@
                                                    onclick="return confirm('Reject application from {{ app.company_name|escapejs }}?');">
                                                     <i class="fas fa-times"></i> Reject
                                                 </a>
-                                                <a href="{% url 'companies:approve-company-application' app.id %}"
-                                                   class="btn btn-success px-4"
-                                                   onclick="return confirm('Approve {{ app.company_name|escapejs }} and create the company?');">
+                                                <!-- UPDATED MODAL FOOTER APPROVE BUTTON -->
+                                                <a href="#"
+                                                   class="btn btn-success px-4 approve-btn"
+                                                   data-bs-toggle="modal"
+                                                   data-bs-target="#approveConfirmModal"
+                                                   data-company="{{ app.company_name|escapejs }}"
+                                                   data-url="{% url 'companies:approve-company-application' app.id %}">
                                                     <i class="fas fa-check"></i> Approve &amp; Create
                                                 </a>
                                             </div>
@@ -515,4 +523,58 @@
         </div>
     </div>
 </div>
+
+{# ============================================ #}
+{# SHARED APPROVE CONFIRMATION MODAL #}
+{# ============================================ #}
+<div class="modal fade" id="approveConfirmModal" tabindex="-1" aria-labelledby="approveConfirmModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="approveConfirmModalLabel">
+                    <i class="fas fa-check-circle me-2"></i> Confirm Approval
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4 text-center">
+                <p class="mb-0" style="font-size: 1.1rem;">
+                    Are you sure you want to approve <strong id="modalCompanyName"></strong> and create the company?
+                </p>
+            </div>
+            <div class="modal-footer justify-content-center">
+                <button type="button" class="btn btn-secondary px-4" data-bs-dismiss="modal">Cancel</button>
+                <a href="#" id="modalConfirmApproveBtn" class="btn btn-primary px-4">
+                    <i class="fas fa-check"></i> Yes, Approve
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        const approveModal = document.getElementById('approveConfirmModal');
+        
+        if (approveModal) {
+            approveModal.addEventListener('show.bs.modal', function(event) {
+                // Button that triggered the modal
+                const button = event.relatedTarget;
+                
+                // Extract info from data-* attributes
+                const companyName = button.getAttribute('data-company');
+                const approveUrl = button.getAttribute('data-url');
+                
+                // Update the modal's content
+                const modalCompanyName = approveModal.querySelector('#modalCompanyName');
+                const modalConfirmBtn = approveModal.querySelector('#modalConfirmApproveBtn');
+                
+                modalCompanyName.textContent = companyName;
+                modalConfirmBtn.setAttribute('href', approveUrl);
+            });
+        }
+    });
+</script>
 {% endblock %}

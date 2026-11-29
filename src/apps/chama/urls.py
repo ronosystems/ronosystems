@@ -1,4 +1,5 @@
 from django.urls import path
+from django.views.generic import RedirectView
 from . import views
 from . import members_views
 from . import internal_loans_views
@@ -11,7 +12,10 @@ urlpatterns = [
     # ============================================================
     # DASHBOARD
     # ============================================================
-    path('', views.dashboard, name='dashboard'),
+    # CONVENTION: Dashboard ni /chama/dashboard/ kama modules nyingine
+    # /chama/ (zamani) -> redirect kwenda /chama/dashboard/ ili link za zamani zisivunjike
+    path('', RedirectView.as_view(pattern_name='chama:dashboard_page', permanent=False), name='dashboard'),
+    path('dashboard/', views.dashboard, name='dashboard_page'),
 
     # ============================================================
     # MEMBER SECTION — delegated to members_views

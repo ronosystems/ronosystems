@@ -1,5 +1,5 @@
 <!-- templates/accounts/select_company.html -->
-{% extends base_template|default:"base.html" %}
+{% extends "web_base.html" %}
 
 {% block title %}Select Company{% endblock %}
 
@@ -20,7 +20,7 @@
                         <div class="card-body text-center d-flex flex-column">
                             
                             {% if membership.company.logo_url %}
-                                <img src="{{ membership.company.logo_url }}" style="height: 70px; object-fit: contain; margin-bottom: 15px;">
+                                <img src="{{ membership.company.logo_url }}" style="height: 70px; object-fit: contain; margin-bottom: 15px;" alt="{{ membership.company.name }}">
                             {% else %}
                                 <div class="display-5 fw-bold mb-3 text-uppercase">{{ membership.company.name|slice:":2" }}</div>
                             {% endif %}
@@ -34,13 +34,19 @@
                             </p>
                             
                             <div class="mt-auto">
-                                <!-- Dynamically builds the URL for localhost:8000 or production -->
-                                <a href="http://{{ membership.company.subdomain }}.{{ request.get_host }}/dashboard/" 
+                                <!-- FIX: usijenge subdomain URL hapa. Tumia choose view - ina-set session kwanza, ndipo ina-redirect kwenye host sahihi (localhost subdomain / Render mother domain / custom domain) -->
+                                <a href="{% url 'accounts:select-company-choose' membership.id %}" 
                                    class="btn btn-outline-dark w-100 fw-bold">
                                     Enter {{ membership.company.name }} <i class="fas fa-arrow-right ms-1"></i>
                                 </a>
                             </div>
                         </div>
+                    </div>
+                </div>
+                {% empty %}
+                <div class="col-12">
+                    <div class="alert alert-warning text-center">
+                        You don't have any active company memberships. Contact your admin.
                     </div>
                 </div>
                 {% endfor %}

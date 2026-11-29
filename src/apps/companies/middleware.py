@@ -92,14 +92,14 @@ class TenantMiddleware:
             lookup_host, require_verified=not is_local_test,
         )
 
-        # Fallback 1: local dev subdomain (fieldmax.localhost)
+        # Fallback 1: local dev subdomain (shop.localhost)
         if company is None and is_local_test:
             company = (
                 Company.objects.filter(subdomain=lookup_host, is_active=True).first()
                 or Company.objects.filter(name__iexact=lookup_host, is_active=True).first()
             )
 
-        # Fallback 2: platform subdomain (kalwal.ronosystems.com)
+        # Fallback 2: platform subdomain (chama.ronosystems.com)
         if company is None and not is_local_test:
             for root in PLATFORM_ROOTS:
                 if root == 'localhost':
