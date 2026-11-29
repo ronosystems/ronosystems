@@ -1,11 +1,28 @@
 {% extends 'base.html' %}
 
-{% block title %}Workshop {% endblock %}
+{% block title %}Workshop Dashboard{% endblock %}
 
 {% block extra_css %}
 <style>
     /* ============================================
-       DIAGONAL TAB BAR
+       THEME VARIABLES (Matches Base)
+    ============================================ */
+    :root {
+        --ws-navy: #1e4e6d;       /* Sidebar / Header background */
+        --ws-navy-light: #2d5f7c;
+        --ws-blue: #87CEEB;       /* Table headers, highlights */
+        --ws-green: #7bc043;      /* Success, active states */
+        --ws-black: #000000;      /* Borders */
+        --ws-bg: #f0f2f5;         /* Page background */
+        --ws-white: #ffffff;
+    }
+
+    body {
+        background-color: var(--ws-bg);
+    }
+
+    /* ============================================
+       TOP NAVIGATION (TABS)
     ============================================ */
     .ws-tabbar {
         display: flex;
@@ -16,11 +33,11 @@
         background: transparent;
         flex-wrap: nowrap;
         overflow-x: auto;
-        border-bottom: 3px solid #1e4e6d;
+        border-bottom: 3px solid var(--ws-navy);
         position: relative;
     }
     .ws-tabbar::-webkit-scrollbar { height: 4px; }
-    .ws-tabbar::-webkit-scrollbar-thumb { background: #87CEEB; border-radius: 4px; }
+    .ws-tabbar::-webkit-scrollbar-thumb { background: var(--ws-blue); border-radius: 4px; }
 
     .ws-tab {
         position: relative;
@@ -29,7 +46,7 @@
         gap: 8px;
         padding: 11px 22px 11px 26px;
         margin-right: 4px;
-        background: #1e4e6d;
+        background: var(--ws-navy);
         color: rgba(255,255,255,0.85) !important;
         text-decoration: none !important;
         font-size: 13px;
@@ -38,9 +55,9 @@
         white-space: nowrap;
         transform: skewX(-14deg);
         transition: background 0.15s, color 0.15s;
-        border-top: 2px solid #000;
-        border-left: 2px solid #000;
-        border-right: 2px solid #000;
+        border-top: 2px solid var(--ws-black);
+        border-left: 2px solid var(--ws-black);
+        border-right: 2px solid var(--ws-black);
         border-radius: 6px 6px 0 0;
         height: 40px;
         margin-top: 4px;
@@ -50,12 +67,12 @@
         transform: skewX(14deg);
     }
     .ws-tab:hover {
-        background: #2d5f7c;
+        background: var(--ws-navy-light);
         color: #ffffff !important;
     }
     .ws-tab.active {
         background: #ffffff;
-        color: #000000 !important;
+        color: var(--ws-black) !important;
         height: 46px;
         padding-top: 13px;
         padding-bottom: 13px;
@@ -65,7 +82,7 @@
     .ws-tab.active i { color: #022ceb; }
     .ws-tab i {
         font-size: 13px;
-        color: #87CEEB;
+        color: var(--ws-blue);
         transition: color 0.15s;
     }
     .ws-tab:hover i { color: #ffffff; }
@@ -77,22 +94,22 @@
         right: 0;
         bottom: -3px;
         height: 3px;
-        background: #7bc043;
+        background: var(--ws-green);
         transform: skewX(14deg);
         transform-origin: left bottom;
     }
 
     /* ============================================
-       SUB-STRIP (always visible)
+       SUB-STRIP
     ============================================ */
     .ws-substrip {
         background: #f0f7ff;
-        border: 2px solid #1e4e6d;
+        border: 2px solid var(--ws-navy);
         border-top: none;
         border-radius: 0 0 4px 4px;
         padding: 8px 16px;
         font-size: 12px;
-        color: #000;
+        color: var(--ws-black);
         margin-bottom: 14px;
         display: flex;
         justify-content: space-between;
@@ -108,8 +125,8 @@
     }
     .ws-substrip .sub-btn {
         background: #ffffff;
-        border: 2px solid #000;
-        color: #000;
+        border: 2px solid var(--ws-black);
+        color: var(--ws-black);
         font-weight: 600;
         font-size: 11px;
         padding: 4px 10px;
@@ -121,7 +138,7 @@
         white-space: nowrap;
     }
     .ws-substrip .sub-btn:hover {
-        background: #000;
+        background: var(--ws-black);
         color: #fff;
     }
 
@@ -130,7 +147,7 @@
     ============================================ */
     .branch-bar {
         background: #ffffff;
-        border: 2px solid #000000;
+        border: 2px solid var(--ws-black);
         border-radius: 4px;
         padding: 10px 14px;
         display: flex;
@@ -143,11 +160,11 @@
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.4px;
-        color: #000000;
+        color: var(--ws-black);
         margin: 0;
     }
     .branch-bar select {
-        border: 2px solid #000000;
+        border: 2px solid var(--ws-black);
         border-radius: 4px;
         font-size: 13px;
         padding: 5px 10px;
@@ -157,7 +174,7 @@
     }
     .branch-bar select:focus {
         outline: none;
-        border-color: #87CEEB;
+        border-color: var(--ws-blue);
         box-shadow: 0 0 0 3px rgba(135,206,235,0.3);
     }
 
@@ -172,7 +189,7 @@
     }
     .period-card {
         background: #ffffff;
-        border: 2px solid #000000;
+        border: 2px solid var(--ws-black);
         border-radius: 4px;
         padding: 14px 14px;
         display: flex;
@@ -185,14 +202,14 @@
         font-size: 10px;
         text-transform: uppercase;
         letter-spacing: 0.5px;
-        color: #000000;
+        color: var(--ws-black);
         font-weight: 700;
     }
     .period-card .period-value {
         font-size: 26px;
         font-weight: 700;
         line-height: 1;
-        color: #000000;
+        color: var(--ws-black);
     }
     .period-card .period-sub {
         font-size: 11px;
@@ -216,32 +233,32 @@
     .period-icon.today { background: #ffd6a5; color: #7d3c00; }
 
     /* ============================================
-       GENERIC CARD
+       GENERIC CARD (Matches Base)
     ============================================ */
     .card {
-        border: 2px solid #000000;
+        border: 2px solid var(--ws-black);
         border-radius: 4px;
         box-shadow: none;
     }
     .card-header {
-        background-color: #87CEEB !important;
-        border-bottom: 2px solid #000000;
+        background-color: var(--ws-blue) !important;
+        border-bottom: 2px solid var(--ws-black);
         padding: 10px 16px;
-        color: #000000 !important;
+        color: var(--ws-black) !important;
         border-radius: 0 !important;
         display: flex;
         justify-content: space-between;
         align-items: center;
     }
     .card-header h6 {
-        color: #000000 !important;
+        color: var(--ws-black) !important;
         font-weight: 700;
         margin: 0;
         font-size: 13px;
         text-transform: uppercase;
         letter-spacing: 0.4px;
     }
-    .card-body { color: #000000; }
+    .card-body { color: var(--ws-black); }
 
     /* ============================================
        TECHNICIAN LEADERBOARD
@@ -253,21 +270,21 @@
     }
     .tech-table th {
         background: #f8f9fa;
-        color: #000000;
+        color: var(--ws-black);
         font-weight: 700;
         text-transform: uppercase;
         font-size: 10px;
         letter-spacing: 0.5px;
         padding: 8px 12px;
         text-align: left;
-        border-bottom: 2px solid #000000;
+        border-bottom: 2px solid var(--ws-black);
         white-space: nowrap;
     }
     .tech-table td {
         padding: 10px 12px;
         border-bottom: 1px solid #e0e0e0;
         vertical-align: middle;
-        color: #000000;
+        color: var(--ws-black);
     }
     .tech-table tr:last-child td { border-bottom: none; }
     .tech-table tbody tr:hover td { background: #f8f8f8; }
@@ -281,9 +298,9 @@
         border-radius: 50%;
         font-weight: 700;
         font-size: 11px;
-        border: 2px solid #000000;
+        border: 2px solid var(--ws-black);
         background: #f0f0f0;
-        color: #000000;
+        color: var(--ws-black);
     }
     .rank-badge.gold   { background: #ffd700; color: #6a4a00; }
     .rank-badge.silver { background: #c0c0c0; color: #333; }
@@ -291,6 +308,7 @@
 
     .tech-name { font-weight: 600; }
     .tech-role { font-size: 11px; color: #666; }
+    
     .count-pill {
         display: inline-block;
         padding: 3px 10px;
@@ -299,7 +317,7 @@
         font-weight: 700;
         background: #e7f1ff;
         color: #022ceb;
-        border: 1px solid #000000;
+        border: 1px solid var(--ws-black);
     }
 
     /* ============================================
@@ -312,11 +330,11 @@
         padding: 10px 14px;
         border-bottom: 1px solid #eee;
         text-decoration: none;
-        color: #000000;
+        color: var(--ws-black);
         transition: background 0.15s;
     }
     .recent-row:last-child { border-bottom: none; }
-    .recent-row:hover { background: #f8f8f8; color: #000000; }
+    .recent-row:hover { background: #f8f8f8; color: var(--ws-black); }
 
     .recent-icon {
         width: 36px;
@@ -359,7 +377,7 @@
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.3px;
-        border: 1px solid #000000;
+        border: 1px solid var(--ws-black);
         white-space: nowrap;
     }
     .status-pill.received           { background: #e7f1ff; color: #004085; }
@@ -378,7 +396,7 @@
     ============================================ */
     .payout-widget {
         background: #ffffff;
-        border: 2px solid #000000;
+        border: 2px solid var(--ws-black);
         border-radius: 4px;
         padding: 14px 16px;
         display: flex;
@@ -426,7 +444,7 @@
     }
     .empty-mini i {
         font-size: 1.8rem;
-        color: #87CEEB;
+        color: var(--ws-blue);
         display: block;
         margin-bottom: 8px;
     }
@@ -543,7 +561,7 @@
     {% endif %}
 </div>
 
-{# Subtitle strip — always visible, matches the other pages #}
+{# Subtitle strip #}
 <div class="ws-substrip">
     <div>
         <i class="fas fa-tools"></i>
@@ -635,9 +653,7 @@
 
     {% if is_technician_view %}
 
-        {# ============================================ #}
-        {# TECHNICIAN VIEW                               #}
-        {# ============================================ #}
+        {# TECHNICIAN VIEW #}
         <div class="col-12">
             <div class="card">
                 <div class="card-header">
@@ -678,11 +694,9 @@
 
     {% else %}
 
-        {# ============================================ #}
-        {# ADMIN / MANAGER VIEW                          #}
-        {# ============================================ #}
+        {# ADMIN / MANAGER VIEW #}
 
-        {# ---- Top Performing Technicians ---- #}
+        {# Top Performing Technicians #}
         <div class="col-lg-7">
             <div class="card h-100">
                 <div class="card-header">
@@ -734,7 +748,7 @@
             </div>
         </div>
 
-        {# ---- Pending Payouts Widget ---- #}
+        {# Pending Payouts Widget #}
         <div class="col-lg-5">
             <div class="card h-100">
                 <div class="card-header">
@@ -757,14 +771,14 @@
                     </div>
 
                     <a href="{% url 'workshop:job-list' %}?status=received"
-                       style="background:#87CEEB;border:2px solid #000;color:#000;font-weight:600;padding:8px 14px;border-radius:4px;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:6px;margin-top:14px;">
+                       style="background:var(--ws-blue);border:2px solid #000;color:#000;font-weight:600;padding:8px 14px;border-radius:4px;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:6px;margin-top:14px;">
                         <i class="fas fa-inbox"></i> View Unassigned Jobs
                     </a>
                 </div>
             </div>
         </div>
 
-        {# ---- Last 5 Jobs (full width) ---- #}
+        {# Last 5 Jobs #}
         <div class="col-12">
             <div class="card">
                 <div class="card-header">
@@ -785,7 +799,7 @@
                                     <div class="recent-sub">
                                         {{ job.get_repair_category_display }}
                                         {% if job.customer %} · {{ job.customer.name }}{% else %} · Store Stock{% endif %}
-                                        {% if job.assigned_technician %} · {{ job.assigned_technician.full_name }}{% endif %}
+                                        {% if job.assigned_technician %} · <strong>{{ job.assigned_technician.full_name }}</strong>{% endif %}
                                     </div>
                                 </div>
                                 <div class="recent-meta">
