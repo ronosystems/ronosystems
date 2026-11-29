@@ -4,381 +4,247 @@
 
 {% block extra_css %}
 <style>
-    /* ============================================
-       THEME VARIABLES (Matches Base)
-    ============================================ */
-    :root {
-        --ws-navy: #1e4e6d;       /* Sidebar / Header background */
-        --ws-navy-light: #2d5f7c;
-        --ws-blue: #87CEEB;       /* Table headers, highlights */
-        --ws-green: #7bc043;      /* Success, active states */
-        --ws-black: #000000;      /* Borders */
-        --ws-bg: #f0f2f5;         /* Page background */
-        --ws-white: #ffffff;
-    }
+    /* ============================================ */
+    /* BASE / DESKTOP STYLES (Matches Settings)     */
+    /* ============================================ */
+    * { box-sizing: border-box; }
 
-    body {
-        background-color: var(--ws-bg);
-    }
-
-    /* ============================================
-       TOP NAVIGATION (TABS)
-    ============================================ */
-    .ws-tabbar {
-        display: flex;
-        align-items: flex-end;
-        gap: 0;
-        padding: 18px 0 0;
-        margin-bottom: 0;
-        background: transparent;
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        border-bottom: 3px solid var(--ws-navy);
-        position: relative;
-    }
-    .ws-tabbar::-webkit-scrollbar { height: 4px; }
-    .ws-tabbar::-webkit-scrollbar-thumb { background: var(--ws-blue); border-radius: 4px; }
-
-    .ws-tab {
-        position: relative;
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 11px 22px 11px 26px;
-        margin-right: 4px;
-        background: var(--ws-navy);
-        color: rgba(255,255,255,0.85) !important;
-        text-decoration: none !important;
-        font-size: 13px;
-        font-weight: 700;
-        letter-spacing: 0.3px;
-        white-space: nowrap;
-        transform: skewX(-14deg);
-        transition: background 0.15s, color 0.15s;
-        border-top: 2px solid var(--ws-black);
-        border-left: 2px solid var(--ws-black);
-        border-right: 2px solid var(--ws-black);
-        border-radius: 6px 6px 0 0;
-        height: 40px;
-        margin-top: 4px;
-    }
-    .ws-tab > * {
-        display: inline-block;
-        transform: skewX(14deg);
-    }
-    .ws-tab:hover {
-        background: var(--ws-navy-light);
-        color: #ffffff !important;
-    }
-    .ws-tab.active {
-        background: #ffffff;
-        color: var(--ws-black) !important;
-        height: 46px;
-        padding-top: 13px;
-        padding-bottom: 13px;
-        margin-top: 0;
-        z-index: 2;
-    }
-    .ws-tab.active i { color: #022ceb; }
-    .ws-tab i {
-        font-size: 13px;
-        color: var(--ws-blue);
-        transition: color 0.15s;
-    }
-    .ws-tab:hover i { color: #ffffff; }
-
-    .ws-tab.active::after {
-        content: "";
-        position: absolute;
-        left: 0;
-        right: 0;
-        bottom: -3px;
-        height: 3px;
-        background: var(--ws-green);
-        transform: skewX(14deg);
-        transform-origin: left bottom;
-    }
-
-    /* ============================================
-       SUB-STRIP
-    ============================================ */
-    .ws-substrip {
-        background: #f0f7ff;
-        border: 2px solid var(--ws-navy);
-        border-top: none;
-        border-radius: 0 0 4px 4px;
-        padding: 8px 16px;
-        font-size: 12px;
-        color: var(--ws-black);
-        margin-bottom: 14px;
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-    .ws-substrip strong { color: #022ceb; }
-    .ws-substrip .sub-actions {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-    }
-    .ws-substrip .sub-btn {
-        background: #ffffff;
-        border: 2px solid var(--ws-black);
-        color: var(--ws-black);
-        font-weight: 600;
-        font-size: 11px;
-        padding: 4px 10px;
-        border-radius: 4px;
-        text-decoration: none;
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        white-space: nowrap;
-    }
-    .ws-substrip .sub-btn:hover {
-        background: var(--ws-black);
-        color: #fff;
-    }
-
-    /* ============================================
-       BRANCH SELECTOR
-    ============================================ */
-    .branch-bar {
-        background: #ffffff;
-        border: 2px solid var(--ws-black);
-        border-radius: 4px;
-        padding: 10px 14px;
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        flex-wrap: wrap;
-    }
-    .branch-bar label {
-        font-size: 11px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.4px;
-        color: var(--ws-black);
-        margin: 0;
-    }
-    .branch-bar select {
-        border: 2px solid var(--ws-black);
-        border-radius: 4px;
-        font-size: 13px;
-        padding: 5px 10px;
-        min-width: 200px;
-        max-width: 320px;
-        flex: 1;
-    }
-    .branch-bar select:focus {
-        outline: none;
-        border-color: var(--ws-blue);
-        box-shadow: 0 0 0 3px rgba(135,206,235,0.3);
-    }
-
-    /* ============================================
-       PERIOD STAT CARDS
-    ============================================ */
-    .period-grid {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 10px;
-        margin-top: 14px;
-    }
-    .period-card {
-        background: #ffffff;
-        border: 2px solid var(--ws-black);
-        border-radius: 4px;
-        padding: 14px 14px;
+    .ws-wrapper {
+        padding: 16px 0 0;
         display: flex;
         flex-direction: column;
-        gap: 6px;
-        position: relative;
-        overflow: hidden;
+        min-height: calc(100vh - 100px);
+        width: 100%;
     }
-    .period-card .period-label {
-        font-size: 10px;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        color: var(--ws-black);
-        font-weight: 700;
-    }
-    .period-card .period-value {
-        font-size: 26px;
-        font-weight: 700;
-        line-height: 1;
-        color: var(--ws-black);
-    }
-    .period-card .period-sub {
-        font-size: 11px;
-        color: #666;
-    }
-    .period-card .period-icon {
-        position: absolute;
-        top: 12px;
-        right: 12px;
-        width: 34px;
-        height: 34px;
-        border-radius: 50%;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 14px;
-    }
-    .period-icon.year  { background: #e7f1ff; color: #022ceb; }
-    .period-icon.month { background: #d4edda; color: #155724; }
-    .period-icon.week  { background: #fff3cd; color: #856404; }
-    .period-icon.today { background: #ffd6a5; color: #7d3c00; }
 
-    /* ============================================
-       GENERIC CARD (Matches Base)
-    ============================================ */
-    .card {
-        border: 2px solid var(--ws-black);
+    /* Cards */
+    .ws-card {
+        border: 2px solid #000;
         border-radius: 4px;
         box-shadow: none;
+        margin-bottom: 18px;
+        background: #fff;
+        overflow: hidden;
     }
-    .card-header {
-        background-color: var(--ws-blue) !important;
-        border-bottom: 2px solid var(--ws-black);
-        padding: 10px 16px;
-        color: var(--ws-black) !important;
+    .ws-card .card-header {
+        background: #87CEEB !important;
+        border-bottom: 2px solid #000;
+        padding: 12px 18px;
         border-radius: 0 !important;
         display: flex;
         justify-content: space-between;
         align-items: center;
     }
-    .card-header h6 {
-        color: var(--ws-black) !important;
-        font-weight: 700;
+    .ws-card .card-header h6 {
         margin: 0;
-        font-size: 13px;
+        font-weight: 700;
+        color: #000;
+        font-size: .95rem;
+        display: flex;
+        align-items: center;
         text-transform: uppercase;
         letter-spacing: 0.4px;
     }
-    .card-body { color: var(--ws-black); }
+    .ws-card .card-header h6 i { margin-right: 8px; color: #000; }
+    .ws-card .card-body { padding: 16px 18px; color: #000; }
 
-    /* ============================================
-       TECHNICIAN LEADERBOARD
-    ============================================ */
-    .tech-table {
+    /* Main top tabs */
+    .ws-nav-tabs {
+        display: flex;
+        gap: 8px;
+        margin-bottom: 18px;
+        border-bottom: 2px solid #000;
+        padding-bottom: 10px;
+        overflow-x: auto;
+        flex-wrap: nowrap;
+        scrollbar-width: none;
+    }
+    .ws-nav-tabs::-webkit-scrollbar { display: none; }
+    .ws-nav-tabs .nav-item { flex: 0 0 auto; }
+    .ws-nav-tabs .nav-link {
+        border: 2px solid #000;
+        color: #000;
+        font-weight: 700;
+        border-radius: 4px;
+        padding: 10px 16px;
+        background: #fff;
+        white-space: nowrap;
+        font-size: .9rem;
+        text-decoration: none;
+    }
+    .ws-nav-tabs .nav-link:hover { background: #f8f9fa; }
+    .ws-nav-tabs .nav-link.active { background: #87CEEB; color: #000; }
+
+    /* Sub-sidebar (desktop) */
+    .ws-sub-sidebar { position: sticky; top: 16px; z-index: 100; }
+    .ws-sub-sidebar .card { border: 2px solid #000; border-radius: 4px; }
+    .ws-sub-sidebar .card-body { padding: 4px; }
+    .ws-sub-sidebar .nav-pills .nav-link {
+        color: #000;
+        border-radius: 4px;
+        padding: 10px 14px;
+        margin-bottom: 3px;
+        transition: all .2s ease;
+        font-weight: 600;
+        font-size: .9rem;
+        border: 2px solid transparent;
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 8px;
+        white-space: normal;
+        text-align: left;
+        line-height: 1.25;
+    }
+    .ws-sub-sidebar .nav-pills .nav-link i { width: 18px; text-align: center; margin: 0; flex-shrink: 0; }
+    .ws-sub-sidebar .nav-pills .nav-link:hover { background: #f7fafc; color: #000; border-color: #87CEEB; }
+    .ws-sub-sidebar .nav-pills .nav-link.active { background: #87CEEB; color: #000; border-color: #000; box-shadow: 0 4px 15px rgba(135,206,235,.3); }
+
+    /* Forms & Inputs */
+    .form-group { margin-bottom: 14px; }
+    .form-group label, .form-label {
+        font-weight: 600;
+        color: #000;
+        margin-bottom: 4px;
+        display: block;
+        font-size: .85rem;
+    }
+    .form-control, .form-select {
+        border-radius: 4px;
+        border: 2px solid #000;
+        padding: 6px 12px;
+        transition: all .2s ease;
+        font-size: .9rem;
+        height: 38px;
+        background: #fff;
+        color: #000;
+        width: 100%;
+    }
+    .form-control:focus, .form-select:focus {
+        border-color: #87CEEB;
+        box-shadow: 0 0 0 3px rgba(135,206,235,.3);
+        outline: none;
+    }
+
+    /* Modern Table */
+    .ws-table {
         width: 100%;
         border-collapse: collapse;
         font-size: 13px;
     }
-    .tech-table th {
+    .ws-table th {
         background: #f8f9fa;
-        color: var(--ws-black);
+        color: #000;
         font-weight: 700;
         text-transform: uppercase;
         font-size: 10px;
         letter-spacing: 0.5px;
         padding: 8px 12px;
         text-align: left;
-        border-bottom: 2px solid var(--ws-black);
+        border-bottom: 2px solid #000;
         white-space: nowrap;
     }
-    .tech-table td {
+    .ws-table td {
         padding: 10px 12px;
         border-bottom: 1px solid #e0e0e0;
         vertical-align: middle;
-        color: var(--ws-black);
+        color: #000;
     }
-    .tech-table tr:last-child td { border-bottom: none; }
-    .tech-table tbody tr:hover td { background: #f8f8f8; }
+    .ws-table tr:last-child td { border-bottom: none; }
+    .ws-table tbody tr:hover td { background: #f8f8f8; }
 
-    .rank-badge {
+    /* Badges & Pills */
+    .ws-badge {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        width: 26px;
-        height: 26px;
-        border-radius: 50%;
-        font-weight: 700;
-        font-size: 11px;
-        border: 2px solid var(--ws-black);
-        background: #f0f0f0;
-        color: var(--ws-black);
-    }
-    .rank-badge.gold   { background: #ffd700; color: #6a4a00; }
-    .rank-badge.silver { background: #c0c0c0; color: #333; }
-    .rank-badge.bronze { background: #cd7f32; color: #fff; }
-
-    .tech-name { font-weight: 600; }
-    .tech-role { font-size: 11px; color: #666; }
-    
-    .count-pill {
-        display: inline-block;
         padding: 3px 10px;
         border-radius: 50px;
-        font-size: 12px;
-        font-weight: 700;
-        background: #e7f1ff;
-        color: #022ceb;
-        border: 1px solid var(--ws-black);
-    }
-
-    /* ============================================
-       RECENT JOBS
-    ============================================ */
-    .recent-row {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        padding: 10px 14px;
-        border-bottom: 1px solid #eee;
-        text-decoration: none;
-        color: var(--ws-black);
-        transition: background 0.15s;
-    }
-    .recent-row:last-child { border-bottom: none; }
-    .recent-row:hover { background: #f8f8f8; color: var(--ws-black); }
-
-    .recent-icon {
-        width: 36px;
-        height: 36px;
-        border-radius: 50%;
-        background: #e7f1ff;
-        color: #022ceb;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 14px;
-        flex-shrink: 0;
-    }
-    .recent-body { flex: 1; min-width: 0; }
-    .recent-title {
-        font-weight: 600;
-        font-size: 13px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-    .recent-sub {
         font-size: 11px;
-        color: #666;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-    .recent-meta { text-align: right; flex-shrink: 0; }
-    .recent-date { font-size: 11px; color: #666; }
-
-    /* ============================================
-       STATUS PILLS
-    ============================================ */
-    .status-pill {
-        display: inline-block;
-        padding: 2px 8px;
-        border-radius: 50px;
-        font-size: 9px;
         font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.3px;
-        border: 1px solid var(--ws-black);
+        border: 1px solid #000;
         white-space: nowrap;
+    }
+    .ws-badge.gold   { background: #ffd700; color: #6a4a00; }
+    .ws-badge.silver { background: #c0c0c0; color: #333; }
+    .ws-badge.bronze { background: #cd7f32; color: #fff; }
+    .ws-badge.blue   { background: #e7f1ff; color: #022ceb; }
+
+    /* Buttons */
+    .btn-ws-primary {
+        background: #87CEEB; border: 2px solid #000; color: #000;
+        border-radius: 4px; font-weight: 600; padding: 8px 14px;
+        display: inline-flex; align-items: center; justify-content: center;
+        gap: 6px; transition: all 0.2s;
+    }
+    .btn-ws-primary:hover { background: #7bb8d8; color: #000; }
+    .btn-ws-outline {
+        background: #fff; border: 2px solid #000; color: #000;
+        border-radius: 4px; font-weight: 600; padding: 8px 14px;
+        display: inline-flex; align-items: center; justify-content: center;
+        gap: 6px; transition: all 0.2s;
+    }
+    .btn-ws-outline:hover { background: #f8f9fa; color: #000; }
+
+    /* Period Stat Cards */
+    .ws-period-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+        margin-bottom: 18px;
+    }
+    .ws-period-card {
+        background: #fff;
+        border: 2px solid #000;
+        border-radius: 4px;
+        padding: 14px;
+        position: relative;
+    }
+    .ws-period-label {
+        font-size: 11px; text-transform: uppercase; font-weight: 700;
+        letter-spacing: 0.5px; color: #000; margin-bottom: 6px;
+    }
+    .ws-period-value {
+        font-size: 28px; font-weight: 800; line-height: 1; color: #000;
+    }
+    .ws-period-sub {
+        font-size: 11px; color: #666; margin-top: 6px; font-weight: 500;
+    }
+    .ws-period-icon {
+        position: absolute; top: 12px; right: 12px;
+        width: 34px; height: 34px; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 14px;
+    }
+    .ws-period-icon.year  { background: #e7f1ff; color: #022ceb; }
+    .ws-period-icon.month { background: #d4edda; color: #155724; }
+    .ws-period-icon.week  { background: #fff3cd; color: #856404; }
+    .ws-period-icon.today { background: #ffd6a5; color: #7d3c00; }
+
+    /* Recent Jobs List */
+    .ws-recent-row {
+        display: flex; align-items: center; gap: 12px;
+        padding: 12px 18px; border-bottom: 1px solid #eee;
+        text-decoration: none; color: #000; transition: background 0.15s;
+    }
+    .ws-recent-row:last-child { border-bottom: none; }
+    .ws-recent-row:hover { background: #f8f8f8; color: #000; }
+    .ws-recent-icon {
+        width: 38px; height: 38px; border-radius: 50%;
+        background: #e7f1ff; color: #022ceb;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 15px; flex-shrink: 0;
+    }
+    .ws-recent-title { font-weight: 600; font-size: 13px; color: #000; }
+    .ws-recent-sub { font-size: 11px; color: #666; margin-top: 2px; }
+    .ws-recent-meta { text-align: right; flex-shrink: 0; }
+    .ws-recent-date { font-size: 11px; color: #666; margin-top: 4px; }
+
+    /* Status Pills */
+    .status-pill {
+        display: inline-block; padding: 2px 8px; border-radius: 50px;
+        font-size: 9px; font-weight: 700; text-transform: uppercase;
+        letter-spacing: 0.3px; border: 1px solid #000; white-space: nowrap;
     }
     .status-pill.received           { background: #e7f1ff; color: #004085; }
     .status-pill.diagnosed          { background: #cce5ff; color: #004085; }
@@ -391,435 +257,305 @@
     .status-pill.cancelled          { background: #f1f1f1; color: #4d4d4d; }
     .status-pill.unrepairable       { background: #f8d7da; color: #721c24; }
 
-    /* ============================================
-       PAYOUT WIDGET
-    ============================================ */
-    .payout-widget {
-        background: #ffffff;
-        border: 2px solid var(--ws-black);
-        border-radius: 4px;
-        padding: 14px 16px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
+    /* Payout Widget */
+    .ws-payout-widget {
+        background: #fff; border: 2px solid #000; border-radius: 4px;
+        padding: 14px 16px; display: flex; align-items: center;
+        justify-content: space-between; gap: 12px;
     }
-    .payout-widget .icon {
-        width: 42px;
-        height: 42px;
-        border-radius: 50%;
-        background: #fff3cd;
-        color: #856404;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 18px;
-        flex-shrink: 0;
+    .ws-payout-widget .icon {
+        width: 42px; height: 42px; border-radius: 50%;
+        background: #fff3cd; color: #856404;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 18px; flex-shrink: 0;
     }
-    .payout-widget .num {
-        font-size: 22px;
-        font-weight: 700;
-        line-height: 1;
-    }
-    .payout-widget .lbl {
-        font-size: 11px;
-        text-transform: uppercase;
-        letter-spacing: 0.5px;
-        font-weight: 600;
-        margin-top: 3px;
-    }
-    .payout-widget .amount {
-        font-size: 15px;
-        font-weight: 700;
-        color: #155724;
-    }
+    .ws-payout-widget .num { font-size: 22px; font-weight: 700; line-height: 1; }
+    .ws-payout-widget .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; margin-top: 3px; }
+    .ws-payout-widget .amount { font-size: 15px; font-weight: 700; color: #155724; }
 
-    /* ============================================
-       EMPTY STATE
-    ============================================ */
-    .empty-mini {
-        text-align: center;
-        padding: 28px 16px;
-        color: #666;
+    /* Empty State */
+    .ws-empty {
+        text-align: center; padding: 28px 16px; color: #666;
     }
-    .empty-mini i {
-        font-size: 1.8rem;
-        color: var(--ws-blue);
-        display: block;
-        margin-bottom: 8px;
-    }
-    .empty-mini p { font-size: 12px; margin: 0; }
+    .ws-empty i { font-size: 1.8rem; color: #87CEEB; display: block; margin-bottom: 8px; }
+    .ws-empty p { font-size: 12px; margin: 0; }
 
-    /* ============================================
-       RESPONSIVE
-    ============================================ */
+    /* ============================================ */
+    /* RESPONSIVE                                   */
+    /* ============================================ */
     @media (max-width: 992px) {
-        .period-grid { grid-template-columns: repeat(4, 1fr); }
-        .period-card { padding: 12px; }
-        .period-card .period-value { font-size: 22px; }
-        .period-card .period-icon { width: 30px; height: 30px; font-size: 12px; }
+        .ws-wrapper { padding: 12px 10px 0; }
+        .ws-sub-sidebar { position: static; width: 100%; margin-bottom: 14px; padding-right: 0; }
+        .ws-sub-sidebar .nav-pills { flex-direction: row !important; flex-wrap: nowrap; overflow-x: auto; gap: 6px; scrollbar-width: none; }
+        .ws-sub-sidebar .nav-pills::-webkit-scrollbar { display: none; }
+        .ws-sub-sidebar .nav-pills .nav-link { flex: 0 0 auto; white-space: nowrap; margin-bottom: 0; padding: 8px 14px; font-size: .85rem; }
+        .ws-period-grid { grid-template-columns: repeat(2, 1fr); }
     }
 
     @media (max-width: 768px) {
-        .ws-tabbar { padding: 14px 0 0; }
-        .ws-tab {
-            padding: 9px 16px 9px 20px;
-            font-size: 12px;
-            height: 36px;
-        }
-        .ws-tab.active {
-            height: 42px;
-            padding-top: 11px;
-            padding-bottom: 11px;
-        }
-        .ws-tab i { font-size: 12px; }
-
-        .period-grid { gap: 8px; margin-top: 10px; }
-        .period-card { padding: 10px 8px; gap: 4px; }
-        .period-card .period-value { font-size: 20px; }
-        .period-card .period-icon {
-            width: 26px; height: 26px; font-size: 11px;
-            top: 8px; right: 8px;
-        }
-        .period-card .period-label { font-size: 9px; }
-        .period-card .period-sub { font-size: 10px; }
-
-        .tech-table th,
-        .tech-table td { padding: 8px 8px; font-size: 12px; }
-
-        .recent-row { padding: 8px 10px; gap: 10px; }
-        .recent-icon { width: 32px; height: 32px; font-size: 12px; }
-
-        .branch-bar select { min-width: 0; width: 100%; }
+        .ws-wrapper { padding: 10px 8px 0; }
+        .ws-card .card-body { padding: 12px; }
+        .ws-card .card-header { padding: 10px 14px; }
+        .ws-card .card-header h6 { font-size: .85rem; }
+        .ws-nav-tabs .nav-link { padding: 8px 12px; font-size: .8rem; }
+        .ws-period-grid { grid-template-columns: 1fr; }
+        .ws-period-value { font-size: 22px; }
+        .ws-period-icon { width: 28px; height: 28px; font-size: 12px; top: 10px; right: 10px; }
+        .ws-table th, .ws-table td { padding: 8px; font-size: 11px; }
+        .ws-recent-row { padding: 10px 12px; }
+        .ws-recent-icon { width: 32px; height: 32px; font-size: 13px; }
     }
 
     @media (max-width: 480px) {
-        .ws-tabbar { padding: 10px 0 0; }
-        .ws-tab {
-            padding: 8px 12px 8px 16px;
-            font-size: 11px;
-            height: 34px;
-            gap: 6px;
-        }
-        .ws-tab.active {
-            height: 38px;
-            padding-top: 9px;
-            padding-bottom: 9px;
-        }
-        .ws-tab i { font-size: 11px; }
-
-        .period-grid { gap: 6px; }
-        .period-card { padding: 8px 6px; border-width: 1.5px; }
-        .period-card .period-value { font-size: 17px; }
-        .period-card .period-icon {
-            width: 22px; height: 22px; font-size: 9px;
-            top: 6px; right: 6px;
-        }
-        .period-card .period-label { font-size: 8px; letter-spacing: 0.2px; }
-        .period-card .period-sub { display: none; }
-
-        .tech-table th,
-        .tech-table td { padding: 6px 6px; font-size: 11px; }
-        .rank-badge { width: 22px; height: 22px; font-size: 10px; }
+        .ws-period-grid { gap: 8px; }
+        .ws-period-card { padding: 10px; }
+        .ws-period-value { font-size: 18px; }
+        .ws-period-icon { display: none; }
+        .ws-recent-title { font-size: 12px; }
+        .ws-recent-sub { font-size: 10px; }
     }
 </style>
 {% endblock %}
 
 {% block content %}
+<div class="container-fluid ws-wrapper">
+    <div class="ws-main-content">
 
-{# ============================================================ #}
-{# HERO — diagonal tab bar                                       #}
-{# ============================================================ #}
-<div class="ws-tabbar">
-    <a href="{% url 'workshop:dashboard' %}" class="ws-tab active">
-        <i class="fas fa-tools"></i>
-        <span>Workshop</span>
-    </a>
+        <!-- ==================== MAIN TABS ==================== -->
+        <ul class="nav nav-pills ws-nav-tabs">
+            <li class="nav-item">
+                <a href="{% url 'workshop:dashboard' %}" class="nav-link active">
+                    <i class="fas fa-tools me-1"></i> Workshop
+                </a>
+            </li>
 
-    {% if user.role == 'company_technician' %}
-        <a href="{% url 'workshop:my-work' %}" class="ws-tab">
-            <i class="fas fa-clipboard-list"></i>
-            <span>My Work</span>
-        </a>
-        <a href="{% url 'workshop:job-create' %}" class="ws-tab">
-            <i class="fas fa-plus-circle"></i>
-            <span>New Job</span>
-        </a>
-    {% else %}
-        <a href="{% url 'workshop:job-list' %}" class="ws-tab">
-            <i class="fas fa-list"></i>
-            <span>All Jobs</span>
-        </a>
-        <a href="{% url 'workshop:payout-list' %}" class="ws-tab">
-            <i class="fas fa-hand-holding-usd"></i>
-            <span>Payouts</span>
-        </a>
-        <a href="{% url 'workshop:job-create' %}" class="ws-tab">
-            <i class="fas fa-plus-circle"></i>
-            <span>New Job</span>
-        </a>
-    {% endif %}
-</div>
-
-{# Subtitle strip #}
-<div class="ws-substrip">
-    <div>
-        <i class="fas fa-tools"></i>
-        {% if is_technician_view %}
-            Your repairs overview
-        {% else %}
-            Workshop overview
-            {% if selected_branch %}
-                · <strong>{{ selected_branch.name }}</strong>
+            {% if user.role == 'company_technician' %}
+                <li class="nav-item">
+                    <a href="{% url 'workshop:my-work' %}" class="nav-link">
+                        <i class="fas fa-clipboard-list me-1"></i> My Work
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{% url 'workshop:job-create' %}" class="nav-link">
+                        <i class="fas fa-plus-circle me-1"></i> New Job
+                    </a>
+                </li>
             {% else %}
-                · all branches
+                <li class="nav-item">
+                    <a href="{% url 'workshop:job-list' %}" class="nav-link">
+                        <i class="fas fa-list me-1"></i> All Jobs
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{% url 'workshop:payout-list' %}" class="nav-link">
+                        <i class="fas fa-hand-holding-usd me-1"></i> Payouts
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="{% url 'workshop:job-create' %}" class="nav-link">
+                        <i class="fas fa-plus-circle me-1"></i> New Job
+                    </a>
+                </li>
             {% endif %}
-        {% endif %}
-    </div>
-    <div class="sub-actions">
-        <a href="{% url 'workshop:job-create' %}" class="sub-btn">
-            <i class="fas fa-plus"></i> New Job
-        </a>
-        {% if is_technician_view %}
-            <a href="{% url 'workshop:my-work' %}" class="sub-btn">
-                <i class="fas fa-clipboard-list"></i> My Work
-            </a>
-        {% else %}
-            <a href="{% url 'workshop:job-list' %}" class="sub-btn">
-                <i class="fas fa-list"></i> All Jobs
-            </a>
-        {% endif %}
-    </div>
-</div>
+        </ul>
 
-{# ============================================================ #}
-{# BRANCH SELECTOR (admins only)                                 #}
-{# ============================================================ #}
-{% if not is_technician_view and branches %}
-<div class="branch-bar mb-3">
-    <label><i class="fas fa-building me-1"></i> Branch</label>
-    <form method="get" id="branchForm" style="display:flex;gap:8px;flex:1;">
-        <select name="branch" onchange="document.getElementById('branchForm').submit()">
-            <option value="">All Branches</option>
-            {% for b in branches %}
-                <option value="{{ b.id }}" {% if selected_branch and selected_branch.id == b.id %}selected{% endif %}>
-                    {{ b.name }}
-                </option>
-            {% endfor %}
-        </select>
-    </form>
-</div>
-{% endif %}
+        <!-- ==================== PERIOD STATS ==================== -->
+        <div class="ws-period-grid">
+            <div class="ws-period-card">
+                <div class="ws-period-icon year"><i class="fas fa-calendar-alt"></i></div>
+                <div class="ws-period-label">This Year</div>
+                <div class="ws-period-value">{{ stats.year.total }}</div>
+                <div class="ws-period-sub">{{ stats.year.open }} open · {{ stats.year.completed }} done</div>
+            </div>
+            <div class="ws-period-card">
+                <div class="ws-period-icon month"><i class="fas fa-calendar"></i></div>
+                <div class="ws-period-label">This Month</div>
+                <div class="ws-period-value">{{ stats.month.total }}</div>
+                <div class="ws-period-sub">{{ stats.month.open }} open · {{ stats.month.completed }} done</div>
+            </div>
+            <div class="ws-period-card">
+                <div class="ws-period-icon week"><i class="fas fa-calendar-week"></i></div>
+                <div class="ws-period-label">This Week</div>
+                <div class="ws-period-value">{{ stats.week.total }}</div>
+                <div class="ws-period-sub">{{ stats.week.open }} open · {{ stats.week.completed }} done</div>
+            </div>
+            <div class="ws-period-card">
+                <div class="ws-period-icon today"><i class="fas fa-sun"></i></div>
+                <div class="ws-period-label">Today</div>
+                <div class="ws-period-value">{{ stats.today.total }}</div>
+                <div class="ws-period-sub">{{ stats.today.open }} open · {{ stats.today.completed }} done</div>
+            </div>
+        </div>
 
-{# ============================================================ #}
-{# PERIOD STATS                                                  #}
-{# ============================================================ #}
-<div class="period-grid">
+        <!-- ==================== BODY ==================== -->
+        <div class="row g-3">
 
-    <div class="period-card">
-        <div class="period-icon year"><i class="fas fa-calendar-alt"></i></div>
-        <div class="period-label">This Year</div>
-        <div class="period-value">{{ stats.year.total }}</div>
-        <div class="period-sub">{{ stats.year.open }} open · {{ stats.year.completed }} done</div>
-    </div>
-
-    <div class="period-card">
-        <div class="period-icon month"><i class="fas fa-calendar"></i></div>
-        <div class="period-label">This Month</div>
-        <div class="period-value">{{ stats.month.total }}</div>
-        <div class="period-sub">{{ stats.month.open }} open · {{ stats.month.completed }} done</div>
-    </div>
-
-    <div class="period-card">
-        <div class="period-icon week"><i class="fas fa-calendar-week"></i></div>
-        <div class="period-label">This Week</div>
-        <div class="period-value">{{ stats.week.total }}</div>
-        <div class="period-sub">{{ stats.week.open }} open · {{ stats.week.completed }} done</div>
-    </div>
-
-    <div class="period-card">
-        <div class="period-icon today"><i class="fas fa-sun"></i></div>
-        <div class="period-label">Today</div>
-        <div class="period-value">{{ stats.today.total }}</div>
-        <div class="period-sub">{{ stats.today.open }} open · {{ stats.today.completed }} done</div>
-    </div>
-
-</div>
-
-{# ============================================================ #}
-{# BODY — ADMINS vs TECHNICIANS                                  #}
-{# ============================================================ #}
-<div class="row g-3 mt-3">
-
-    {% if is_technician_view %}
-
-        {# TECHNICIAN VIEW #}
-        <div class="col-12">
-            <div class="card">
-                <div class="card-header">
-                    <h6><i class="fas fa-history me-1"></i> Last 5 Jobs</h6>
-                    <a href="{% url 'workshop:my-work' %}" style="font-size:11px;color:#022ceb;text-decoration:none;font-weight:700;">
-                        View All <i class="fas fa-arrow-right"></i>
-                    </a>
-                </div>
-                <div class="card-body p-0">
-                    {% if recent_jobs %}
-                        {% for job in recent_jobs %}
-                            <a href="{% url 'workshop:job-detail' job.id %}" class="recent-row">
-                                <div class="recent-icon"><i class="fas fa-mobile-alt"></i></div>
-                                <div class="recent-body">
-                                    <div class="recent-title">
-                                        <span style="color:#022ceb;">{{ job.job_number }}</span> — {{ job.device_name }}
-                                    </div>
-                                    <div class="recent-sub">
-                                        {{ job.get_repair_category_display }}
-                                        {% if job.customer %} · {{ job.customer.name }}{% else %} · Store Stock{% endif %}
-                                    </div>
-                                </div>
-                                <div class="recent-meta">
-                                    <span class="status-pill {{ job.status }}">{{ job.get_status_display }}</span>
-                                    <div class="recent-date">{{ job.received_at|date:"M d" }}</div>
-                                </div>
+            {% if is_technician_view %}
+                {# TECHNICIAN VIEW #}
+                <div class="col-12">
+                    <div class="ws-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-history"></i> Last 5 Jobs</h6>
+                            <a href="{% url 'workshop:my-work' %}" style="font-size:11px;color:#022ceb;text-decoration:none;font-weight:700;">
+                                View All <i class="fas fa-arrow-right"></i>
                             </a>
-                        {% endfor %}
-                    {% else %}
-                        <div class="empty-mini">
-                            <i class="fas fa-inbox"></i>
-                            <p>No jobs yet. <a href="{% url 'workshop:job-create' %}">Create your first job</a>.</p>
                         </div>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-
-    {% else %}
-
-        {# ADMIN / MANAGER VIEW #}
-
-        {# Top Performing Technicians #}
-        <div class="col-lg-7">
-            <div class="card h-100">
-                <div class="card-header">
-                    <h6><i class="fas fa-trophy me-1"></i> Top Technicians</h6>
-                    <span style="font-size:11px;color:#000;opacity:0.7;">{{ stats.year.total }} jobs this year</span>
-                </div>
-                <div class="card-body p-0">
-                    {% if top_technicians %}
-                        <div class="table-responsive">
-                            <table class="tech-table">
-                                <thead>
-                                    <tr>
-                                        <th style="width:50px;">#</th>
-                                        <th>Technician</th>
-                                        <th>Branch</th>
-                                        <th style="width:90px;text-align:right;">Jobs</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {% for tech in top_technicians %}
-                                    <tr>
-                                        <td>
-                                            <span class="rank-badge {% if forloop.counter == 1 %}gold{% elif forloop.counter == 2 %}silver{% elif forloop.counter == 3 %}bronze{% endif %}">
-                                                {{ forloop.counter }}
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <div class="tech-name">{{ tech.full_name|default:tech.username }}</div>
-                                            <div class="tech-role">{{ tech.get_role_display }}</div>
-                                        </td>
-                                        <td>
-                                            {% if tech.branch %}{{ tech.branch.name }}{% else %}<span class="text-muted" style="font-size:11px;">—</span>{% endif %}
-                                        </td>
-                                        <td style="text-align:right;">
-                                            <span class="count-pill">{{ tech.job_count }}</span>
-                                        </td>
-                                    </tr>
-                                    {% endfor %}
-                                </tbody>
-                            </table>
-                        </div>
-                    {% else %}
-                        <div class="empty-mini">
-                            <i class="fas fa-users"></i>
-                            <p>No technician activity yet.</p>
-                        </div>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-
-        {# Pending Payouts Widget #}
-        <div class="col-lg-5">
-            <div class="card h-100">
-                <div class="card-header">
-                    <h6><i class="fas fa-wallet me-1"></i> Pending Payouts</h6>
-                    <a href="{% url 'workshop:payout-list' %}" style="font-size:11px;color:#022ceb;text-decoration:none;font-weight:700;">
-                        Manage <i class="fas fa-arrow-right"></i>
-                    </a>
-                </div>
-                <div class="card-body">
-                    <div class="payout-widget">
-                        <div class="icon"><i class="fas fa-hourglass-half"></i></div>
-                        <div style="flex:1;">
-                            <div class="num">{{ pending_payouts_count }}</div>
-                            <div class="lbl">Pending</div>
-                        </div>
-                        <div style="text-align:right;">
-                            <div class="amount">KSh {{ pending_payouts_total|floatformat:0 }}</div>
-                            <div class="lbl" style="color:#666;">Owed</div>
+                        <div class="card-body p-0">
+                            {% if recent_jobs %}
+                                {% for job in recent_jobs %}
+                                    <a href="{% url 'workshop:job-detail' job.id %}" class="ws-recent-row">
+                                        <div class="ws-recent-icon"><i class="fas fa-mobile-alt"></i></div>
+                                        <div class="flex-grow-1 min-w-0">
+                                            <div class="ws-recent-title">
+                                                <span style="color:#022ceb;">{{ job.job_number }}</span> — {{ job.device_name }}
+                                            </div>
+                                            <div class="ws-recent-sub">
+                                                {{ job.get_repair_category_display }}
+                                                {% if job.customer %} · {{ job.customer.name }}{% else %} · Store Stock{% endif %}
+                                            </div>
+                                        </div>
+                                        <div class="ws-recent-meta">
+                                            <span class="status-pill {{ job.status }}">{{ job.get_status_display }}</span>
+                                            <div class="ws-recent-date">{{ job.received_at|date:"M d" }}</div>
+                                        </div>
+                                    </a>
+                                {% endfor %}
+                            {% else %}
+                                <div class="ws-empty">
+                                    <i class="fas fa-inbox"></i>
+                                    <p>No jobs yet. <a href="{% url 'workshop:job-create' %}">Create your first job</a>.</p>
+                                </div>
+                            {% endif %}
                         </div>
                     </div>
-
-                    <a href="{% url 'workshop:job-list' %}?status=received"
-                       style="background:var(--ws-blue);border:2px solid #000;color:#000;font-weight:600;padding:8px 14px;border-radius:4px;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:6px;margin-top:14px;">
-                        <i class="fas fa-inbox"></i> View Unassigned Jobs
-                    </a>
                 </div>
-            </div>
-        </div>
 
-        {# Last 5 Jobs #}
-        <div class="col-12">
-            <div class="card">
-                <div class="card-header">
-                    <h6><i class="fas fa-history me-1"></i> Last 5 Jobs</h6>
-                    <a href="{% url 'workshop:job-list' %}" style="font-size:11px;color:#022ceb;text-decoration:none;font-weight:700;">
-                        View All <i class="fas fa-arrow-right"></i>
-                    </a>
-                </div>
-                <div class="card-body p-0">
-                    {% if recent_jobs %}
-                        {% for job in recent_jobs %}
-                            <a href="{% url 'workshop:job-detail' job.id %}" class="recent-row">
-                                <div class="recent-icon"><i class="fas fa-mobile-alt"></i></div>
-                                <div class="recent-body">
-                                    <div class="recent-title">
-                                        <span style="color:#022ceb;">{{ job.job_number }}</span> — {{ job.device_name }}
-                                    </div>
-                                    <div class="recent-sub">
-                                        {{ job.get_repair_category_display }}
-                                        {% if job.customer %} · {{ job.customer.name }}{% else %} · Store Stock{% endif %}
-                                        {% if job.assigned_technician %} · <strong>{{ job.assigned_technician.full_name }}</strong>{% endif %}
-                                    </div>
-                                </div>
-                                <div class="recent-meta">
-                                    <span class="status-pill {{ job.status }}">{{ job.get_status_display }}</span>
-                                    <div class="recent-date">{{ job.received_at|date:"M d" }}</div>
-                                </div>
-                            </a>
-                        {% endfor %}
-                    {% else %}
-                        <div class="empty-mini">
-                            <i class="fas fa-inbox"></i>
-                            <p>No jobs yet. <a href="{% url 'workshop:job-create' %}">Create the first one</a>.</p>
+            {% else %}
+                {# ADMIN / MANAGER VIEW #}
+
+                <!-- Top Technicians -->
+                <div class="col-lg-7">
+                    <div class="ws-card h-100">
+                        <div class="card-header">
+                            <h6><i class="fas fa-trophy"></i> Top Technicians</h6>
+                            <span style="font-size:11px;color:#000;opacity:0.7;">{{ stats.year.total }} jobs this year</span>
                         </div>
-                    {% endif %}
+                        <div class="card-body p-0">
+                            {% if top_technicians %}
+                                <div class="table-responsive">
+                                    <table class="ws-table">
+                                        <thead>
+                                            <tr>
+                                                <th style="width:50px;">#</th>
+                                                <th>Technician</th>
+                                                <th>Branch</th>
+                                                <th style="width:90px;text-align:right;">Jobs</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {% for tech in top_technicians %}
+                                            <tr>
+                                                <td>
+                                                    <span class="ws-badge {% if forloop.counter == 1 %}gold{% elif forloop.counter == 2 %}silver{% elif forloop.counter == 3 %}bronze{% else %}blue{% endif %}">
+                                                        {{ forloop.counter }}
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <div style="font-weight:600;font-size:13px;">{{ tech.full_name|default:tech.username }}</div>
+                                                    <div style="font-size:11px;color:#666;">{{ tech.get_role_display }}</div>
+                                                </td>
+                                                <td>
+                                                    {% if tech.branch %}{{ tech.branch.name }}{% else %}<span class="text-muted" style="font-size:11px;">—</span>{% endif %}
+                                                </td>
+                                                <td style="text-align:right;">
+                                                    <span class="ws-badge blue">{{ tech.job_count }}</span>
+                                                </td>
+                                            </tr>
+                                            {% endfor %}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            {% else %}
+                                <div class="ws-empty">
+                                    <i class="fas fa-users"></i>
+                                    <p>No technician activity yet.</p>
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
                 </div>
-            </div>
+
+                <!-- Pending Payouts -->
+                <div class="col-lg-5">
+                    <div class="ws-card h-100">
+                        <div class="card-header">
+                            <h6><i class="fas fa-wallet"></i> Pending Payouts</h6>
+                            <a href="{% url 'workshop:payout-list' %}" style="font-size:11px;color:#022ceb;text-decoration:none;font-weight:700;">
+                                Manage <i class="fas fa-arrow-right"></i>
+                            </a>
+                        </div>
+                        <div class="card-body">
+                            <div class="ws-payout-widget">
+                                <div class="icon"><i class="fas fa-hourglass-half"></i></div>
+                                <div style="flex:1;">
+                                    <div class="num">{{ pending_payouts_count }}</div>
+                                    <div class="lbl">Pending</div>
+                                </div>
+                                <div style="text-align:right;">
+                                    <div class="amount">KSh {{ pending_payouts_total|floatformat:0 }}</div>
+                                    <div class="lbl" style="color:#666;">Owed</div>
+                                </div>
+                            </div>
+
+                            <a href="{% url 'workshop:job-list' %}?status=received" class="btn-ws-primary w-100 mt-3">
+                                <i class="fas fa-inbox"></i> View Unassigned Jobs
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Last 5 Jobs -->
+                <div class="col-12">
+                    <div class="ws-card">
+                        <div class="card-header">
+                            <h6><i class="fas fa-history"></i> Last 5 Jobs</h6>
+                            <a href="{% url 'workshop:job-list' %}" style="font-size:11px;color:#022ceb;text-decoration:none;font-weight:700;">
+                                View All <i class="fas fa-arrow-right"></i>
+                            </a>
+                        </div>
+                        <div class="card-body p-0">
+                            {% if recent_jobs %}
+                                {% for job in recent_jobs %}
+                                    <a href="{% url 'workshop:job-detail' job.id %}" class="ws-recent-row">
+                                        <div class="ws-recent-icon"><i class="fas fa-mobile-alt"></i></div>
+                                        <div class="flex-grow-1 min-w-0">
+                                            <div class="ws-recent-title">
+                                                <span style="color:#022ceb;">{{ job.job_number }}</span> — {{ job.device_name }}
+                                            </div>
+                                            <div class="ws-recent-sub">
+                                                {{ job.get_repair_category_display }}
+                                                {% if job.customer %} · {{ job.customer.name }}{% else %} · Store Stock{% endif %}
+                                                {% if job.assigned_technician %} · <strong>{{ job.assigned_technician.full_name }}</strong>{% endif %}
+                                            </div>
+                                        </div>
+                                        <div class="ws-recent-meta">
+                                            <span class="status-pill {{ job.status }}">{{ job.get_status_display }}</span>
+                                            <div class="ws-recent-date">{{ job.received_at|date:"M d" }}</div>
+                                        </div>
+                                    </a>
+                                {% endfor %}
+                            {% else %}
+                                <div class="ws-empty">
+                                    <i class="fas fa-inbox"></i>
+                                    <p>No jobs yet. <a href="{% url 'workshop:job-create' %}">Create the first one</a>.</p>
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
+            {% endif %}
         </div>
-
-    {% endif %}
-
+    </div>
 </div>
-
 {% endblock %}
