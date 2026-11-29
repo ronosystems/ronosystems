@@ -1228,7 +1228,7 @@
             <nav class="sidebar-nav">
                 <ul class="nav flex-column">
 
-                    {% if user.role == 'super_admin' or user.role == 'company_admin' or user.role == 'company_manager' or user.role == 'company_cashier' or user.role == 'company_agent' or user.role == 'mpesa_agent' or user.role == 'stock_controller' or user.role == 'company_technician' %}
+                    {% if user.role == 'super_admin' or user.role == 'company_admin' or user.role == 'company_manager'  or user.role == 'customer_care' or user.role == 'company_cashier' or user.role == 'company_agent' or user.role == 'mpesa_agent' or user.role == 'stock_controller' or user.role == 'company_technician' %}
                     <li class="nav-label">HOME DASHBOARD</li>
 
                     <li class="nav-item">
@@ -1249,7 +1249,7 @@
                         <!-- ============ WEBSITE MANAGEMENT ============ -->
                         {% if current_company and user.is_authenticated and is_custom_domain %}
 
-                            {% if user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'stock_controller' %}
+                            {% if user.role == 'company_admin'   or user.role == 'customer_care' or user.role == 'super_admin' or user.role == 'stock_controller' %}
                             <li class="nav-item">
                                 <a class="nav-link {% if '/epa_shop/manage-homepage/' in request.path %}active{% endif %}" href="{% url 'epa_shop:manage-homepage' %}">
                                     <i class="fas fa-desktop"></i> <span>Set Website</span>
@@ -1272,7 +1272,7 @@
                     
 
                     <!-- ============ M-PESA SHOP ============ -->
-                    {% if user.role == 'company_admin' or user.role == 'company_manager'  or user.role == 'mpesa_agent' %}
+                    {% if user.role == 'company_admin' or user.role == 'company_manager'  or user.role == 'customer_care'  or user.role == 'mpesa_agent' %}
                     {% if current_subscription and current_subscription.is_active_subscription and current_subscription.plan.has_treasury %}
                         <li class="nav-item">
                             <a class="nav-link {% if '/treasury/' in request.path %}active{% endif %}"
@@ -1289,7 +1289,7 @@
                             </a>
                         </li>
                         <!-- ============ ADDED: NEW RECORD FOR MPESA AGENT ============ -->
-                        {% if user.role == 'mpesa_agent' %}
+                        {% if user.role == 'mpesa_agent'  or user.role == 'customer_care' %}
                         <li class="nav-item">
                             <a class="nav-link {% if '/treasury/daily-record/create/' in request.path %}active{% endif %}"
                                href="{% url 'treasury:daily_record_create' company.id request.user.branch_id|default:1 %}">
@@ -1309,7 +1309,7 @@
                     
 
                     <!-- ============ WORKSHOP ============ -->
-                    {% if user.role == 'company_admin' or user.role == 'company_technician' or user.role == 'stock_controller' %}
+                    {% if user.role == 'company_admin' or user.role == 'company_technician'  or user.role == 'customer_care' or user.role == 'stock_controller' %}
                     {% if current_subscription and current_subscription.is_active_subscription and current_subscription.plan.has_workshop %}
                         <li class="nav-item">
                             <a class="nav-link {% if '/workshop/' in request.path %}active{% endif %}"
@@ -1320,7 +1320,7 @@
                     {% endif %}
                     {% endif %}
 
-                    {% if user.role == 'company_technician' %}
+                    {% if user.role == 'company_technician'  or user.role == 'customer_care' %}
                     {% if current_subscription and current_subscription.is_active_subscription and current_subscription.plan.has_workshop %}
                         <li class="nav-item">
                             <a class="nav-link {% if '/workshop/my-work/' in request.path %}active{% endif %}"
@@ -1442,7 +1442,7 @@
 
                     {% else %}
                         {% if user.is_authenticated %}
-                            {% if user.role == 'super_admin' or user.role == 'company_admin' or user.role == 'company_manager' or user.role == 'company_cashier' or user.role == 'company_agent'  or user.role == 'stock_controller' %}
+                            {% if user.role == 'super_admin' or user.role == 'company_admin' or user.role == 'company_manager'  or user.role == 'customer_care'  or user.role == 'company_cashier' or user.role == 'company_agent'  or user.role == 'stock_controller' %}
                                 {% if user.company and user.company.business_type %}
                                     {% if 'epa' in user.company.business_type.name.lower or 'electronics' in user.company.business_type.name.lower %}
                                     <li class="nav-label">SHOP MANAGEMENT</li>
@@ -1463,7 +1463,7 @@
                                     </li>
                                     {% endif %}
 
-                                    {% if user.role == 'company_manager' or user.role == 'super_admin' or user.role == 'company_agent' or user.role == 'stock_controller' %}
+                                    {% if user.role == 'company_manager' or user.role == 'super_admin' or user.role == 'company_agent' or user.role == 'stock_controller'  or user.role == 'customer_care' %}
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/epa_shop/units/phones/' in request.path %}active{% endif %}" href="/epa_shop/units/phones/">
                                             <i class="fas fa-mobile-alt"></i> <span>Mobiles</span>
@@ -1476,7 +1476,7 @@
                                     </li>
                                     {% endif %}
 
-                                    {% if user.role == 'company_admin' or user.role == 'company_manager' or user.role == 'company_cashier' or user.role == 'super_admin' or user.role == 'stock_controller' %}
+                                    {% if user.role == 'company_admin' or user.role == 'company_manager' or user.role == 'company_cashier' or user.role == 'super_admin'  or user.role == 'customer_care' or user.role == 'stock_controller' %}
                                     <li class="nav-item">
                                         <a class="nav-link {% if '/epa_shop/sales/' in request.path and '/sales/single/' not in request.path %}active{% endif %}" href="/epa_shop/sales/">
                                             <i class="fas fa-shopping-cart"></i> <span>Sales</span>
@@ -1504,7 +1504,7 @@
 
                                     {% endif %}
 
-                                    {% if user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'stock_controller' %}
+                                    {% if user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'stock_controller'  or user.role == 'customer_care' %}
                                     <li class="nav-label">STORE MANAGEMENT</li>
                                     <li class="nav-item">
                                         <a class="nav-link {% if request.path == '/epa_shop/inventory/' %}active{% endif %}"
@@ -1810,7 +1810,7 @@
                 </a>
 
                 <!-- Company Notification Bell -->
-                {% if user.is_authenticated and user.role == 'company_admin' or user.role == 'company_manager' %}
+                {% if user.is_authenticated and user.role == 'company_admin' or user.role == 'company_manager'   or user.role == 'customer_care' %}
                 <a href="{% url 'notification_center' %}" 
                    class="user-profile text-decoration-none position-relative me-2" 
                    title="View Notifications">
