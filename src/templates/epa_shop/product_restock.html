@@ -337,6 +337,25 @@
                         </div>
                         {% endif %}
 
+                        <!-- BRANCH SELECTION -->
+                        <div class="form-section">
+                            <h6 class="form-section-title"><i class="fas fa-store"></i> Select Branch</h6>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <label class="form-label required">Branch to Restock</label>
+                                    <select name="branch_id" class="form-select form-select-lg">
+                                        <option value="" disabled {% if not product.branch and not request.user.branch %}selected{% endif %}>-- Select a Branch --</option>
+                                        {% for b in branches %}
+                                            <option value="{{ b.id }}" {% if request.user.branch.id == b.id or product.branch.id == b.id or forloop.first %}selected{% endif %}>
+                                                {{ b.name }}
+                                            </option>
+                                        {% endfor %}
+                                    </select>
+                                    <small class="text-muted">Select which branch this stock is being added to.</small>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- ACCESSORIES - Add Quantity -->
                         {% if product_type == 'Accessory' %}
                         <div class="form-section">
@@ -461,9 +480,7 @@
     </div>
 </div>
 
-<!-- ============================================
-JAVASCRIPT
-============================================ -->
+
 <script>
 // ============================================
 // GLOBALS
@@ -627,10 +644,10 @@ document.addEventListener('DOMContentLoaded', function() {
         clearCheckbox.addEventListener('change', function() {
             if (this.checked) {
                 bestPriceInput.value = '';
-                bestPriceInput.disabled = true;
+                bestPriceInput.readOnly = true; // Use readOnly instead of disabled
                 bestPriceInput.placeholder = 'Will be cleared';
             } else {
-                bestPriceInput.disabled = false;
+                bestPriceInput.readOnly = false;
                 bestPriceInput.placeholder = '{% if product.best_price %}{{ product.best_price }}{% else %}—{% endif %}';
             }
         });
@@ -650,27 +667,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 e.preventDefault();
                 return false;
             }
-            
-            // Guard: Phone/Electronic need units OR a price update
-            {% if product_type == 'Phone' or product_type == 'Electronic' %}
-            const purchasePriceEl = form.querySelector('[name="purchase_price"]');
-            const sellingPriceEl  = form.querySelector('[name="selling_price"]');
-            const bestPriceEl     = form.querySelector('[name="best_price"]');
-            
-            const purchasePrice = purchasePriceEl ? purchasePriceEl.value.trim() : '';
-            const sellingPrice  = sellingPriceEl  ? sellingPriceEl.value.trim()  : '';
-            const bestPrice     = bestPriceEl     ? bestPriceEl.value.trim()     : '';
-            const bestPriceCleared = clearCheckbox && clearCheckbox.checked;
-            
-            const hasPriceUpdate = purchasePrice || sellingPrice || bestPrice || bestPriceCleared;
-            
-            if (units.length === 0 && !hasPriceUpdate) {
-                e.preventDefault();
-                alert('Please add at least one {% if product_type == "Phone" %}IMEI{% else %}Serial{% endif %} number, or update a price.');
-                return false;
-            }
-            {% endif %}
-            
+
             // Lock the form
             isSubmitting = true;
             
@@ -685,23 +682,20 @@ document.addEventListener('DOMContentLoaded', function() {
                 cancelBtn.style.opacity = '0.5';
             }
             
-            // Disable VISIBLE controls ONLY.
-            // Keep hidden inputs (like unitsData) and the clear-price checkbox
-            // enabled so they still get submitted with the form.
-            form.querySelectorAll('input, select, textarea, button').forEach(function(el) {
-                const isHidden        = el.type === 'hidden';
-                const isClearCheckbox = el.name === 'best_price_cleared';
-                if (el !== submitBtn && !isHidden && !isClearCheckbox) {
-                    el.disabled = true;
+            // 👇 CRITICAL FIX: Use readOnly instead of disabled so data is sent to Django
+            form.querySelectorAll('input, select, textarea').forEach(function(el) {
+                const isHidden = el.type === 'hidden';
+                const isCheckbox = el.type === 'checkbox';
+                if (!isHidden && !isCheckbox && el.name !== 'best_price_cleared') {
+                    el.readOnly = true;
+                    el.style.pointerEvents = 'none'; // Locks select dropdowns
                 }
             });
             
             return true;
         });
         
-        // -----------------------------------------
         // Back-button cache recovery
-        // -----------------------------------------
         window.addEventListener('pageshow', function(event) {
             if (event.persisted) {
                 isSubmitting = false;
@@ -715,11 +709,12 @@ document.addEventListener('DOMContentLoaded', function() {
                     cancelBtn.style.opacity = '';
                 }
                 
-                form.querySelectorAll('input, select, textarea, button').forEach(function(el) {
-                    const isHidden        = el.type === 'hidden';
-                    const isClearCheckbox = el.name === 'best_price_cleared';
-                    if (!isHidden && !isClearCheckbox) {
-                        el.disabled = false;
+                form.querySelectorAll('input, select, textarea').forEach(function(el) {
+                    const isHidden = el.type === 'hidden';
+                    const isCheckbox = el.type === 'checkbox';
+                    if (!isHidden && !isCheckbox && el.name !== 'best_price_cleared') {
+                        el.readOnly = false;
+                        el.style.pointerEvents = '';
                     }
                 });
             }
@@ -727,4 +722,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 </script>
+
+
+
 {% endblock %}

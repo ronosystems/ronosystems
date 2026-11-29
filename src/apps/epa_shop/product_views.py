@@ -2978,6 +2978,9 @@ def stock_restock_suggestions(request):
 @login_required
 def product_restock(request, product_code):
     """Restock a product using product code"""
+    from apps.epa_shop.services.stock import receive_stock
+    from apps.companies.models import Branch
+    
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -2998,199 +3001,95 @@ def product_restock(request, product_code):
         else:
             existing_units = Unit.objects.filter(electronic=product).order_by('-created_at')
 
-    form_units = []
-    form_units_json = '[]'
-    submitted_quantity = 0
-
-    # ── Helper to parse optional decimal ──
-    def _parse_optional_decimal(raw):
-        """Return Decimal if a value was provided, else None (meaning 'no change')."""
-        raw = (raw or '').strip()
-        if raw == '':
-            return None
-        try:
-            value = Decimal(raw)
-        except (ValueError, TypeError, Exception):
-            return None
-        if value <= 0:
-            return None
-        return value
-
     if request.method == 'POST':
         try:
-            # ── Read optional price inputs (blank = leave unchanged) ──
-            new_purchase_price = _parse_optional_decimal(request.POST.get('purchase_price'))
-            new_selling_price  = _parse_optional_decimal(request.POST.get('selling_price'))
-            new_best_price     = _parse_optional_decimal(request.POST.get('best_price'))
-            best_price_cleared = request.POST.get('best_price_cleared') == '1'
+            # 1. Get Branch from the dropdown (or fallback)
+            branch_id = request.POST.get('branch_id')
+            branch = Branch.objects.filter(id=branch_id, company=company).first()
+            
+            if not branch:
+                # Fallback: If user forgot to select, grab the first branch
+                branch = Branch.objects.filter(company=company, is_active=True).first()
+                
+            if not branch:
+                messages.error(request, "No active branches found for this company. Cannot restock.")
+                return redirect(request.path)
 
-            price_changes = []
+            # 2. Parse Prices
+            def _parse_dec(raw):
+                raw = (raw or '').strip()
+                return Decimal(raw) if raw else None
+                
+            new_purchase = _parse_dec(request.POST.get('purchase_price'))
+            new_selling = _parse_dec(request.POST.get('selling_price'))
+            new_best = _parse_dec(request.POST.get('best_price'))
+            
+            if request.POST.get('best_price_cleared') == '1':
+                product.best_price = None
+            elif new_best is not None:
+                product.best_price = new_best
+            if new_purchase is not None: product.purchase_price = new_purchase
+            if new_selling is not None: product.selling_price = new_selling
 
+            added_count = 0
+
+            # 3. Handle Phones/Electronics
             if product_type in ['Phone', 'Electronic']:
-                units_data = request.POST.get('units', '[]')
-                try:
-                    new_units = json.loads(units_data)
-                except:
-                    new_units = []
-
-                form_units = new_units
-                form_units_json = units_data
-
-                if not new_units:
-                    messages.error(request, 'Please add at least one IMEI/Serial number.')
-                    return render(request, 'epa_shop/product_restock.html', {
-                        'product': product, 'product_type': product_type,
-                        'existing_units': existing_units, 'form_units': form_units,
-                        'form_units_json': form_units_json,
-                        'page_title': f'Restock - {product.name}',
-                        'page_subtitle': f'Code: {product.product_code}',
-                        'unit_label': 'IMEI' if product_type == 'Phone' else 'Serial',
-                    })
-
-                owner = get_or_create_owner_from_user(request.user, company=company)
-                added_count = 0
-                skipped_count = 0
-                duplicate_identifiers = []
+                units_json = request.POST.get('units', '[]')
+                try: new_units = json.loads(units_json)
+                except: new_units = []
 
                 for unit_data in new_units:
                     identifier = unit_data.get('identifier', '').strip()
                     status = unit_data.get('status', 'available')
-
-                    if not identifier:
+                    if not identifier or Unit.objects.filter(identifier=identifier).exists(): 
                         continue
-
-                    if Unit.objects.filter(identifier=identifier).exists():
-                        skipped_count += 1
-                        duplicate_identifiers.append(identifier)
-                        continue
-
+                        
                     if product_type == 'Phone':
-                        Unit.objects.create(phone=product, identifier=identifier, unit_type='imei', status=status, owner=owner)
+                        Unit.objects.create(phone=product, identifier=identifier, unit_type='imei', status=status, branch=branch)
                     else:
-                        Unit.objects.create(electronic=product, identifier=identifier, unit_type='serial', status=status, owner=owner)
+                        Unit.objects.create(electronic=product, identifier=identifier, unit_type='serial', status=status, branch=branch)
                     added_count += 1
 
-                if added_count == 0:
-                    error_msg = 'No new units were added. '
-                    if duplicate_identifiers:
-                        error_msg += f'Already exist: {", ".join(duplicate_identifiers[:5])}'
-                    else:
-                        error_msg += 'All identifiers were invalid.'
-
-                    messages.error(request, error_msg)
-                    return render(request, 'epa_shop/product_restock.html', {
-                        'product': product, 'product_type': product_type,
-                        'existing_units': existing_units, 'form_units': form_units,
-                        'form_units_json': form_units_json,
-                        'page_title': f'Restock - {product.name}',
-                        'page_subtitle': f'Code: {product.product_code}',
-                        'unit_label': 'IMEI' if product_type == 'Phone' else 'Serial',
-                    })
-
-                # ── Apply price changes (only when provided) ──
-                if new_purchase_price is not None:
-                    product.purchase_price = new_purchase_price
-                    price_changes.append(f'buying → {new_purchase_price}')
-                if new_selling_price is not None:
-                    product.selling_price = new_selling_price
-                    price_changes.append(f'selling → {new_selling_price}')
-                if new_best_price is not None:
-                    product.best_price = new_best_price
-                    price_changes.append(f'best → {new_best_price}')
-                elif best_price_cleared:
-                    product.best_price = None
-                    price_changes.append('best cleared')
-
-                if product_type == 'Phone':
-                    total_units = Unit.objects.filter(phone=product).count()
-                else:
-                    total_units = Unit.objects.filter(electronic=product).count()
-
-                product.total_quantity_in_stock = total_units
-                product.save()
-
-                msg = f'✅ Added {added_count} unit(s) to {product.name}. New stock: {total_units}.'
-                if skipped_count > 0:
-                    msg += f' {skipped_count} skipped (duplicate identifier).'
-                if price_changes:
-                    msg += ' Prices updated: ' + ', '.join(price_changes) + '.'
-                messages.success(request, msg)
-
-                # 🚀 REDIRECT TO SCANNER FOR NEXT ITEM
-                return redirect('/epa_shop/inventory/stock-restock/')
-
+            # 4. Handle Accessories
             elif product_type == 'Accessory':
-                quantity = int(request.POST.get('quantity', 0))
-                submitted_quantity = quantity
+                try: 
+                    # Ensure we get a valid integer, stripping out any whitespace
+                    qty = int(float(request.POST.get('quantity', 0)))
+                except: 
+                    qty = 0
+                    
+                if qty > 0:
+                    added_count = qty
 
-                if quantity <= 0:
-                    messages.error(request, 'Quantity must be greater than 0.')
-                    return render(request, 'epa_shop/product_restock.html', {
-                        'product': product, 'product_type': product_type,
-                        'existing_units': existing_units,
-                        'submitted_quantity': submitted_quantity,
-                        'page_title': f'Restock - {product.name}',
-                        'page_subtitle': f'Code: {product.product_code}',
-                        'unit_label': 'IMEI' if product_type == 'Phone' else 'Serial',
-                    })
-
-                product.total_quantity_in_stock += quantity
-
-                # ── Apply price changes (only when provided) ──
-                if new_purchase_price is not None:
-                    product.purchase_price = new_purchase_price
-                    price_changes.append(f'buying → {new_purchase_price}')
-                if new_selling_price is not None:
-                    product.selling_price = new_selling_price
-                    price_changes.append(f'selling → {new_selling_price}')
-                if new_best_price is not None:
-                    product.best_price = new_best_price
-                    price_changes.append(f'best → {new_best_price}')
-                elif best_price_cleared:
-                    product.best_price = None
-                    price_changes.append('best cleared')
-
-                product.save()
-
-                msg = f'✅ Added {quantity} unit(s) to {product.name}. New stock: {product.total_quantity_in_stock}.'
-                if price_changes:
-                    msg += ' Prices updated: ' + ', '.join(price_changes) + '.'
-                messages.success(request, msg)
-                
-                # 🚀 REDIRECT TO SCANNER FOR NEXT ITEM
-                return redirect('/epa_shop/inventory/stock-restock/')
-
+            # 5. Save the stock
+            if added_count > 0:
+                receive_stock(product, branch, added_count, request.user, notes="Restocked via Restock Page")
+                messages.success(request, f'✅ Successfully added {added_count} unit(s) to {product.name} at {branch.name}.')
             else:
-                messages.error(request, 'Unknown product type.')
-                return redirect('/epa_shop/products/')
+                messages.warning(request, 'No valid quantity or units provided.')
+                
+            product.save()
+            return redirect(f'/epa_shop/products/{product.product_code}/')
 
         except Exception as e:
             messages.error(request, f'Error restocking product: {str(e)}')
             import traceback
             traceback.print_exc()
-            return render(request, 'epa_shop/product_restock.html', {
-                'product': product, 'product_type': product_type,
-                'existing_units': existing_units, 'form_units': form_units,
-                'form_units_json': form_units_json,
-                'page_title': f'Restock - {product.name}',
-                'page_subtitle': f'Code: {product.product_code}',
-                'unit_label': 'IMEI' if product_type == 'Phone' else 'Serial',
-            })
+
+    # Pass branches to the template
+    branches = Branch.objects.filter(company=company, is_active=True)
 
     context = {
         'product': product,
         'product_type': product_type,
         'existing_units': existing_units,
-        'form_units': form_units,
-        'form_units_json': form_units_json,
-        'submitted_quantity': submitted_quantity,
+        'branches': branches,
         'page_title': f'Restock - {product.name}',
         'page_subtitle': f'Code: {product.product_code}',
-        'unit_label': 'IMEI' if product_type == 'Phone' else 'Serial',
     }
     return render(request, 'epa_shop/product_restock.html', context)
     
-
 
 # ============================================
 # PRODUCT UNIT
