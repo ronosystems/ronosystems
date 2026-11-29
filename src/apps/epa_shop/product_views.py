@@ -3070,7 +3070,7 @@ def product_restock(request, product_code):
                 messages.warning(request, 'No valid quantity or units provided.')
                 
             product.save()
-            return redirect(f'/epa_shop/products/{product.product_code}/')
+            return redirect('epa_shop:epa-stock-restock-scanner')
 
         except Exception as e:
             messages.error(request, f'Error restocking product: {str(e)}')
