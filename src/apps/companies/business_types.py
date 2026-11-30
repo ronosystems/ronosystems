@@ -312,13 +312,17 @@ class BusinessTypeEnum(Enum):
 
     @classmethod
     def get_allowed_roles(cls, business_type_name):
-        """Returns a list of allowed roles for a specific business type."""
-        return BUSINESS_TYPE_ROLES.get(
-            business_type_name, 
-            BUSINESS_TYPE_ROLES['EPA Shop']
-        )
-
-
+        """Accepts: 'Chama', BusinessType object, Enum."""
+        name = business_type_name
+        if hasattr(name, 'name') and isinstance(getattr(name, 'name'), str):
+            name = name.name
+        elif hasattr(name, 'value') and isinstance(getattr(name, 'value'), dict):
+            name = name.value.get('name', '')
+        key = str(name or '').strip()
+        for k, v in BUSINESS_TYPE_ROLES.items():
+            if k.lower() == key.lower():
+                return v
+        return BUSINESS_TYPE_ROLES['EPA Shop']
 # ============================================
 # Business Type Constants (For use in models)
 # ============================================

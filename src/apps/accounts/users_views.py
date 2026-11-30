@@ -5,6 +5,7 @@ Membership model real fields: branch, company, created_at, id, invited_by,
 is_active, is_primary, role, updated_at, user.
 No `tenant`, no `status`.
 """
+import json
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth import get_user_model
@@ -14,6 +15,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.companies.models import Company
+from apps.companies.business_types import BUSINESS_TYPE_ROLES, BusinessTypeEnum
 from apps.accounts.models import Membership
 
 User = get_user_model()
@@ -221,13 +223,42 @@ def user_create(request):
 @user_passes_test(_is_super_admin)
 def user_detail(request, user_id):
     user = get_object_or_404(User, id=user_id)
+    if request.method == 'POST' and request.POST.get('add_membership'):
+        company_id = request.POST.get('company_id', '').strip()
+        role = request.POST.get('role', 'company_staff').strip() or 'company_staff'
+        is_primary = request.POST.get('is_primary') == 'on'
+        company = Company.objects.filter(id=company_id).first()
+        if company:
+            allowed = [r[0] for r in BusinessTypeEnum.get_allowed_roles(company.business_type)]
+            if role not in allowed:
+                messages.error(request, f"Role '{role}' is not allowed for {getattr(company.business_type, 'name', company.business_type)} (Company: {company.name}).")
+                return redirect('accounts:user-detail', user_id=user.id)
+        if not company:
+            messages.error(request, "Select a valid company.")
+        else:
+            with transaction.atomic():
+                if is_primary:
+                    Membership.objects.filter(user=user, is_primary=True).update(is_primary=False)
+                m, created = Membership.objects.update_or_create(
+                    user=user, company=company,
+                    defaults={'role': role, 'is_active': True, 'is_primary': is_primary},
+                )
+            if created:
+                messages.success(request, f"Membership created: {user.username} -> {company.name} ({role})")
+            else:
+                messages.success(request, f"Membership updated: {user.username} -> {company.name} ({role})")
+        return redirect('accounts:user-detail', user_id=user.id)
     context = {
         'detail_user': user,
-        'memberships': (
-            user.memberships
-            .select_related('company', 'branch')
-            .order_by('-is_primary', '-created_at')
-        ),
+        'memberships': user.memberships.select_related('company', 'branch').order_by('-is_primary', '-created_at'),
+        'companies': Company.objects.filter(is_active=True).order_by('name'),
+        'roles': SUPER_ADMIN_ROLES,
+        # Kutoka kwenye apps/companies/business_types.py - hakuna hardcoded
+        'companies_data_json': json.dumps([
+            {'id': c.id, 'name': c.name, 'business_type': str(getattr(c, 'business_type', '') or '')}
+            for c in Company.objects.filter(is_active=True).order_by('name')
+        ]),
+        'roles_by_type_json': json.dumps(BUSINESS_TYPE_ROLES),
     }
     return render(request, 'accounts/users_detail.html', context)
 

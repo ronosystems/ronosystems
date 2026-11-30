@@ -108,7 +108,12 @@
 
         <!-- MEMBERSHIPS -->
         <div class="card">
-            <div class="card-header"><h5 class="mb-0 fw-bold"><i class="fas fa-users me-2"></i> Memberships</h5></div>
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <h5 class="mb-0 fw-bold"><i class="fas fa-users me-2"></i> Memberships</h5>
+    <button type="button" class="btn btn-danger btn-sm" data-bs-toggle="modal" data-bs-target="#addMembershipModal">
+        <i class="fas fa-plus me-1"></i> Add Membership
+    </button>
+</div>
             <div class="card-body p-0">
                 <div class="table-responsive">
                     <table class="table table-excel mb-0">
@@ -145,4 +150,66 @@
         </div>
     </div></div>
 </div>
+
+<!-- ADD MEMBERSHIP MODAL -->
+<div class="modal fade" id="addMembershipModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+        <div class="modal-header"><h5 class="modal-title fw-bold">Add Membership</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="add_membership" value="1">
+            <div class="modal-body">
+                <p class="text-muted mb-3">Adding membership for <strong>{{ detail_user.get_full_name|default:detail_user.username }}</strong></p>
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Select Company</label>
+                    <select name="company_id" id="membershipCompany" class="form-select" required>
+                        <option value="">-- Choose Company --</option>
+                        {% for c in companies %}
+                        <option value="{{ c.id }}">{{ c.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label fw-bold">Role in that Company</label>
+                    <select name="role" id="membershipRole" class="form-select" required>
+                        {% for val, label in roles %}
+                        <option value="{{ val }}" {% if val == 'company_staff' %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="is_primary" id="isPrimaryCheck">
+                    <label class="form-check-label" for="isPrimaryCheck">Make this Primary company</label>
+                </div>
+            </div>
+            <div class="modal-footer justify-content-center">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-danger px-4">Save Membership</button>
+            </div>
+        </form>
+    </div></div>
+</div>
+
+<script>
+(function(){
+  var companies = JSON.parse('{{ companies_data_json|escapejs }}');
+  var rolesByType = JSON.parse('{{ roles_by_type_json|escapejs }}');
+  var companySel = document.getElementById('membershipCompany');
+  var roleSel = document.getElementById('membershipRole');
+  if(!companySel || !roleSel) return;
+  function fillRoles(){
+    var comp = companies.find(function(c){ return String(c.id) === String(companySel.value); });
+    var btype = comp ? comp.business_type : 'EPA Shop';
+    var roles = rolesByType[btype] || rolesByType['EPA Shop'];
+    roleSel.innerHTML = '';
+    roles.forEach(function(r){
+      var opt = document.createElement('option');
+      opt.value = r[0]; opt.textContent = r[1];
+      roleSel.appendChild(opt);
+    });
+  }
+  companySel.addEventListener('change', fillRoles);
+  fillRoles();
+})();
+</script>
 {% endblock %}
