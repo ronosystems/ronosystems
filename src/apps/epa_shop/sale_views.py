@@ -581,7 +581,7 @@ def sale_create_single(request):
 
 @login_required
 def sale_search_units(request):
-    """Search for units by identifier (IMEI/Serial) - Autocomplete"""
+    """Search for units by identifier (IMEI/Serial) OR product name/brand/code/model - Autocomplete"""
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -589,7 +589,7 @@ def sale_search_units(request):
 
     query = request.GET.get('q', '').strip()
 
-    if len(query) < 2:
+    if len(query) < 1:
         return JsonResponse({'results': []})
 
     is_admin = (
@@ -601,26 +601,36 @@ def sale_search_units(request):
         request.user.is_staff
     )
 
-    results = []
-    base_filter = {'identifier__icontains': query, 'status': 'available'}
+    # Tafuta kwa chochote: IMEI/Serial AU jina/brand/code/model
+    q_filter = (
+        models.Q(identifier__icontains=query)
+        | models.Q(phone__name__icontains=query)
+        | models.Q(phone__brand__icontains=query)
+        | models.Q(phone__model__icontains=query)
+        | models.Q(phone__product_code__icontains=query)
+        | models.Q(electronic__name__icontains=query)
+        | models.Q(electronic__brand__icontains=query)
+        | models.Q(electronic__model_number__icontains=query)
+        | models.Q(electronic__product_code__icontains=query)
+    )
 
-    if not is_admin and request.user.branch:
-        units = Unit.objects.filter(**base_filter).filter(
-            models.Q(phone__branch=request.user.branch) |
-            models.Q(electronic__branch=request.user.branch)
-        ).select_related('phone', 'phone__branch', 'electronic', 'electronic__branch')[:20]
+    # MUHIMU: branch iko kwenye Unit, sio kwenye Phone/Electronic
+    # company iko kwenye Phone/Electronic
+    if not is_admin and getattr(request.user, 'branch', None):
+        units = Unit.objects.filter(
+            q_filter, status='available', branch=request.user.branch
+        ).select_related('phone', 'electronic', 'branch')[:20]
     else:
-        units = Unit.objects.filter(**base_filter, phone__company=company).select_related(
-            'phone', 'phone__branch', 'electronic', 'electronic__branch'
-        )[:20]
-        electronic_units = Unit.objects.filter(**base_filter, electronic__company=company).select_related(
-            'electronic', 'electronic__branch'
-        )[:20]
-        units = list(units) + list(electronic_units)
-        seen = set()
-        units = [u for u in units if u.id not in seen and not seen.add(u.id)]
+        units = Unit.objects.filter(
+            q_filter, status='available'
+        ).filter(
+            models.Q(phone__company=company) | models.Q(electronic__company=company)
+        ).select_related('phone', 'electronic', 'branch')[:20]
 
+    results = []
     for unit in units:
+        # branch kutoka kwenye Unit, sio product
+        branch_name = unit.branch.name if getattr(unit, 'branch', None) else ''
         if unit.phone:
             product = unit.phone
             product_type = 'Phone'
@@ -629,9 +639,9 @@ def sale_search_units(request):
                 'brand': product.brand,
                 'model': product.model,
                 'product_code': product.product_code,
-                'selling_price': float(product.selling_price),
+                'selling_price': float(product.selling_price or 0),
                 'specs': f"{product.ram} RAM, {product.storage_capacity} Storage",
-                'branch_name': product.branch.name if product.branch else '',
+                'branch_name': branch_name,
             }
         elif unit.electronic:
             product = unit.electronic
@@ -641,9 +651,9 @@ def sale_search_units(request):
                 'brand': product.brand,
                 'model': product.model_number,
                 'product_code': product.product_code,
-                'selling_price': float(product.selling_price),
+                'selling_price': float(product.selling_price or 0),
                 'specs': f"{product.ram} RAM, {product.storage} Storage",
-                'branch_name': product.branch.name if product.branch else '',
+                'branch_name': branch_name,
             }
         else:
             continue
@@ -659,6 +669,7 @@ def sale_search_units(request):
         })
 
     return JsonResponse({'results': results})
+
 
 # ============================================
 # SINGLE ITEM SALE - Process
@@ -708,7 +719,7 @@ def sale_process_single(request):
     try:
         with transaction.atomic():
             unit = Unit.objects.filter(id=unit_id).select_related(
-                'phone', 'phone__branch', 'electronic', 'electronic__branch',
+                'phone', 'electronic', 'branch',
             ).first()
             if not unit:
                 raise SaleError(f'Unit "{unit_id}" not found.', status=404)
@@ -731,7 +742,7 @@ def sale_process_single(request):
                 if not branch:
                     raise SaleError('Branch not found.', status=404)
             if not branch:
-                branch = product.branch
+                branch = unit.branch
             if not branch:
                 raise SaleError('No branch assigned to this product.')
 
@@ -1443,7 +1454,7 @@ def sale_get_unit_by_identifier(request):
         unit = Unit.objects.filter(
             identifier=identifier
         ).select_related(
-            'phone', 'phone__branch', 'electronic', 'electronic__branch'
+            'phone', 'electronic', 'branch'
         ).first()
 
         if not unit:
@@ -1495,8 +1506,8 @@ def sale_get_unit_by_identifier(request):
                 'color': product.color,
                 'selling_price': float(product.selling_price),
                 'purchase_price': float(product.purchase_price),
-                'branch_id': product.branch_id,
-                'branch_name': product.branch.name if product.branch else '',
+                'branch_id': unit.branch_id if unit else None,
+                'branch_name': unit.branch.name if getattr(unit, 'branch', None) else '',
                 'stock': product.quantity_in_stock,
                 'image': product.image.url if product.image else None,
             }
@@ -1512,8 +1523,8 @@ def sale_get_unit_by_identifier(request):
                 'color': product.color,
                 'selling_price': float(product.selling_price),
                 'purchase_price': float(product.purchase_price),
-                'branch_id': product.branch_id,
-                'branch_name': product.branch.name if product.branch else '',
+                'branch_id': unit.branch_id if unit else None,
+                'branch_name': unit.branch.name if getattr(unit, 'branch', None) else '',
                 'stock': product.quantity_in_stock,
                 'image': product.image.url if product.image else None,
             }

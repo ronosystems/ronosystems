@@ -519,10 +519,16 @@ def bulk_transfer(request):
         return redirect('/epa_shop/inventory/')
 
     branches = Branch.objects.filter(company=company, is_active=True).order_by('name')
+    
+    # ✅ FIXED: Fetch users via Company OR Membership, and exclude Admins
     users = (
         User.objects
-        .filter(company=company, is_active=True)
-        .exclude(role='super_admin')
+        .filter(
+            Q(company=company) | Q(memberships__company=company, memberships__is_active=True),
+            is_active=True
+        )
+        .exclude(role__in=['super_admin', 'company_admin', 'company_manager'])
+        .distinct()
         .order_by('first_name', 'last_name', 'username')
     )
 
@@ -582,24 +588,34 @@ def bulk_transfer(request):
                 to_branch = Branch.objects.filter(id=to_branch_id, company=company).first()
                 if not to_branch:
                     messages.error(request, 'Invalid destination branch.')
-                    return redirect('epa_shop:bulk-transfer') # FIXED
+                    return redirect('epa_shop:bulk-transfer')
 
                 if from_mode == 'specific':
                     from_branch = Branch.objects.filter(id=from_branch_id, company=company).first()
                     if not from_branch:
                         messages.error(request, 'Invalid source branch.')
-                        return redirect('epa_shop:bulk-transfer') # FIXED
+                        return redirect('epa_shop:bulk-transfer')
             else:
-                to_user = User.objects.filter(id=to_user_id, company=company).first()
+                # ✅ FIXED: Validate destination user via Company OR Membership
+                to_user = User.objects.filter(
+                    Q(id=to_user_id, company=company) | 
+                    Q(id=to_user_id, memberships__company=company, memberships__is_active=True)
+                ).distinct().first()
+                
                 if not to_user:
                     messages.error(request, 'Invalid destination user.')
-                    return redirect('epa_shop:bulk-transfer') # FIXED
+                    return redirect('epa_shop:bulk-transfer')
 
                 if from_mode == 'specific':
-                    from_user = User.objects.filter(id=from_user_id, company=company).first()
+                    # ✅ FIXED: Validate source user via Company OR Membership
+                    from_user = User.objects.filter(
+                        Q(id=from_user_id, company=company) | 
+                        Q(id=from_user_id, memberships__company=company, memberships__is_active=True)
+                    ).distinct().first()
+                    
                     if not from_user:
                         messages.error(request, 'Invalid source user.')
-                        return redirect('epa_shop:bulk-transfer') # FIXED
+                        return redirect('epa_shop:bulk-transfer')
 
                 to_owner = get_or_create_owner_from_user(to_user, company=company)
 
@@ -713,6 +729,8 @@ def bulk_transfer(request):
         'page_subtitle': 'Move many IMEI / Serial units at once',
     }
     return render(request, 'epa_shop/bulk_transfer.html', context)
+
+
 
 
 # ============================================
