@@ -132,6 +132,10 @@ def _get_company_dashboard_url(company, request=None, membership=None):
 
 def _active_company(request):
     """Return the company for this request (membership-aware)."""
+    # RULE: Tenant (subdomain/custom) ndiyo source of truth - rudi hiyo moja kwa moja
+    _tenant = getattr(request, 'company', None)
+    if _tenant:
+        return _tenant
     m = getattr(request, 'membership', None)
     if m and m.company_id:
         return m.company
@@ -229,7 +233,18 @@ def web_login(request):
                 request.session.pop('pending_login_user_id', None)
                 return redirect(_get_company_dashboard_url(m.company, request, membership=m))
 
+            # 2b. RULE: Subdomain/custom domain - tenant tayari inajulikana
+            # Bind membership ya TENANT moja kwa moja, ruka pending selection
+            _tenant = getattr(request, 'company', None)
+            if _tenant and memberships.count() >= 2:
+                _tm = memberships.filter(company_id=_tenant.id).first()
+                if _tm:
+                    _bind_session(request, user, _tm)
+                    request.session.pop('pending_login_user_id', None)
+                    return redirect(_get_company_dashboard_url(_tenant, request, membership=_tm))
+
             # 2b. Memberships 2+ -> USILOGIN BADO, weka pending, onyesha selection
+            # Hii ni SYSTEM DOMAIN pekee (localhost / ronosystems.onrender.com)
             if memberships.count() >= 2:
                 request.session['pending_login_user_id'] = user.id
                 request.session.set_expiry(300)  # dakika 5 tu kuchagua
@@ -305,11 +320,15 @@ def post_login_redirect(request):
         # Kamwe usi-hardcode URL - tumia reverse()
         return redirect('web_accounts:super-admin-dashboard')
 
+    # RULE: Subdomain/custom domain - tenant tayari inajulikana, ruka selection KABISA
+    # Tenant (request.company) ndiyo source of truth, sio session / _active_company
+    if getattr(request, 'company', None):
+        return redirect('/dashboard/')
+
+    # Hapa chini ni SYSTEM DOMAIN pekee (localhost:8000 / ronosystems.onrender.com)
     # SYSTEM DOMAIN: 2+ memberships -> selector, HATA KAMA _active_company ipo
-    # Sababu: _active_company inarudi user.company (Fieldmax) ya zamani
-    # Kama uko kwenye company domain (request.company ipo), usirudi selector
     memberships = user.memberships.filter(is_active=True)
-    if memberships.count() >= 2 and not getattr(request, 'company', None):
+    if memberships.count() >= 2:
         return redirect('accounts:select-company')
 
     if _active_company(request):

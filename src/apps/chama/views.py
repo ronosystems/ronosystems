@@ -172,6 +172,15 @@ def _post_to_cashbook(company, account_purpose, transaction_type, amount, date, 
 # ============================================================
 @login_required
 def dashboard(request):
+    # GUARD: Chama dashboard ni kwa Chama pekee - FIELDMAX/EPA asiruhusiwe
+    try:
+        from apps.companies.context_processors import _get_effective_company
+        _c = _get_effective_company(request) or getattr(request, 'company', None)
+        if _c and getattr(_c, 'business_type_slug', None) not in (None, 'chama'):
+            from apps.accounts.views import _get_company_dashboard_url
+            return redirect(_get_company_dashboard_url(_c, request))
+    except Exception:
+        pass
     company = _get_company(request)
     ctx = {'company': company}
 

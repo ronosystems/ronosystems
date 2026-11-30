@@ -133,7 +133,6 @@ def epa_dashboard(request):
             if _mm and _mm.role:
                 _er = _mm.role
         if _er == 'customer':
-            from django.shortcuts import redirect
             return redirect('customers:dashboard')
     except Exception:
         pass

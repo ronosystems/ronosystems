@@ -1043,6 +1043,21 @@ def dashboard_router(request):
 
     # 2. Pata company - SOURCE OF TRUTH: tenant (domain) / support mode / session
     #    SIO user.company (ni ya zamani, haibadiliki uki-switch)
+    # RULE: Subdomain / custom domain (fieldmax.localhost, kalwal.localhost)
+    #       tayari inajua company - KAMWE usirudi company-list hapa.
+    #       company-list ni kwa SYSTEM DOMAIN pekee (localhost:8000 / ronosystems.onrender.com)
+    _tenant = getattr(request, 'company', None)
+    if _tenant:
+        # Tenant ipo - tumia hiyo moja kwa moja, usiangalie session/memberships tena
+        company = _tenant
+        slug = getattr(company, 'business_type_slug', None)
+        bt = BusinessTypeEnum.get_by_slug(slug) if slug else None
+        integration = bt.value.get('integration') if bt else None
+        url_name = (integration or {}).get('web_dashboard_url_name')
+        if url_name:
+            return redirect(url_name)
+        return redirect('epa_shop:web-dashboard')
+
     company = _get_effective_company(request)
 
     # Fallback tu kama tenant haipo
@@ -1059,6 +1074,7 @@ def dashboard_router(request):
             company = Company.objects.filter(id=company_id).first()
 
     if not company:
+        # Hapa tenant haipo = system domain tu ndiyo inafika hapa
         return redirect('companies:company-list')
 
     # 3. business_type ni FK -> tumia slug
