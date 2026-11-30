@@ -58,7 +58,7 @@ def user_list(request):
     users = (
         User.objects.all()
         .select_related('company')
-        .prefetch_related('memberships__company')
+        .prefetch_related('memberships__company', 'memberships__branch')
         .order_by('-date_joined')
     )
 
@@ -223,6 +223,15 @@ def user_create(request):
 @user_passes_test(_is_super_admin)
 def user_detail(request, user_id):
     user = get_object_or_404(User, id=user_id)
+    # --- DELETE / REMOVE MEMBERSHIP ---
+    if request.method == 'POST' and request.POST.get('delete_membership'):
+        membership_id = request.POST.get('membership_id')
+        membership = get_object_or_404(Membership, id=membership_id, user=user)
+        company_name = membership.company.name if getattr(membership, 'company', None) else 'company'
+        membership.delete()
+        messages.success(request, f"Removed {user.username} from {company_name}.")
+        return redirect('accounts:user-detail', user_id=user.id)
+
     if request.method == 'POST' and request.POST.get('add_membership'):
         company_id = request.POST.get('company_id', '').strip()
         role = request.POST.get('role', 'company_staff').strip() or 'company_staff'

@@ -117,7 +117,7 @@
             <div class="card-body p-0">
                 <div class="table-responsive">
                     <table class="table table-excel mb-0">
-                        <thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Primary</th></tr></thead>
+                        <thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Primary</th><th style="width:110px;">Actions</th></tr></thead>
                         <tbody>
                             {% for m in memberships %}
                             <tr>
@@ -125,8 +125,43 @@
                                 <td>{{ m.get_role_display|default:m.role|title }}</td>
                                 <td>{% if m.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-danger">Inactive</span>{% endif %}</td>
                                 <td>{% if m.is_primary %}Yes{% else %}No{% endif %}</td>
+        <td>
+            <!-- CHANGE: Use modal instead of confirm() -->
+            <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#removeMembershipModal{{ m.id }}">
+                <i class="fas fa-trash"></i> Remove
+            </button>
+
+            <!-- REMOVE MEMBERSHIP MODAL -->
+            <div class="modal fade" id="removeMembershipModal{{ m.id }}" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content" style="border-top: 4px solid #dc3545;">
+                        <div class="modal-header bg-light">
+                            <h5 class="modal-title fw-bold text-danger">Remove Membership</h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                        </div>
+                        <div class="modal-body text-center py-4">
+                            <i class="fas fa-user-minus text-danger mb-3" style="font-size: 3rem;"></i>
+                            <h5>Are you sure?</h5>
+                            <p class="text-muted mb-0">
+                                Remove <strong>{{ detail_user.get_full_name|default:detail_user.username }}</strong>
+                                from <strong>{{ m.tenant.name|default:m.company.name }}</strong>?
+                            </p>
+                        </div>
+                        <div class="modal-footer justify-content-center">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <form method="post" style="display:inline;">
+                                {% csrf_token %}
+                                <input type="hidden" name="delete_membership" value="1">
+                                <input type="hidden" name="membership_id" value="{{ m.id }}">
+                                <button type="submit" class="btn btn-danger px-4">Yes, Remove</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </td>
                             </tr>
-                            {% empty %}<tr><td colspan="4" class="text-center py-3">No memberships found.</td></tr>{% endfor %}
+                            {% empty %}<tr><td colspan="5" class="text-center py-3">No memberships found.</td></tr>{% endfor %}
                         </tbody>
                     </table>
                 </div>
@@ -135,7 +170,7 @@
     </div>
 </div>
 
-<!-- DELETE MODAL -->
+<!-- DELETE USER MODAL -->
 <div class="modal fade" id="deleteModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered"><div class="modal-content" style="border-top: 4px solid #dc3545;">
         <div class="modal-header bg-light"><h5 class="modal-title fw-bold text-danger">Delete User</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>

@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}Make Company Admin - {{ detail_user.get_full_name|default:detail_user.username }}{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-6">
+    <div class="card" style="border:2px solid #000;">
+      <div class="card-header" style="background:#ff4757; color:#fff; border-bottom:2px solid #000;">
+        <h5 class="mb-0 fw-bold"><i class="fas fa-crown me-2"></i> Make Company Admin</h5>
+      </div>
+      <div class="card-body">
+        {% if messages %}
+          {% for message in messages %}
+          <div class="alert alert-{{ message.tags|default:'info' }}" style="border:2px solid #000;">{{ message }}</div>
+          {% endfor %}
+        {% endif %}
+        <p>Make <strong>{{ detail_user.get_full_name|default:detail_user.username }}</strong> a Company Admin for:</p>
+        <form method="post">
+          {% csrf_token %}
+          <div class="mb-3">
+            <label class="form-label fw-bold">Company</label>
+            <select name="company" class="form-select" style="border:2px solid #000;" required>
+              <option value="">-- Choose Company --</option>
+              {% for c in companies %}
+              <option value="{{ c.id }}">{{ c.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <p class="text-muted small">Hii itamfanya Company Admin, itamweka kama primary company, na ita-update Membership yake kuwa <code>company_admin</code> + primary.</p>
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-danger">Make Company Admin</button>
+            <a href="{% url 'accounts:user-detail' detail_user.id %}" class="btn btn-outline-secondary">Cancel</a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -332,10 +332,45 @@
 
                                 {# ---------- COMPANY ---------- #}
                                 <td>
-                                    {% if u.company %}
+                                    {% if u.memberships.all %}
+                                        <button type="button" class="btn btn-outline-primary btn-sm"
+                                                data-bs-toggle="modal" data-bs-target="#companiesModal{{ u.id }}">
+                                            <i class="fas fa-building"></i>
+                                            {{ u.memberships.all|length }} Compan{% if u.memberships.all|length == 1 %}y{% else %}anies{% endif %}
+                                        </button>
+                                        <div class="modal fade" id="companiesModal{{ u.id }}" tabindex="-1" aria-hidden="true">
+                                            <div class="modal-dialog modal-dialog-centered">
+                                                <div class="modal-content" style="border:2px solid #000;">
+                                                    <div class="modal-header" style="background:#87CEEB; border-bottom:2px solid #000;">
+                                                        <h5 class="modal-title" style="color:#000;">{{ u.get_full_name|default:u.username }} - Companies</h5>
+                                                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                                    </div>
+                                                    <div class="modal-body p-0">
+                                                        <table class="table-excel mb-0">
+                                                            <thead><tr><th>Company</th><th>Branch</th><th>Role</th><th>Status</th></tr></thead>
+                                                            <tbody>
+                                                                {% for m in u.memberships.all %}
+                                                                <tr>
+                                                                    <td><strong>{{ m.company.name }}</strong><br><small>{{ m.company_username }}</small>{% if m.is_primary %}<br><span class="badge bg-primary">Primary</span>{% endif %}</td>
+                                                                    <td>{{ m.branch.name|default:"-" }}</td>
+                                                                    <td><span class="badge bg-info">{{ m.get_role_display|default:m.role|title }}</span></td>
+                                                                    <td>{% if m.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-danger">Inactive</span>{% endif %}</td>
+                                                                </tr>
+                                                                {% endfor %}
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                    <div class="modal-footer" style="border-top:2px solid #000;">
+                                                        <a href="{% url 'accounts:user-detail' u.id %}" class="btn btn-primary btn-sm">Manage Memberships</a>
+                                                        <button type="button" class="btn btn-outline-primary btn-sm" data-bs-dismiss="modal">Close</button>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    {% elif u.company %}
                                         <span class="badge bg-secondary">{{ u.company.name }}</span>
                                     {% else %}
-                                        <span class="badge bg-secondary text-muted">System Manager</span>
+                                        <span class="badge bg-secondary">System Manager</span>
                                     {% endif %}
                                 </td>
 
