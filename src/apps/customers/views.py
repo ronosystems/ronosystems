@@ -200,12 +200,32 @@ def customer_dashboard(request):
         current_company = _membership.company
         customer = getattr(_membership, 'customer_profile', None)
         # Kama customer_profile haipo bado (edge case), itengeneze / itafute kwa user+company
+        # RULE: KAMWE usitumie get_or_create(membership=...) - unique constraint ni (company, phone_number)
+        # Customer anaweza kuwepo tayari na phone ile ile lakini membership tofauti/NULL -> IntegrityError
         if customer is None:
             from apps.customers.models import Customer as _C
-            customer, _ = _C.objects.get_or_create(
-                membership=_membership,
-                defaults={'company': _membership.company, 'user': request.user, 'full_name': request.user.get_full_name() or request.user.username, 'phone_number': getattr(request.user, 'phone', '') or ''}
+            from django.db import IntegrityError as _IE
+            customer = (
+                _C.objects.filter(company=_membership.company, user=request.user).first()
+                or _C.objects.filter(company=_membership.company, phone_number=getattr(request.user, 'phone', '') or '').exclude(phone_number='').first()
+                or _C.objects.filter(membership=_membership).first()
             )
+            if customer is not None:
+                if getattr(customer, 'membership_id', None) != _membership.id:
+                    customer.membership = _membership
+                    customer.save(update_fields=['membership'])
+            else:
+                try:
+                    customer = _C.objects.create(
+                        membership=_membership, company=_membership.company, user=request.user,
+                        full_name=request.user.get_full_name() or request.user.username,
+                        phone_number=getattr(request.user, 'phone', '') or '',
+                    )
+                except _IE:
+                    customer = (
+                        _C.objects.filter(company=_membership.company, phone_number=getattr(request.user, 'phone', '') or '').first()
+                        or _C.objects.filter(company=_membership.company, user=request.user).first()
+                    )
     else:
         current_company = None
         customer = None
