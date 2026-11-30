@@ -180,17 +180,57 @@ def customer_profile(request):
 
 @login_required(login_url='account_login')
 def customer_dashboard(request):
-    # 1. Try to get the company from middleware (custom domain)
-    current_company = getattr(request, 'company', None) or getattr(request, 'current_company', None)
-    
-    # 2. FALLBACK: If on the system domain, get the company from the URL query parameter
-    if not current_company:
-        company_id = request.GET.get('company_id')
-        if company_id:
-            current_company = Company.objects.filter(id=company_id).first()
+    # FIX: Membership ndiyo Source of Truth - sio session, sio user.company
+    # KIM: Membership 15 (customer -> FIELDMAX) lazima imlete FIELDMAX, sio KALWAL
+    _membership = getattr(request, 'membership', None)
+    if _membership is None:
+        _mid = request.session.get('active_membership_id')
+        if _mid:
+            from apps.accounts.models import Membership as _M
+            _membership = _M.objects.select_related('company', 'customer_profile').filter(pk=_mid, user=request.user, is_active=True).first()
+    if _membership is not None:
+        # Kama sio customer, si dashboard yake hii
+        if getattr(_membership, 'role', None) != 'customer':
+            from django.shortcuts import redirect as _redir
+            return _redir('dashboard_router')
+        # Weka session sawa na Membership - ili middleware isimsumbue tena
+        request.session['active_membership_id'] = _membership.id
+        request.session['current_tenant_id'] = _membership.company_id
+        request.session['current_company_id'] = _membership.company_id
+        current_company = _membership.company
+        customer = getattr(_membership, 'customer_profile', None)
+        # Kama customer_profile haipo bado (edge case), itengeneze / itafute kwa user+company
+        if customer is None:
+            from apps.customers.models import Customer as _C
+            customer, _ = _C.objects.get_or_create(
+                membership=_membership,
+                defaults={'company': _membership.company, 'user': request.user, 'full_name': request.user.get_full_name() or request.user.username, 'phone_number': getattr(request.user, 'phone', '') or ''}
+            )
+    else:
+        current_company = None
+        customer = None
 
-    # 3. Fetch the customer profile for this specific company
-    customer = request.user.customer_profiles.filter(company=current_company).first()
+    # Fallback TU kama hakuna Membership - Membership ikipo, tumia yake juu, usi-override
+    if _membership is None:
+        # 1. KWANZA: tumia company uliyochagua kwenye select-company (session)
+        current_company = None
+        try:
+            from apps.accounts.company_context import get_active_company
+            _c, _is_view = get_active_company(request)
+            if _c is not None:
+                current_company = _c
+        except Exception:
+            pass
+        # 2. FALLBACK: middleware (custom domain)
+        if not current_company:
+            current_company = getattr(request, 'company', None) or getattr(request, 'current_company', None)
+        # 2. FALLBACK: If on the system domain, get the company from the URL query parameter
+        if not current_company:
+            company_id = request.GET.get('company_id')
+            if company_id:
+                current_company = Company.objects.filter(id=company_id).first()
+        # 3. Fetch the customer profile for this specific company
+        customer = request.user.customer_profiles.filter(company=current_company).first()
 
     if not customer:
         messages.error(request, "You do not have a customer profile set up for this store.")

@@ -85,16 +85,28 @@ def _get_reset_link(request, company, uid, token):
     )
     return f"{protocol}://{host}{reset_path}"
 
-def _get_company_dashboard_url(company, request=None):
+def _get_company_dashboard_url(company, request=None, membership=None):
     """
     RUDISHA PATH TU - ibaki localhost:8000
-    HAKUNA HARDCODED kalwal/fieldmax/chama/shop hapa.
-    Dashboard inatoka kwa Company.business_type.integration['module']
-    e.g. BusinessType(name='Chama') -> integration.module='chama' -> /chama/dashboard/
-         BusinessType(name='EPA Shop') -> integration.module='epa_shop' -> /epa_shop/dashboard/
-    CONVENTION: Kila module dashboard yake ni /<module>/dashboard/
-    BusinessType mpya kesho = ongeza tu kwenye BusinessTypeEnum, views haigusiwi.
+    FIX: Customer lazima aende /customers/dashboard/, sio /epa_shop/dashboard/ ya staff.
+    Membership 15/16 za KIM ni role='customer', kwa hiyo lazima zi-override business_type.
     """
+    # 1. Customer kwanza - kabla ya business_type
+    _m = membership
+    if _m is None and request is not None:
+        _m = getattr(request, 'membership', None)
+        if _m is None:
+            _mid = request.session.get('active_membership_id') if hasattr(request, 'session') else None
+            if _mid:
+                from apps.accounts.models import Membership as _MM
+                _m = _MM.objects.filter(pk=_mid).first()
+    if _m is not None and getattr(_m, 'role', None) == 'customer':
+        from django.urls import reverse as _rev
+        try:
+            return _rev('customers:dashboard')
+        except Exception:
+            return '/customers/dashboard/'
+
     bt = getattr(company, 'business_type', None)
     module = ''
     if bt:
@@ -215,7 +227,7 @@ def web_login(request):
                 _bind_session(request, user, m)
                 # Futa pending yoyote ya zamani
                 request.session.pop('pending_login_user_id', None)
-                return redirect(_get_company_dashboard_url(m.company, request))
+                return redirect(_get_company_dashboard_url(m.company, request, membership=m))
 
             # 2b. Memberships 2+ -> USILOGIN BADO, weka pending, onyesha selection
             if memberships.count() >= 2:
@@ -255,7 +267,7 @@ def select_company_pending(request):
         m = memberships.first()
         _bind_session(request, user, m)
         request.session.pop('pending_login_user_id', None)
-        return redirect(_get_company_dashboard_url(m.company, request))
+        return redirect(_get_company_dashboard_url(m.company, request, membership=m))
 
     if request.method == 'POST':
         company_id = request.POST.get('company_id')
@@ -267,7 +279,7 @@ def select_company_pending(request):
         # *** HAPA NDIPO TUNALOGIN - baada ya kuchagua company ***
         _bind_session(request, user, membership)
         request.session.pop('pending_login_user_id', None)
-        return redirect(_get_company_dashboard_url(membership.company, request))
+        return redirect(_get_company_dashboard_url(membership.company, request, membership=membership))
 
     return render(request, 'accounts/select_company_pending.html', {
         'memberships': memberships,
@@ -333,7 +345,7 @@ def select_company_choose(request, membership_id):
 def _choose_and_redirect(request, membership):
     """Bind session + redirect kwenye dashboard sahihi (localhost / Render / custom domain)."""
     _bind_session(request, request.user, membership)
-    return redirect(_get_company_dashboard_url(membership.company, request))
+    return redirect(_get_company_dashboard_url(membership.company, request, membership=membership))
 
 def redirect_to_company_dashboard(company, request):
     """

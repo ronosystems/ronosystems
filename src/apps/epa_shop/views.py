@@ -29,21 +29,33 @@ from apps.accounts.permissions import IsCompanyAdmin
 
 class CompanyScopedMixin:
     """
-    Provides `get_company()` which resolves the effective company for
-    the request.
-
     Priority:
-      1. request.tenant_company  (set by CustomDomainMiddleware)
-      2. request.user.company
-
-    Isolation: if a custom domain resolves to a company the user doesn't
-    belong to (and the user isn't a super admin), the user's own company
-    is used instead. This prevents cross-tenant access via domain spoofing.
+      1. request.membership.company (ulichochagua kwenye select-company)
+      2. session active_membership_id
+      3. request.tenant_company (subdomain - prod)
+      4. request.user.company (legacy fallback)
     """
     def get_company(self):
         request = self.request
-        tenant = getattr(request, 'tenant_company', None)
 
+        # 1. MEMBERSHIP - chanzo cha ukweli
+        membership = getattr(request, 'membership', None)
+        if membership and getattr(membership, 'company_id', None):
+            return membership.company
+
+        # 1b. Session
+        if request.user.is_authenticated:
+            mid = request.session.get('active_membership_id')
+            if mid:
+                from apps.accounts.models import Membership
+                m = Membership.objects.select_related('company').filter(
+                    pk=mid, user=request.user, is_active=True
+                ).first()
+                if m:
+                    return m.company
+
+        # 2. Tenant
+        tenant = getattr(request, 'tenant_company', None)
         if tenant is not None:
             user = request.user
             user_company = getattr(user, 'company', None)
@@ -53,9 +65,9 @@ class CompanyScopedMixin:
                 or user_company == tenant
             ):
                 return tenant
-            # else: fall through to user's own company
 
-        return request.user.company
+        # 3. Legacy
+        return getattr(request.user, 'company', None)
 
 
 # ============================================
@@ -588,7 +600,7 @@ class RepairCompleteView(CompanyScopedMixin, APIView):
 
 class EPADashboardView(CompanyScopedMixin, APIView):
     """EPA Shop Dashboard - Company specific"""
-    permission_classes = [IsAuthenticated, IsCompanyAdmin]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         company = self.get_company()

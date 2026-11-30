@@ -15,6 +15,26 @@ from apps.companies.models import Company
 def get_active_company(request):
     user = request.user
 
+    # 0. MEMBERSHIP - chanzo cha ukweli (ulichochagua kwenye select-company)
+    #    Sawa na _get_effective_company inavyofanya kwa dashboard_router
+    membership = getattr(request, 'membership', None)
+    if membership and getattr(membership, 'company_id', None):
+        return membership.company, False
+
+    # 0b. Session - _bind_session inaweka hizi
+    if user.is_authenticated:
+        mid = request.session.get('active_membership_id')
+        if mid:
+            m = user.memberships.filter(pk=mid, is_active=True).select_related('company').first()
+            if m and m.company:
+                return m.company, False
+        # current_tenant_id - sawa na _get_effective_company
+        tid = request.session.get('current_tenant_id')
+        if tid:
+            m = user.memberships.filter(company_id=tid, is_active=True).select_related('company').first()
+            if m and m.company:
+                return m.company, False
+
     tenant_company = getattr(request, 'tenant_company', None)
     if tenant_company is not None:
         user_company = getattr(user, 'company', None) if user.is_authenticated else None
@@ -102,7 +122,30 @@ def _payment_totals(qs):
 
 @login_required
 def epa_dashboard(request):
+    # CUSTOMER hapaswi kuwa hapa - EPA ni ya staff tu. Mpeleke Customer Dashboard.
+    # Tumia Membership.role wa hii company, sio user.role (ni chairperson wa KALWAL)
+    try:
+        from apps.companies.context_processors import _get_effective_company
+        _ec = _get_effective_company(request)
+        _er = getattr(request.user, 'role', '')
+        if _ec:
+            _mm = request.user.memberships.filter(company_id=_ec.id, is_active=True).first()
+            if _mm and _mm.role:
+                _er = _mm.role
+        if _er == 'customer':
+            from django.shortcuts import redirect
+            return redirect('customers:dashboard')
+    except Exception:
+        pass
+
     company, is_viewing_company = get_active_company(request)
+
+    # EFFECTIVE ROLE: tumia Membership.role wa hii company, sio user.role wa Chama.
+    # In-memory tu - HATU-SAVE, kwa hiyo chairperson wa Chama haibadiliki.
+    if not is_viewing_company and request.user.is_authenticated and company:
+        m = request.user.memberships.filter(company_id=company.id, is_active=True).first()
+        if m and m.role:
+            request.user.role = m.role
 
     if not company:
         if request.user.role == 'super_admin':

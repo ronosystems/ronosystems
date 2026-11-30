@@ -1012,8 +1012,33 @@ def dashboard_router(request):
         # Sio support mode -> super admin dashboard
         return redirect('super-admin-dashboard')
 
-    # 1. Customer...
-    if getattr(user, 'role', None) == 'customer':
+    # 1. CUSTOMER LOGIC - kwa Membership, sio user.role
+    # Memberships zote active za huyu user
+    _all_m = list(user.memberships.filter(is_active=True).select_related('company'))
+    _eff_company = _get_effective_company(request)
+
+    # Kama ana Membership 1 tu na ni customer -> nenda moja kwa moja, hakuna selection
+    if len(_all_m) == 1 and _all_m[0].role == 'customer':
+        return redirect('customers:dashboard')
+
+    # Kama ana Memberships > 1 na current company ni customer -> selection page kwanza
+    # (maana hajachagua bado ni company gani anaingia kama customer)
+    if len(_all_m) > 1:
+        _eff_role = getattr(user, 'role', None)
+        if _eff_company:
+            _mm = next((m for m in _all_m if m.company_id == _eff_company.id), None)
+            if _mm and _mm.role:
+                _eff_role = _mm.role
+        if _eff_role == 'customer' and not request.session.get('current_tenant_id'):
+            return redirect('companies:company-list')  # <-- Selection Page yako
+
+    # Fallback: kama effective company ni customer (kama ilivyokuwa)
+    _eff_role = getattr(user, 'role', None)
+    if _eff_company:
+        _mm = next((m for m in _all_m if m.company_id == _eff_company.id), None)
+        if _mm and _mm.role:
+            _eff_role = _mm.role
+    if _eff_role == 'customer':
         return redirect('customers:dashboard')
 
     # 2. Pata company - SOURCE OF TRUTH: tenant (domain) / support mode / session

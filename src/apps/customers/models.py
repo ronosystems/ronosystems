@@ -17,6 +17,16 @@ class Customer(models.Model):
         help_text="The company this customer belongs to."
     )
 
+    # Link to accounts.Membership - hii ndiyo inamfanya Customer wa ALL tenancies
+    # Customer 1 per Membership, Membership 1 per (user, company)
+    membership = models.OneToOneField(
+        'accounts.Membership',
+        on_delete=models.CASCADE,
+        null=True, blank=True,
+        related_name='customer_profile',
+        help_text="Membership (user + company) hii Customer inawakilisha."
+    )
+
     # Public ID for secure URLs
     public_id = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
 
@@ -82,7 +92,7 @@ class Customer(models.Model):
 
     class Meta:
         ordering = ['-created_at']
-        unique_together = [('company', 'phone_number')]
+        unique_together = [('company', 'phone_number'), ('company', 'user')]
 
     def __str__(self):
         return f"{self.full_name} ({self.phone_number}) - {self.company.display_name}"
@@ -130,32 +140,6 @@ class Customer(models.Model):
 
 
 
-# ============================================================
-# SIGNAL: Customer deleted → delete its linked User (if orphaned)
-# ============================================================
-@receiver(post_delete, sender=Customer)
-def _delete_orphaned_customer_user(sender, instance, **kwargs):
-    from django.contrib.auth import get_user_model
-
-    user_id = instance.user_id
-    if not user_id:
-        return
-
-    User = get_user_model()
-
-    # If the User is already gone (CASCADE from User.delete()), do nothing.
-    user = User.objects.filter(pk=user_id).first()
-    if not user:
-        return
-
-    # Safety: leave the User alone if another Customer profile still uses it.
-    if Customer.objects.filter(user_id=user_id).exists():
-        return
-
-    try:
-        user.delete()
-    except Exception:
-        pass
-
-
-        
+# NOTE: Tusiwahi kufuta User tukimfuta Customer.
+# Kufuta Customer wa FIELDMAX = deactivate Customer + Membership ya FIELDMAX tu.
+# User anabaki hai kwa sababu anaweza kuwa Customer wa companies zingine.
