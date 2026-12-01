@@ -1233,13 +1233,23 @@
 
                     <li class="nav-item">
                         {% if is_support_mode and support_company %}
-                        <a class="nav-link {% if '/epa_shop/dashboard/' in request.path %}active{% endif %}" href="/epa_shop/dashboard/">
-                            <i class="fas fa-chart-pie"></i> <span>Home Page</span>
-                        </a>
+                            {# Support mode: go to the client's shop dashboard #}
+                            <a class="nav-link {% if '/epa_shop/dashboard/' in request.path %}active{% endif %}"
+                            href="{% url 'epa_shop:dashboard' %}">
+                                <i class="fas fa-chart-pie"></i> <span>Home Page</span>
+                            </a>
+                        {% elif current_role == 'super_admin' and not current_company %}
+                            {# Super admin on system domain: super admin dashboard #}
+                            <a class="nav-link {% if request.path == '/superadmin/dashboard/' %}active{% endif %}"
+                            href="{% url 'super-admin-dashboard' %}">
+                                <i class="fas fa-chart-pie"></i> <span>Home Page</span>
+                            </a>
                         {% else %}
-                        <a class="nav-link {% if request.path == '/dashboard/' or '/epa_shop/dashboard/' in request.path %}active{% endif %}" href="/epa_shop/dashboard/">
-                            <i class="fas fa-chart-pie"></i> <span>Home Page</span>
-                        </a>
+                            {# Company admin / manager / staff: their company dashboard #}
+                            <a class="nav-link {% if request.path == '/dashboard/' %}active{% endif %}"
+                            href="{% url 'dashboard-router' %}">
+                                <i class="fas fa-chart-pie"></i> <span>Home Page</span>
+                            </a>
                         {% endif %}
                     </li>
                     {% endif %}
