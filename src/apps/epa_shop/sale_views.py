@@ -285,13 +285,13 @@ def process_sale(request):
             customer = None
             if customer_phone:
                 customer = Customer.objects.filter(
-                    phone=customer_phone, company=company
+                    phone_number=customer_phone, company=company
                 ).first()
                 if not customer:
                     customer = Customer.objects.create(
                         company=company,
-                        name=customer_name,
-                        phone=customer_phone,
+                        full_name=customer_name,
+                        phone_number=customer_phone,
                         email=customer_email,
                         is_active=True,
                     )
@@ -411,9 +411,9 @@ def process_sale(request):
 
             # Customer stats — only count PAID sales toward purchases
             if customer and payment_status == 'paid':
-                customer.total_purchases += net_amount
-                customer.visit_count += 1
-                customer.last_visit = timezone.now()
+#                 customer.total_purchases += net_amount
+#                 customer.visit_count += 1
+#                 customer.last_visit = timezone.now()
                 customer.save()
 
             # ------------------------------------------------
@@ -522,7 +522,7 @@ def _lookup_customer(company, phone):
         obj = Customer.objects.filter(company=company, phone_number=phone).first()
         if obj: return obj
     if 'phone' in fields:
-        return Customer.objects.filter(company=company, phone=phone).first()
+        return Customer.objects.filter(company=company, phone_number=phone).first()
     return None
 
 def _lookup_owner(company, phone):
@@ -532,7 +532,7 @@ def _lookup_owner(company, phone):
         obj = Owner.objects.filter(company=company, phone_number=phone).first()
         if obj: return obj
     if 'phone' in fields:
-        return Owner.objects.filter(company=company, phone=phone).first()
+        return Owner.objects.filter(company=company, phone_number=phone).first()
     return None
 
 def _safe_order_customers(qs):
@@ -1669,12 +1669,12 @@ def sale_create(request):
 
             customer = None
             if customer_phone:
-                customer = Customer.objects.filter(phone=customer_phone, company=company).first()
+                customer = Customer.objects.filter(phone_number=customer_phone, company=company).first()
                 if not customer:
                     customer = Customer.objects.create(
                         company=company,
-                        name=customer_name,
-                        phone=customer_phone,
+                        full_name=customer_name,
+                        phone_number=customer_phone,
                         email=customer_email,
                         is_active=True
                     )
@@ -1743,9 +1743,9 @@ def sale_create(request):
                 sale.save(update_fields=['cogs_amount'])
 
                 if customer:
-                    customer.total_purchases += selling_price
-                    customer.visit_count += 1
-                    customer.last_visit = timezone.now()
+#                     customer.total_purchases += selling_price
+#                     customer.visit_count += 1
+#                     customer.last_visit = timezone.now()
                     customer.save()
 
                 messages.success(request, f'Sale completed successfully! Receipt #{sale.company_sale_id}')
@@ -2075,16 +2075,16 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
                     if locked_sale.customer:
                         customer = locked_sale.customer
 
-                        customer.total_purchases = (
-                            (customer.total_purchases or Decimal('0.00'))
-                            + locked_sale.net_amount
-                        )
+#                         customer.total_purchases = (
+#                             (customer.total_purchases or Decimal('0.00'))
+#                             + locked_sale.net_amount
+#                         )
 
-                        customer.visit_count = (
-                            (customer.visit_count or 0) + 1
-                        )
+#                         customer.visit_count = (
+#                             (customer.visit_count or 0) + 1
+#                         )
 
-                        customer.last_visit = timezone.now()
+#                         customer.last_visit = timezone.now()
                         customer.save()
 
                     # Update unit owner purchase statistics
@@ -2388,9 +2388,9 @@ def sale_complete_json(request, sale_id):
         sale.save(update_fields=['payment_status', 'payment_method'])
 
         if sale.customer:
-            sale.customer.total_purchases += sale.net_amount
-            sale.customer.visit_count += 1
-            sale.customer.last_visit = timezone.now()
+#             sale.customer.total_purchases += sale.net_amount
+#             sale.customer.visit_count += 1
+#             sale.customer.last_visit = timezone.now()
             sale.customer.save()
 
         for item in sale.items.all():

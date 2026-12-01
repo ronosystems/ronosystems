@@ -189,8 +189,8 @@ def confirm_order(request, order_id):
 
         with transaction.atomic():
             customer, _ = Customer.objects.get_or_create(
-                company=company, phone=order.customer_phone,
-                defaults={'name': order.customer_name, 'email': order.customer_email, 'is_active': True},
+                company=company, phone_number=order.customer_phone,
+                defaults={'full_name': order.customer_name, 'email': order.customer_email, 'is_active': True},
             )
 
             # Recalculate totals based on submitted quantities

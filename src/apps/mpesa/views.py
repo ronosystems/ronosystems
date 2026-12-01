@@ -39,9 +39,9 @@ def _resolve_customer_name(tx):
     if tx.phone:
         try:
             from apps.epa_shop.models import Customer
-            cust = Customer.objects.filter(company=tx.company, phone=tx.phone).first()
-            if cust and cust.name:
-                return cust.name.strip()
+            cust = Customer.objects.filter(company=tx.company, phone_number=tx.phone).first()
+            if cust and cust.full_name:
+                return cust.full_name.strip()
         except Exception:
             logger.warning('Customer lookup failed for %s', tx.phone, exc_info=True)
     return ''

@@ -823,9 +823,7 @@ class Sale(models.Model):
         blank=True, 
         related_name='epa_sales' # Changed related_name so it doesn't conflict
     )
-    
-    customer_name = models.CharField(max_length=200)
-    customer_phone = models.CharField(max_length=20)
+
     customer_name = models.CharField(max_length=200)
     customer_phone = models.CharField(max_length=20)
     customer_email = models.EmailField(blank=True)

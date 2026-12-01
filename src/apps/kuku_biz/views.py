@@ -2766,7 +2766,7 @@ def customer_create(request):
         return redirect('kuku_biz:customer_list')
 
     # Duplicate check — scoped to company + branch
-    dup_qs = Customer.objects.filter(company=company, name__iexact=name, phone=phone)
+    dup_qs = Customer.objects.filter(company=company, full_name__iexact=name, phone_number=phone)
     if branch:
         dup_qs = dup_qs.filter(branch=branch)
     dup = dup_qs.first()
