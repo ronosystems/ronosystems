@@ -37,6 +37,16 @@ SUPER_ADMIN_ROLES = [
     ('sales', 'Sales'),
     ('mpesa_agent', 'Mpesa Agent'),
     ('customer', 'Customer'),
+    ('chairperson', 'Chairperson'),
+    ('vice_chairperson', 'Vice Chairperson'),
+    ('treasurer', 'Treasurer'),
+    ('secretary', 'Secretary'),
+    ('vice_secretary', 'Vice Secretary'),
+    ('loan_officer', 'Loan Officer'),
+    ('company_agent', 'Company Agent'),
+    ('company_cashier', 'Company Cashier'),
+    ('coopted_member', 'Co-opted Member'),
+    ('member', 'Member'),
 ]
 
 
@@ -75,7 +85,12 @@ def user_list(request):
             Q(company_id=company_filter) | Q(memberships__company_id=company_filter)
         ).distinct()
     if role_filter:
-        users = users.filter(role=role_filter)
+        # Role iko kwenye Membership (per-company), sio User.role pekee
+        # Mfano: elkanakiprono8822 ni chairperson (User.role) lakini
+        # KALWAL=treasurer, FIELDMAX=company_agent (memberships)
+        users = users.filter(
+            Q(memberships__role=role_filter) | Q(role=role_filter)
+        ).distinct()
     if status_filter == 'active':
         users = users.filter(is_active=True)
     elif status_filter == 'inactive':

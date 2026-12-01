@@ -92,12 +92,24 @@ def _upload_to_cloudinary(uploaded_file, folder='chama/members'):
 
 
 def _get_company(request):
+    # 1. KWANZA: company user amechagua kuiona (session) - hii ndiyo KALWAL kwenye header
+    company_id = request.session.get('viewing_company_id')
+    if company_id:
+        company = Company.objects.filter(pk=company_id).first()
+        if company:
+            return company
     company = getattr(request, 'company', None) or getattr(request, 'current_company', None)
     if company:
         return company
     if request.user.is_authenticated and getattr(request.user, 'company_id', None):
         return request.user.company
-    company_id = request.session.get('viewing_company_id') or request.session.get('company_id')
+    # Fallback: chama membership - user anaweza kuwa Treasurer/Chairperson
+    # kupitia membership, wakati user.company ni None
+    if request.user.is_authenticated and hasattr(request.user, 'memberships'):
+        membership = request.user.memberships.select_related('company').first()
+        if membership and membership.company_id:
+            return membership.company
+    company_id = request.session.get('company_id')
     if company_id:
         return Company.objects.filter(pk=company_id).first()
     return None
@@ -284,7 +296,11 @@ def member_list(request):
 
     qs = qs.order_by('full_name')
 
-    is_officer = request.user.role in ADMIN_ROLES
+    # Role inaweza kuwa kwenye membership ya company hii, sio user.role
+    roles = {request.user.role}
+    if hasattr(request.user, 'memberships') and company:
+        roles.update(request.user.memberships.filter(company=company).values_list('role', flat=True))
+    is_officer = bool(roles & set(ADMIN_ROLES))
 
     return render(request, 'chama/member_list.html', {
         'members': qs,
