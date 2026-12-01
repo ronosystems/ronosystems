@@ -1174,6 +1174,9 @@
                             <i class="fas fa-plus"></i>
                             <span class="d-none d-sm-inline">Add Product</span>
                         </a>
+                        <button type="button" class="btn btn-primary fw-bold" data-bs-toggle="modal" data-bs-target="#bulkImportModal">
+                            <i class="fas fa-file-excel"></i> Bulk Import Products
+                        </button>
                         {% endif %}
                     </div>
                 </div>
@@ -1368,6 +1371,38 @@
         </div>
     </div>
 </div>
+
+<!-- BULK IMPORT MODAL -->
+<div class="modal fade" id="bulkImportModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content border-dark border-2">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold"><i class="fas fa-file-excel"></i> Bulk Import Products</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="{% url 'epa_shop:bulk-import-products' %}" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="modal-body">
+                    <p class="text-muted small">Upload an Excel file to create multiple products at once.</p>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold">Select Excel File (.xlsx)</label>
+                        <input type="file" name="excel_file" class="form-control border-dark border-2" accept=".xlsx, .xls" required>
+                    </div>
+                    <a href="{% url 'epa_shop:download-product-template' %}" 
+                    class="btn btn-outline-dark btn-sm fw-bold">
+                    <i class="fas fa-download"></i> Download Excel Template
+                    </a>
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-success fw-bold border-dark border-2">
+                        <i class="fas fa-upload"></i> Upload & Create Products
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 
 <!-- Hidden scanner input -->
 <input type="text" id="scannerInput"

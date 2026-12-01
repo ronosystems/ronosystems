@@ -635,16 +635,42 @@
                                 <i class="fas fa-plus"></i> Add
                             </button>
                             <button type="button" class="btn btn-secondary" onclick="toggleBulk()">
-                                <i class="fas fa-list"></i> Bulk
+                                <i class="fas fa-list"></i> Bulk / Excel
                             </button>
                         </div>
 
-                        <!-- Bulk Add -->
+                        <!-- Bulk & Excel Add -->
                         <div class="bulk-add-section" id="bulkAdd">
+                            <!-- Textarea Option (Existing) -->
+                            <label class="form-label fw-bold text-muted small">Option 1: Paste Manually</label>
                             <textarea id="bulkInput" rows="3" placeholder="Enter one IMEI/Serial per line..."></textarea>
+                            
+                            <hr class="my-2">
+                            
+                            <!-- Excel Upload Option (Enhanced) -->
+                            <div class="mt-4 p-3 bg-light rounded border border-dark border-2">
+                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                    <h6 class="mb-0 fw-bold text-dark"><i class="fas fa-file-excel text-success"></i> Bulk Upload via Excel</h6>
+                                    <a href="data:text/csv;charset=utf-8,IMEI%2FSerial%0A354678901234567%0A354678901234568%0A" 
+                                    download="imei_upload_template.csv" 
+                                    class="btn btn-outline-dark btn-sm fw-bold">
+                                    <i class="fas fa-download"></i> Download Template
+                                    </a>
+                                </div>
+                                
+                                <div class="input-group">
+                                    <input type="file" id="excelFileInput" class="form-control border-dark border-2" accept=".xlsx, .xls, .csv">
+                                    <button type="button" class="btn btn-success fw-bold border-dark border-2 px-4" onclick="parseExcel()">
+                                        <i class="fas fa-upload"></i> Parse & Preview
+                                    </button>
+                                </div>
+                                <small class="text-muted d-block mt-2">
+                                    <i class="fas fa-info-circle"></i> The file must have one IMEI/Serial per row in the first column.
+                                </small>
+                            </div>
                             <div class="mt-2">
                                 <button type="button" class="btn btn-success btn-sm" onclick="bulkAdd()">
-                                    <i class="fas fa-check"></i> Add All
+                                    <i class="fas fa-check"></i> Add All Parsed
                                 </button>
                                 <button type="button" class="btn btn-secondary btn-sm" onclick="toggleBulk()">
                                     Cancel
@@ -752,7 +778,7 @@
 </div>
 
 <!-- ============================================
-JAVASCRIPT - COMPLETE REWRITE WITH FIXES
+JAVASCRIPT - COMPLETE REWRITE WITH FIXES & EXCEL
 ============================================ -->
 <script>
 (function() {
@@ -1184,6 +1210,72 @@ JAVASCRIPT - COMPLETE REWRITE WITH FIXES
         alert('\u2714 ' + newUnits.length + ' units added successfully!');
     };
 
+    // ============================================
+    // EXCEL PARSING LOGIC
+    // ============================================
+    window.parseExcel = function() {
+        var fileInput = document.getElementById('excelFileInput');
+        var textarea = document.getElementById('bulkInput');
+
+        if (!fileInput.files.length) {
+            alert('Please select an Excel file first.');
+            return;
+        }
+
+        var file = fileInput.files[0];
+        var reader = new FileReader();
+
+        reader.onload = function(e) {
+            try {
+                var data = new Uint8Array(e.target.result);
+                var workbook = XLSX.read(data, {type: 'array'});
+                
+                // Get the first sheet
+                var firstSheetName = workbook.SheetNames[0];
+                var worksheet = workbook.Sheets[firstSheetName];
+                
+                // Convert to JSON (array of arrays)
+                var json = XLSX.utils.sheet_to_json(worksheet, {header: 1});
+                
+                var parsedIdentifiers = [];
+                
+                // Loop through rows (skip row 0 if it looks like a header)
+                for (var i = 0; i < json.length; i++) {
+                    var row = json[i];
+                    if (!row || row.length === 0) continue;
+                    
+                    var val = row[0]; // Take the first column
+                    
+                    // Skip headers like "IMEI", "Serial", "Identifier"
+                    if (i === 0 && typeof val === 'string') {
+                        var lower = val.toLowerCase();
+                        if (lower.includes('imei') || lower.includes('serial') || lower.includes('identifier')) {
+                            continue;
+                        }
+                    }
+
+                    if (val) {
+                        parsedIdentifiers.push(String(val).trim());
+                    }
+                }
+
+                if (parsedIdentifiers.length === 0) {
+                    alert('No valid identifiers found in the first column.');
+                    return;
+                }
+
+                // Populate the textarea so the user can review before clicking "Add All Parsed"
+                textarea.value = parsedIdentifiers.join('\n');
+                alert('✔ Parsed ' + parsedIdentifiers.length + ' identifiers from Excel. Click "Add All Parsed" to apply them.');
+            } catch(err) {
+                console.error(err);
+                alert('Failed to read the Excel file. Make sure it is a valid .xlsx or .xls file.');
+            }
+        };
+
+        reader.readAsArrayBuffer(file);
+    };
+
     window.removeUnit = function(index) {
         if (!confirm('Remove this unit?')) return;
         units.splice(index, 1);
@@ -1470,4 +1562,7 @@ JAVASCRIPT - COMPLETE REWRITE WITH FIXES
 
 })();
 </script>
+
+<!-- SheetJS Library for Excel Parsing -->
+<script src="https://cdn.sheetjs.com/xlsx-0.19.3/package/dist/xlsx.full.min.js"></script>
 {% endblock %}

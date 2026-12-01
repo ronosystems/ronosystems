@@ -1,3 +1,13 @@
+import csv
+import json
+import time
+import openpyxl
+import cloudinary
+import cloudinary.uploader
+
+
+from io import TextIOWrapper
+from django.conf import settings
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -13,16 +23,10 @@ from .utils import record_stock_movement
 from django.db import transaction
 from django.views.decorators.http import require_POST
 from django.contrib.contenttypes.models import ContentType
-from apps.companies.support_utils import (
-    get_active_company,
-)
-import json
-import time
-import cloudinary
-import cloudinary.uploader
-from django.conf import settings
-import openpyxl
+from openpyxl.utils import get_column_letter
 from openpyxl.styles import Font, PatternFill
+from decimal import Decimal, InvalidOperation
+from apps.companies.support_utils import get_active_company
 
 
 
@@ -2009,7 +2013,196 @@ def product_create(request):
     }
     return render(request, 'epa_shop/product_form.html', context)
 
+
+@login_required
+def bulk_import_products(request):
+    company, is_viewing_company = get_active_company(request)
+    if not company or (not is_viewing_company and request.user.role not in ['super_admin', 'company_admin', 'stock_controller']):
+        messages.error(request, "Permission denied.")
+        return redirect('/epa_shop/products/')
+
+    if request.method == 'POST':
+        excel_file = request.FILES.get('excel_file')
+        if not excel_file:
+            messages.error(request, "Please select an Excel or CSV file.")
+            return redirect('/epa_shop/products/')
+
+        try:
+            is_csv = excel_file.name.lower().endswith('.csv')
+            rows = []
+
+            if is_csv:
+                csv_file = TextIOWrapper(excel_file.file, encoding='utf-8-sig')
+                reader = csv.reader(csv_file)
+                next(reader, None)
+                rows = list(reader)
+            else:
+                wb = openpyxl.load_workbook(excel_file, data_only=True)
+                sheet = wb.active
+                rows = list(sheet.iter_rows(min_row=2, values_only=True))
+
+            created_count = 0
+            errors = []
+
+            with transaction.atomic():
+                for row_idx, row in enumerate(rows, start=2):
+                    if not row or not row[0]:
+                        continue
+
+                    # Extract data safely (Matching the Excel columns)
+                    category = str(row[0]).strip().lower() if len(row) > 0 else ''
+                    brand = str(row[1]).strip() if len(row) > 1 and row[1] else "Generic"
+                    model = str(row[2]).strip() if len(row) > 2 and row[2] else "Standard"
+                    
+                    # Specs is Index 3 (Column D)
+                    specs_str = str(row[3]).strip() if len(row) > 3 and row[3] else ""
+                    
+                    # Prices are Index 4, 5, 6
+                    purchase_price = row[4] if len(row) > 4 and row[4] else 0
+                    selling_price = row[5] if len(row) > 5 and row[5] else 0
+                    best_price = row[6] if len(row) > 6 and row[6] else 0
+                    
     
+                    # Parse the specs string based on category
+                    ram = ""
+                    storage = ""
+                    processor = ""
+                    color = ""
+                    
+                    if specs_str:
+                        parts = specs_str.split()
+                        if category in ['smartphone', 'feature_phone']:
+                            # Assume first part is RAM, second is Storage (e.g., "8GB 256GB")
+                            ram = parts[0] if len(parts) > 0 else ""
+                            storage = parts[1] if len(parts) > 1 else ""
+                        elif category == 'electronics':
+                            # Assume first part is RAM, second is Storage, rest is Processor
+                            ram = parts[0] if len(parts) > 0 else ""
+                            storage = parts[1] if len(parts) > 1 else ""
+                            processor = " ".join(parts[2:]) if len(parts) > 2 else ""
+                        elif category == 'accessory':
+                            # For accessories, we just dump the whole thing into 'color' or 'size' 
+                            # since the model doesn't have a dedicated 'specs' field
+                            color = specs_str
+                    
+                    # Auto-generate name including specs
+                    name = f"{brand} {model} {specs_str}".strip()
+
+                    try:
+                        if category in ['smartphone', 'feature_phone']:
+                            if Phone.objects.filter(company=company, brand__iexact=brand, model__iexact=model, ram__iexact=ram, storage_capacity__iexact=storage).exists():
+                                errors.append(f"Row {row_idx}: Phone '{name}' already exists.")
+                                continue
+                                
+                            cat_obj, _ = Category.objects.get_or_create(company=company, name='Phones', defaults={'category_type': 'phones'})
+                            
+                            Phone.objects.create(
+                                company=company, category=cat_obj, name=name, brand=brand, model=model,
+                                purchase_price=Decimal(str(purchase_price)), selling_price=Decimal(str(selling_price)),
+                                best_price=Decimal(str(best_price)), ram=ram, storage_capacity=storage,
+                                color=color, condition='new'
+                            )
+                            created_count += 1
+
+                        elif category == 'electronics':
+                            if Electronic.objects.filter(company=company, brand__iexact=brand, model_number__iexact=model, ram__iexact=ram, storage__iexact=storage).exists():
+                                errors.append(f"Row {row_idx}: Electronic '{name}' already exists.")
+                                continue
+
+                            cat_obj, _ = Category.objects.get_or_create(company=company, name='Electronics', defaults={'category_type': 'electronics'})
+
+                            Electronic.objects.create(
+                                company=company, category=cat_obj, name=name, brand=brand, model_number=model,
+                                purchase_price=Decimal(str(purchase_price)), selling_price=Decimal(str(selling_price)),
+                                best_price=Decimal(str(best_price)), ram=ram, storage=storage, processor=processor,
+                                device_type='laptop'
+                            )
+                            created_count += 1
+
+                        elif category == 'accessory':
+                            if Accessory.objects.filter(company=company, brand__iexact=brand, model__iexact=model).exists():
+                                errors.append(f"Row {row_idx}: Accessory '{name}' already exists.")
+                                continue
+
+                            cat_obj, _ = Category.objects.get_or_create(company=company, name='Accessories', defaults={'category_type': 'accessories'})
+
+                            Accessory.objects.create(
+                                company=company, category=cat_obj, name=name, brand=brand, model=model,
+                                accessory_type='phone accessory',
+                                purchase_price=Decimal(str(purchase_price)), selling_price=Decimal(str(selling_price)),
+                                best_price=Decimal(str(best_price)), compatible_phone_models=color # Dump specs into compatible models for accessories
+                            )
+                            created_count += 1
+                        else:
+                            errors.append(f"Row {row_idx}: Unknown category '{category}'.")
+                    
+                    except (InvalidOperation, ValueError):
+                        errors.append(f"Row {row_idx}: Invalid price format.")
+                    except Exception as e:
+                        errors.append(f"Row {row_idx}: {str(e)}")
+
+            if created_count > 0:
+                messages.success(request, f"✔ Successfully imported {created_count} products!")
+            if errors:
+                for err in errors[:5]:
+                    messages.warning(request, err)
+                if len(errors) > 5:
+                    messages.warning(request, f"...and {len(errors) - 5} more errors.")
+
+            return redirect('/epa_shop/products/')
+
+        except Exception as e:
+            messages.error(request, f"Error reading file: {str(e)}")
+            return redirect('/epa_shop/products/')
+
+    return redirect('/epa_shop/products/')
+
+
+
+@login_required
+def download_product_template(request):
+    """Generates a real .xlsx template for bulk importing products."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Products Template"
+
+    # Define headers
+    headers = ['Category', 'Brand', 'Model', 'Specs', 'Purchase Price', 'Selling Price', 'Best Price']
+    ws.append(headers)
+
+    # Style the headers
+    for col_num, header in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col_num)
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill(start_color="4F81BD", end_color="4F81BD", fill_type="solid")
+
+    # Add sample rows
+    ws.append(['smartphone', 'Apple', 'iPhone 13', '8GB 256GB', 50000, 65000, 60000])
+    ws.append(['electronics', 'HP', '15-dw', '16GB 512GB i7', 45000, 55000, 50000])
+    ws.append(['accessory', 'Oraimo', 'Type-C', 'Black Braided', 500, 1000, 800])
+
+    # Auto-adjust column widths
+    for col in ws.columns:
+        max_length = 0
+        column = col[0].column_letter
+        for cell in col:
+            try:
+                if len(str(cell.value)) > max_length:
+                    max_length = len(str(cell.value))
+            except:
+                pass
+        adjusted_width = (max_length + 2)
+        ws.column_dimensions[column].width = adjusted_width
+
+    # Create HTTP response
+    response = HttpResponse(
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    response['Content-Disposition'] = 'attachment; filename="products_template.xlsx"'
+    wb.save(response)
+    return response
+
+
 # ============================================
 # PRODUCT EDIT
 # ============================================
