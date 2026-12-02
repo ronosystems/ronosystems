@@ -135,7 +135,6 @@ INSTALLED_APPS = [
     'apps.reports',
     'apps.settings',
     'apps.losses',
-    'apps.analytics',
     'apps.workshop',
     'apps.mpesa',
     'apps.cart_orders',
@@ -182,7 +181,6 @@ MIDDLEWARE = [
 
     # 6. Housekeeping
     'apps.accounts.middleware.InactivityLogoutMiddleware',
-    'apps.analytics.middleware.VisitTrackingMiddleware',
 ]
 
 ROOT_URLCONF = 'core.urls'
@@ -230,7 +228,6 @@ TEMPLATES = [
 
                 'apps.plans.context_processors.plan_features',
                 'apps.losses.context_processors.pending_losses_count',
-                'apps.analytics.context_processors.visit_count_today',
             ],
         },
     },
@@ -238,19 +235,6 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'core.wsgi.application'
 
-# ============================================
-# VISIT TRACKING
-# ============================================
-VISIT_TRACKING_ENABLED = env_bool('VISIT_TRACKING_ENABLED', default=True)
-VISIT_TRACKING_HASH_IP = env_bool('VISIT_TRACKING_HASH_IP', default=False)
-VISIT_TRACKING_IP_SALT = os.getenv('VISIT_TRACKING_IP_SALT', 'change-me-in-prod')
-
-if ON_RENDER:
-    GEOIP_PATH = Path('/opt/render/project/geoip')
-    if not GEOIP_PATH.exists():
-        GEOIP_PATH = Path('/tmp/geoip')
-else:
-    GEOIP_PATH = BASE_DIR / 'geoip'
 
 # ============================================
 # DATABASE

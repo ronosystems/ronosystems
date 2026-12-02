@@ -72,7 +72,6 @@ urlpatterns = [
     path('reports/', include('apps.reports.urls')),
     path('settings/', include('apps.settings.urls')),
     path('profile/', include('apps.accounts.profile_urls')),
-    path('analytics/', include('apps.analytics.urls')),
     path('workshop/', include('apps.workshop.urls', namespace='workshop')),
     path('mpesa/', include('apps.mpesa.urls')),
     path('ai/chatbot/', include('apps.ai_chatbot.urls')),
