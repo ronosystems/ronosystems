@@ -9,6 +9,8 @@ import os
 from django.conf import settings
 from apps.companies.models import Company, CompanyJoinRequest, TenantFeedback
 from apps.companies.business_types import BusinessTypeEnum
+from apps.cart_orders.models import Order
+from apps.epa_shop.models import Phone, Electronic, Accessory, Unit
 
 DEFAULT_SYSTEM_NAME = 'RonoSystems'
 DEFAULT_PRIMARY_COLOR = '#87CEEB'
@@ -111,6 +113,30 @@ def _get_global_colors():
         return DEFAULT_PRIMARY_COLOR, DEFAULT_ACCENT_COLOR
 
 
+def _resolve_business_type(company):
+    """
+    Resolve the BusinessTypeEnum member for a Company instance.
+
+    Prefers the `business_type_slug` property if the model exposes it;
+    falls back to `company.business_type.name` and looks it up by name.
+    Returns None when the company has no business type.
+    """
+    if company is None:
+        return None
+
+    slug = getattr(company, 'business_type_slug', None)
+    if slug:
+        bt = BusinessTypeEnum.get_by_slug(slug)
+        if bt:
+            return bt
+
+    bt_obj = getattr(company, 'business_type', None)
+    if bt_obj is not None:
+        return BusinessTypeEnum.get_by_name(getattr(bt_obj, 'name', None))
+
+    return None
+
+
 # ============================================
 # ACTIVE BASE TEMPLATE
 # ============================================
@@ -174,9 +200,17 @@ def support_mode_context(request):
 def company_branding_context(request):
     company = _get_effective_company(request)
     is_custom_domain = False
+    
     if company:
         host = request.get_host().split(':')[0].lower()
-        if company.custom_domain and host == company.custom_domain.lower():
+        custom_domain = (company.custom_domain or '').lower()
+        
+        # 1. Standard Production Check: Exact match
+        if custom_domain and host == custom_domain:
+            is_custom_domain = True
+            
+        # 2. Local Development Check: Allow *.localhost to act as a custom domain
+        elif settings.DEBUG and host.endswith('.localhost'):
             is_custom_domain = True
 
     # FIX: Global defaults come from SystemSetting, not hardcoded constants.
@@ -305,12 +339,12 @@ def system_website_url(request):
     # In prod: 'ronosystems.onrender.com'
     # In dev: 'localhost:8000'
     system_domain = getattr(settings, 'SYSTEM_DOMAIN', 'localhost:8000')
-    
+
     # 3. Ensure the scheme is https for production, http for local
     scheme = 'http' if settings.DEBUG or 'localhost' in system_domain or '127.0.0.1' in system_domain else 'https'
-    
+
     return {'system_website_url': f'{scheme}://{system_domain.rstrip("/")}/'}
-    
+
 
 # ============================================
 # UNREAD CONTACT MESSAGES
@@ -493,3 +527,102 @@ def active_company_role(request):
     request.membership = None
     return {'current_role': user.role, 'current_company': company, 'current_membership': None}
 
+
+# ============================================
+# STOREFRONT URLS (business-type agnostic)
+# ============================================
+def storefront_urls(request):
+    """
+    Resolve the storefront-related URL *names* for the current tenant.
+
+    Each value is a URL name string (e.g. 'epa_shop:epa-pos') or None.
+    None means "this vertical has no such page" — templates should use
+    {% if var %} ... {% endif %} guards and never call {% url None %}.
+
+    Values come from BusinessTypeEnum...integration, the same single
+    source of truth that dashboard_router uses, so adding a new
+    vertical is a one-dict change with zero template edits.
+    """
+    company = _get_effective_company(request)
+
+    # In support mode, _get_effective_company already returns the support
+    # company (via the session lookup). Belt-and-braces: if a middleware
+    # placed request.support_company, prefer it.
+    support_company = getattr(request, 'support_company', None)
+    if support_company is not None:
+        company = support_company
+
+    names = {
+        'manage_homepage_url_name': None,
+        'orders_url_name':          None,
+        'pos_url_name':             None,
+        'products_url_name':        None,
+        'inventory_url_name':       None,
+        'sales_url_name':           None,
+        'categories_url_name':      None,
+        'customers_url_name':       None,
+        'finance_url_name':         None,
+    }
+
+    if not company:
+        return names
+
+    bt = _resolve_business_type(company)
+    if not bt:
+        return names
+
+    integration = bt.value.get('integration') or {}
+    for key in names:
+        names[key] = integration.get(key)
+
+    return names
+
+
+# ============================================
+# SIDEBAR BADGES (Tenant-Aware)
+# ============================================
+
+def sidebar_low_stock_count(request):
+    """
+    Dedicated context processor to calculate low stock count for the sidebar.
+    Runs on every page.
+    """
+    company = _get_effective_company(request)
+    if not company:
+        return {'sidebar_low_stock_count': 0}
+        
+    role = getattr(request.user, 'role', '')
+    if role not in ('company_admin', 'stock_controller', 'super_admin', 'company_manager'):
+        return {'sidebar_low_stock_count': 0}
+        
+    count = 0
+    
+    # Note: This still relies on EPA models. If other verticals have their own 
+    # inventory models, you will need to add checks for them here.
+    for item in Phone.objects.filter(company=company, is_active=True):
+        if Unit.objects.filter(phone=item, status='available').count() <= 5:
+            count += 1
+            
+    for item in Electronic.objects.filter(company=company, is_active=True):
+        if Unit.objects.filter(electronic=item, status='available').count() <= 5:
+            count += 1
+            
+    for item in Accessory.objects.filter(company=company, is_active=True):
+        if item.total_quantity_in_stock <= 5:
+            count += 1
+            
+    return {'sidebar_low_stock_count': count}
+
+
+def pending_orders_count(request):
+    company = _get_effective_company(request)
+    
+    if not company or not request.user.is_authenticated:
+        return {'pending_orders_count': 0}
+
+    count = Order.objects.filter(
+        company=company,
+        status__in=['new', 'picked', 'confirmed']
+    ).count()
+
+    return {'pending_orders_count': count}

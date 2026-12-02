@@ -2,7 +2,6 @@ from django.urls import path
 from . import views
 from . import support_views
 
-
 urlpatterns = [
     
     path('support/select/', support_views.company_selector, name='support-selector'),

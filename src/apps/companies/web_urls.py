@@ -9,12 +9,19 @@ from . import settings_views
 from apps.kuku_biz import settings_views as kuku_settings_views
 from apps.companies import branches_views
 from django.urls import path
+from apps.companies import homepage_views
+
 
 
 app_name = 'companies'
 
 
 urlpatterns = [
+
+
+    path('manage-home/', homepage_views.manage_homepage, name='manage-homepage'),
+    path('api/homepage/search-products/', homepage_views.search_products_api, name='homepage-search-products'),
+
     path('mpesa/callback/', web_views.company_payments_callback, name='mpesa-callback'),
     path('apply/', web_views.apply_company, name='apply-company'),
     path('applications/', web_views.company_application_list, name='company-application-list'),

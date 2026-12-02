@@ -7,6 +7,10 @@ This ensures consistent naming and proper integration mapping.
 Rule:
 - is_active=True  = app + models + dashboard actually exist in the project
 - is_active=False = planned for future, do NOT load in dashboard / menus
+
+Storefront URL names live under each type's `integration` dict.
+Any name not relevant to a vertical is set explicitly to None, so
+base.html can use {% if var_name %} guards uniformly.
 """
 
 from enum import Enum
@@ -82,6 +86,15 @@ class BusinessTypeEnum(Enum):
             'dashboard': 'EPADashboardView',
             'dashboard_url_name': 'epa_shop:api_dashboard',
             'web_dashboard_url_name': 'epa_shop:web-dashboard',
+            'manage_homepage_url_name': 'companies:manage-homepage',
+            'orders_url_name':          'cart-orders:order-list',
+            'pos_url_name':             'epa_shop:epa-pos',
+            'products_url_name':        'epa_shop:epa-products',
+            'inventory_url_name':       'epa_shop:epa-inventory',
+            'sales_url_name':           'epa_shop:epa-sales',
+            'categories_url_name':      'epa_shop:epa-categories',
+            'customers_url_name':       'epa_shop:customer-list',
+            'finance_url_name':         'epa_shop:finance-dashboard',
         },
     }
 
@@ -104,6 +117,15 @@ class BusinessTypeEnum(Enum):
             'dashboard': 'SupermarketDashboardView',
             'dashboard_url_name': 'supermarket:supermarket-dashboard',
             'web_dashboard_url_name': 'supermarket:supermarket-dashboard',
+            'manage_homepage_url_name': 'companies:manage-homepage',
+            'orders_url_name':          'cart-orders:order-list',   # shared cart app
+            'pos_url_name':             None,                       # 'supermarket:supermarket-pos'
+            'products_url_name':        None,                       # 'supermarket:supermarket-products'
+            'inventory_url_name':       None,                       # 'supermarket:supermarket-inventory'
+            'sales_url_name':           None,                       # 'supermarket:supermarket-sales'
+            'categories_url_name':      None,                       # 'supermarket:supermarket-categories'
+            'customers_url_name':       None,                       # 'supermarket:customer-list'
+            'finance_url_name':         None,                       # 'supermarket:finance-dashboard'
         },
     }
 
@@ -137,6 +159,15 @@ class BusinessTypeEnum(Enum):
             'dashboard': 'KukuBizDashboardView',
             'dashboard_url_name': 'kuku_biz:dashboard',
             'web_dashboard_url_name': 'kuku_biz:dashboard',
+            'manage_homepage_url_name': 'companies:manage-homepage',
+            'orders_url_name':          None,
+            'pos_url_name':             None,
+            'products_url_name':        None,
+            'inventory_url_name':       None,
+            'sales_url_name':           None,
+            'categories_url_name':      None,
+            'customers_url_name':       None,
+            'finance_url_name':         None,
         },
     }
 
@@ -174,6 +205,15 @@ class BusinessTypeEnum(Enum):
             'dashboard': 'ChamaDashboardView',
             'dashboard_url_name': 'chama:dashboard',
             'web_dashboard_url_name': 'chama:dashboard',
+            'manage_homepage_url_name': 'companies:manage-homepage',
+            'orders_url_name':          None,
+            'pos_url_name':             None,
+            'products_url_name':        None,
+            'inventory_url_name':       None,
+            'sales_url_name':           None,
+            'categories_url_name':      None,
+            'customers_url_name':       None,
+            'finance_url_name':         None,
         },
     }
 
@@ -196,6 +236,15 @@ class BusinessTypeEnum(Enum):
             'dashboard': 'HealthcareDashboardView',
             'dashboard_url_name': None,
             'web_dashboard_url_name': None,
+            'manage_homepage_url_name': None,
+            'orders_url_name':          None,
+            'pos_url_name':             None,
+            'products_url_name':        None,
+            'inventory_url_name':       None,
+            'sales_url_name':           None,
+            'categories_url_name':      None,
+            'customers_url_name':       None,
+            'finance_url_name':         None,
         },
     }
 
@@ -213,6 +262,15 @@ class BusinessTypeEnum(Enum):
             'dashboard': 'EducationDashboardView',
             'dashboard_url_name': None,
             'web_dashboard_url_name': None,
+            'manage_homepage_url_name': None,
+            'orders_url_name':          None,
+            'pos_url_name':             None,
+            'products_url_name':        None,
+            'inventory_url_name':       None,
+            'sales_url_name':           None,
+            'categories_url_name':      None,
+            'customers_url_name':       None,
+            'finance_url_name':         None,
         },
     }
 
@@ -230,6 +288,15 @@ class BusinessTypeEnum(Enum):
             'dashboard': 'RetailDashboardView',
             'dashboard_url_name': None,
             'web_dashboard_url_name': None,
+            'manage_homepage_url_name': None,
+            'orders_url_name':          None,
+            'pos_url_name':             None,
+            'products_url_name':        None,
+            'inventory_url_name':       None,
+            'sales_url_name':           None,
+            'categories_url_name':      None,
+            'customers_url_name':       None,
+            'finance_url_name':         None,
         },
     }
 
@@ -247,6 +314,15 @@ class BusinessTypeEnum(Enum):
             'dashboard': 'RestaurantDashboardView',
             'dashboard_url_name': None,
             'web_dashboard_url_name': None,
+            'manage_homepage_url_name': None,
+            'orders_url_name':          None,
+            'pos_url_name':             None,
+            'products_url_name':        None,
+            'inventory_url_name':       None,
+            'sales_url_name':           None,
+            'categories_url_name':      None,
+            'customers_url_name':       None,
+            'finance_url_name':         None,
         },
     }
 
@@ -323,6 +399,8 @@ class BusinessTypeEnum(Enum):
             if k.lower() == key.lower():
                 return v
         return BUSINESS_TYPE_ROLES['EPA Shop']
+
+
 # ============================================
 # Business Type Constants (For use in models)
 # ============================================
@@ -350,6 +428,7 @@ BUSINESS_TYPE_INTEGRATIONS = {
     for m in BusinessTypeEnum
     if m.value['is_active']
 }
+
 
 # ============================================
 # Convenience helper for Chama roles

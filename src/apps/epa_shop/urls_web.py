@@ -1,6 +1,5 @@
 from django.urls import path
 from . import storefront
-from . import home_views
 from . import dashboard_views
 from . import product_views
 from . import pos_views
@@ -9,12 +8,16 @@ from . import category_views
 from . import inventory_views
 from . import finance_views
 from . import customer_views
+
+
+
 app_name = 'epa_shop'
+
+
+
 urlpatterns = [
     path('', storefront.epa_storefront, name='epa-storefront'),
     path('shop/product/<str:product_code>/', storefront.public_product_detail, name='public-product-detail'),
-    path('manage-home/', home_views.manage_homepage, name='manage-homepage'),
-    path('api/search-products/', home_views.search_products_api, name='search-products-api'),
     path('dashboard/', dashboard_views.epa_dashboard, name='web-dashboard'),
 
 

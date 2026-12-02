@@ -40,7 +40,7 @@
                                 <option value="new_arrival">🌟 New Arrivals</option>
                                 <option value="discounted">🏷️ Discounted Products</option>
                                 <option value="flash_sale">⚡ Flash Sales</option>
-                                <option value="amazing_deals">🔥 Amazing Deals</option> <!-- 👈 NEW -->
+                                <option value="amazing_deals">🔥 Amazing Deals</option>
                             </select>
                         </div>
 
@@ -48,9 +48,9 @@
                             <label class="form-label fw-bold">Product Type</label>
                             <select name="product_type" class="form-select" id="productTypeSelect" onchange="resetSearch()" required>
                                 <option value="">-- Select Type --</option>
-                                <option value="phone">📱 Phones</option>
-                                <option value="electronic">💻 Electronics</option>
-                                <option value="accessory">🎧 Accessories</option>
+                                {% for key, qs in product_querysets.items %}
+                                    <option value="{{ key }}">{{ key|title }}</option>
+                                {% endfor %}
                             </select>
                         </div>
 
@@ -123,7 +123,6 @@
                         <div class="card-body p-0">
                             <ul class="list-group list-group-flush">
                                 {% for item in sections.new_arrival %}
-                                <!-- Loop content (same as before) -->
                                 <li class="list-group-item d-flex justify-content-between align-items-center">
                                     <div class="d-flex align-items-center">
                                         <div class="me-3 rounded border d-flex align-items-center justify-content-center overflow-hidden" style="width: 40px; height: 40px; background-color: #f8f9fa;">
@@ -167,7 +166,6 @@
                         <div class="card-body p-0">
                             <ul class="list-group list-group-flush">
                                 {% for item in sections.discounted %}
-                                <!-- Loop content -->
                                 <li class="list-group-item d-flex justify-content-between align-items-center">
                                     <div class="d-flex align-items-center">
                                         <div class="me-3 rounded border d-flex align-items-center justify-content-center overflow-hidden" style="width: 40px; height: 40px; background-color: #f8f9fa;">
@@ -211,7 +209,6 @@
                         <div class="card-body p-0">
                             <ul class="list-group list-group-flush">
                                 {% for item in sections.flash_sale %}
-                                <!-- Loop content -->
                                 <li class="list-group-item d-flex justify-content-between align-items-center">
                                     <div class="d-flex align-items-center">
                                         <div class="me-3 rounded border d-flex align-items-center justify-content-center overflow-hidden" style="width: 40px; height: 40px; background-color: #f8f9fa;">
@@ -246,7 +243,7 @@
                     </div>
                 </div>
 
-                <!-- AMAZING DEALS (NEW) -->
+                <!-- AMAZING DEALS -->
                 <div class="col-md-6 mb-4">
                     <div class="card shadow-sm border-0 h-100">
                         <div class="card-header bg-primary text-white fw-bold">
@@ -298,7 +295,7 @@
 {% block extra_js %}
 <script>
 // =========================================================
-// SEARCH LOGIC (unchanged)
+// SEARCH LOGIC
 // =========================================================
 let searchTimeout = null;
 let currentSearchTerm = '';
@@ -333,7 +330,7 @@ function doSearch(query) {
     const type = document.getElementById('productTypeSelect').value;
     if (!type) return;
     
-    fetch(`{% url 'epa_shop:search-products-api' %}?q=${encodeURIComponent(query)}&type=${type}`)
+    fetch(`{% url 'companies:homepage-search-products' %}?q=${encodeURIComponent(query)}&type=${type}`)
         .then(res => res.json())
         .then(data => {
             document.getElementById('searchSpinner').style.display = 'none';

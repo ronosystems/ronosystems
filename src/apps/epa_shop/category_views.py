@@ -2,21 +2,35 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from .models import Category, Electronic, Phone, Accessory, Unit
-from apps.companies.utils import get_current_company
+from apps.companies.support_utils import get_active_company
 
+
+# ============================================
+# HELPER FUNCTIONS
+# ============================================
+
+def is_admin_or_manager(user):
+    """Check if user is super admin, company admin, or stock controller."""
+    return getattr(user, 'role', None) in ['super_admin', 'company_admin', 'stock_controller']
+
+
+# ============================================
+# CATEGORY VIEWS
+# ============================================
 
 @login_required
 def category_list(request):
     """List all categories"""
-    company = get_current_company(request)
+    company, is_viewing_company = get_active_company(request)
 
     if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
 
     categories = Category.objects.filter(company=company)
 
-    # Get counts for stats
     electronics_count = categories.filter(category_type='electronics').count()
     phones_count = categories.filter(category_type='phones').count()
     accessories_count = categories.filter(category_type='accessories').count()
@@ -37,11 +51,19 @@ def category_list(request):
 @login_required
 def category_create(request):
     """Create a new category"""
-    company = get_current_company(request)
+    company, is_viewing_company = get_active_company(request)
 
     if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
+
+    # Only admins / managers / stock controllers can create categories.
+    # Support mode bypasses this gate.
+    if not is_admin_or_manager(request.user) and not is_viewing_company:
+        messages.error(request, 'You do not have permission to create categories.')
+        return redirect('epa-categories')
 
     if request.method == 'POST':
         name = request.POST.get('name', '').strip()
@@ -63,7 +85,6 @@ def category_create(request):
                 'page_subtitle': 'Create a new category',
             })
 
-        # Check if category already exists
         if Category.objects.filter(company=company, name=name).exists():
             messages.error(request, f'Category "{name}" already exists.')
             return render(request, 'epa_shop/category_form.html', {
@@ -93,11 +114,17 @@ def category_create(request):
 @login_required
 def category_edit(request, pk):
     """Edit a category"""
-    company = get_current_company(request)
+    company, is_viewing_company = get_active_company(request)
 
     if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
+
+    if not is_admin_or_manager(request.user) and not is_viewing_company:
+        messages.error(request, 'You do not have permission to edit categories.')
+        return redirect('epa-categories')
 
     category = get_object_or_404(Category, pk=pk, company=company)
 
@@ -123,7 +150,6 @@ def category_edit(request, pk):
                 'page_subtitle': 'Update category details',
             })
 
-        # Check if category already exists (excluding current)
         if Category.objects.filter(company=company, name=name).exclude(pk=pk).exists():
             messages.error(request, f'Category "{name}" already exists.')
             return render(request, 'epa_shop/category_form.html', {
@@ -153,11 +179,17 @@ def category_edit(request, pk):
 @login_required
 def category_delete(request, pk):
     """Delete a category"""
-    company = get_current_company(request)
+    company, is_viewing_company = get_active_company(request)
 
     if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
+
+    if not is_admin_or_manager(request.user) and not is_viewing_company:
+        messages.error(request, 'You do not have permission to delete categories.')
+        return redirect('epa-categories')
 
     category = get_object_or_404(Category, pk=pk, company=company)
 
@@ -181,20 +213,20 @@ def category_delete(request, pk):
 @login_required
 def category_products(request, pk):
     """View products in a category"""
-    company = get_current_company(request)
+    company, is_viewing_company = get_active_company(request)
 
     if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
 
     category = get_object_or_404(Category, pk=pk, company=company)
     products = []
 
-    # Get products based on category type
     if category.category_type == 'phones':
         items = Phone.objects.filter(company=company, category=category, is_active=True)
         for item in items:
-            # 👇 FIX: Count actual units in the database
             stock = Unit.objects.filter(phone=item, status='available').count()
             products.append({
                 'id': item.id,
@@ -208,11 +240,10 @@ def category_products(request, pk):
                 'has_units': True,
                 'has_code': bool(item.product_code),
             })
-            
+
     elif category.category_type == 'electronics':
         items = Electronic.objects.filter(company=company, category=category, is_active=True)
         for item in items:
-            # 👇 FIX: Count actual units in the database
             stock = Unit.objects.filter(electronic=item, status='available').count()
             products.append({
                 'id': item.id,
@@ -226,15 +257,14 @@ def category_products(request, pk):
                 'has_units': True,
                 'has_code': bool(item.product_code),
             })
-            
+
     elif category.category_type == 'accessories':
         items = Accessory.objects.filter(company=company, category=category, is_active=True)
         for item in items:
-            # 👇 FIX: Sum stock from branch records (accessories don't have units)
             total_stock = 0
             for stock_obj in item.branch_stocks.all():
                 total_stock += stock_obj.quantity_in_stock
-                
+
             products.append({
                 'id': item.id,
                 'name': item.name,
@@ -248,7 +278,6 @@ def category_products(request, pk):
                 'has_code': bool(item.product_code),
             })
 
-    # Sort by name
     products.sort(key=lambda x: x['name'])
 
     context = {
@@ -264,11 +293,17 @@ def category_products(request, pk):
 @login_required
 def category_toggle_status(request, pk):
     """Toggle category active status"""
-    company = get_current_company(request)
+    company, is_viewing_company = get_active_company(request)
 
     if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
+
+    if not is_admin_or_manager(request.user) and not is_viewing_company:
+        messages.error(request, 'You do not have permission to change category status.')
+        return redirect('epa-categories')
 
     category = get_object_or_404(Category, pk=pk, company=company)
 

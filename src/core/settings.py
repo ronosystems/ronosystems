@@ -185,6 +185,7 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = 'core.urls'
 
+
 # ============================================
 # TEMPLATES
 # ============================================
@@ -207,12 +208,12 @@ TEMPLATES = [
                 'apps.ai_chatbot.context_processors.chatbot_available',
                 'apps.cart_orders.context_processors.cart_count',
 
-                # EPA Shop
+                # EPA Shop (kept user_context, moved the others to companies)
                 'apps.epa_shop.context_processors.user_context',
-                'apps.epa_shop.context_processors.pending_orders_count',
-                'apps.epa_shop.context_processors.sidebar_low_stock_count',
 
                 # ===== COMPANIES — SOURCE OF TRUTH FOR TENANT =====
+                # (Includes the moved low_stock and pending_orders processors)
+                'apps.companies.context_processors.storefront_urls',
                 'apps.companies.context_processors.system_website_url',
                 'apps.companies.context_processors.active_company_role',
                 'apps.companies.context_processors.active_base_template',
@@ -225,6 +226,10 @@ TEMPLATES = [
                 'apps.companies.context_processors.total_notifications_count',
                 'apps.companies.context_processors.pending_applications_count',
                 'apps.companies.context_processors.company_features_context',
+                
+                # These were moved from epa_shop:
+                'apps.companies.context_processors.sidebar_low_stock_count',
+                'apps.companies.context_processors.pending_orders_count',
 
                 'apps.plans.context_processors.plan_features',
                 'apps.losses.context_processors.pending_losses_count',
@@ -232,6 +237,8 @@ TEMPLATES = [
         },
     },
 ]
+
+
 
 WSGI_APPLICATION = 'core.wsgi.application'
 

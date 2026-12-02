@@ -36,6 +36,8 @@ def _get_company(request):
     return getattr(request, 'current_company', None)
 
 
+from apps.companies.support_utils import get_active_company
+
 # ============================================
 # 1. ORDER QUEUE
 # ============================================
@@ -46,11 +48,14 @@ def order_list(request):
     Staff view — shows active orders.
     Admins see Fulfilled and Cancelled orders too for tracking.
     """
-    company = _get_company(request)
+    # 🔥 FIX: Use the support-aware util
+    company, is_viewing_company = get_active_company(request)
+    
     if not company:
         return redirect('/')
 
-    is_admin = _is_admin(request.user)
+    # 🔥 FIX: If in support mode, treat the super admin as an admin
+    is_admin = _is_admin(request.user) or is_viewing_company
 
     if is_admin:
         # Admins see everything (active, fulfilled, cancelled)
@@ -79,6 +84,8 @@ def order_list(request):
         'is_admin':      is_admin,
     }
     return render(request, 'cart_orders/staff_orders.html', context)
+
+
 
 # ============================================
 # 2. PICK / UNPICK / FOLLOW-UP
