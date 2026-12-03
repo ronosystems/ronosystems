@@ -348,7 +348,7 @@ def low_stock(request):
     # ------------------------------------------------------------------
     # Per-product min level — read from BranchStock, not getattr(model)
     # ------------------------------------------------------------------
-    def _min_stock_for(item, default=LOW_STOCK_THRESHOLD):
+    def _min_stock_for(item, default=LOW_STOCK_MAX):
         ct = ContentType.objects.get_for_model(item)
         bs = (
             BranchStock.objects
@@ -508,7 +508,7 @@ def low_stock(request):
         'page_subtitle': 'Items that need restocking',
 
         # Thresholds for the template's JS
-        'low_stock_threshold': LOW_STOCK_THRESHOLD,
+        'low_stock_max': LOW_STOCK_MAX,
         'medium_stock_max': MEDIUM_STOCK_MAX,
         'good_stock_max': GOOD_STOCK_MAX,
 
