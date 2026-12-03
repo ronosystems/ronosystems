@@ -11,6 +11,15 @@
         border-radius: 8px;
         margin-bottom: 25px;
         border: 3px solid #000000;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+    }
+    .support-header-content {
+        flex: 1;
+        min-width: 250px;
     }
     .support-header h2 {
         font-weight: 800;
@@ -21,6 +30,28 @@
         margin: 8px 0 0;
         opacity: 0.9;
     }
+    .support-header-search {
+        width: 100%;
+        max-width: 300px;
+    }
+    .support-header-search input {
+        width: 100%;
+        padding: 10px 15px;
+        border-radius: 50px;
+        border: 2px solid #000000;
+        font-weight: 600;
+        color: #000;
+    }
+    .support-header-search input:focus {
+        outline: none;
+        box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.4);
+    }
+    @media (max-width: 768px) {
+        .support-header-search {
+            max-width: 100%;
+        }
+    }
+
     .company-card {
         border: 2px solid #000000;
         border-radius: 8px;
@@ -148,16 +179,22 @@
     </div>
     {% endif %}
 
-    <!-- Header -->
+    <!-- Header with Search -->
     <div class="support-header">
-        <h2><i class="fas fa-headset"></i> Support Mode</h2>
-        <p>Select a company below to enter their interface for support. You'll see exactly what their admin sees.</p>
+        <div class="support-header-content">
+            <h2><i class="fas fa-headset"></i> Support Mode</h2>
+            <p>Select a company below to enter their interface for support. You'll see exactly what their admin sees.</p>
+        </div>
+        
+        <div class="support-header-search">
+            <input type="text" id="companySearch" placeholder="🔍 Search company name..." autocomplete="off">
+        </div>
     </div>
 
     <!-- Companies Grid -->
-    <div class="row g-3 mb-4">
+    <div class="row g-3 mb-4" id="companiesGrid">
         {% for company in companies %}
-        <div class="col-md-4 col-lg-3">
+        <div class="col-md-4 col-lg-3 company-column" data-company-name="{{ company.name|lower }}">
             <a href="{% url 'support-enter' company.id %}" class="company-card">
                 {% if company.logo_url %}
                 <img src="{{ company.logo_url }}" alt="{{ company.name }}" style="max-width:60px; max-height:60px; margin-bottom:10px; border-radius:4px;">
@@ -257,4 +294,42 @@
     {% endif %}
 
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const searchInput = document.getElementById('companySearch');
+    const companyColumns = document.querySelectorAll('.company-column');
+    const grid = document.getElementById('companiesGrid');
+    
+    // Create a "no results" message element
+    const noResults = document.createElement('div');
+    noResults.className = 'col-12 text-center text-muted py-5';
+    noResults.style.display = 'none';
+    noResults.innerHTML = '<i class="fas fa-search fa-3x mb-3 text-secondary"></i><h5>No companies found matching your search.</h5>';
+    grid.appendChild(noResults);
+
+    searchInput.addEventListener('input', function(e) {
+        const term = e.target.value.toLowerCase().trim();
+        let visibleCount = 0;
+
+        companyColumns.forEach((col) => {
+            const companyName = col.getAttribute('data-company-name') || '';
+            
+            if (companyName.includes(term)) {
+                col.style.display = '';
+                visibleCount++;
+            } else {
+                col.style.display = 'none';
+            }
+        });
+
+        // Show or hide the "no results" message
+        if (visibleCount === 0 && term !== '') {
+            noResults.style.display = 'block';
+        } else {
+            noResults.style.display = 'none';
+        }
+    });
+});
+</script>
 {% endblock %}
