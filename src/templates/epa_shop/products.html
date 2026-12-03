@@ -1235,7 +1235,7 @@
                                 <th style="width:7%;" class="sortable-header" data-sort="stock" onclick="sortTable('stock')">
                                     Qty <span class="sort-icon"></span>
                                 </th>
-                                <th style="width:7%;" class="sortable-header" data-sort="stock" onclick="sortTable('stock')">
+                                <th style="width:7%;" class="sortable-header" data-sort="status" onclick="sortTable('status')">
                                     Status <span class="sort-icon"></span>
                                 </th>
                                 <th style="width:10%;" class="sortable-header" data-sort="selling" onclick="sortTable('selling')">
@@ -1541,8 +1541,9 @@ function fmtKsh(n) {
 // ============================================================
 function classifyStock(p) {
     const stock = parseInt(p.stock) || 0;
+    // Read the dynamic threshold from the backend data
+    const minLevel = parseInt(p.min_stock_level) || LOW_STOCK_THRESHOLD; 
 
-    // Prefer backend-provided flags if present, else compute
     let isOut, isLow;
     if (typeof p.is_out_of_stock === 'boolean') {
         isOut = p.is_out_of_stock;
@@ -1552,10 +1553,10 @@ function classifyStock(p) {
     if (typeof p.is_low_stock === 'boolean') {
         isLow = p.is_low_stock;
     } else {
-        isLow = stock > 0 && stock <= LOW_STOCK_THRESHOLD;
+        isLow = stock > 0 && stock <= minLevel;
     }
 
-    return { stock, isOut, isLow };
+    return { stock, isOut, isLow, minLevel };
 }
 
 // ============================================================
@@ -1575,13 +1576,12 @@ function renderRow(p, index) {
         catBadge = '<span class="category-badge">' + esc(p.type || '-') + '</span>';
     }
 
-    const { stock, isOut, isLow } = classifyStock(p);
+    const { stock, isOut, isLow, minLevel } = classifyStock(p);
 
     let stockBadge;
     if (isOut)      stockBadge = '<span class="stock-badge stock-out-of-stock">Out of Stock</span>';
-    else if (isLow) stockBadge = '<span class="stock-badge stock-low-stock">Low (≤' + LOW_STOCK_THRESHOLD + ')</span>';
+    else if (isLow) stockBadge = '<span class="stock-badge stock-low-stock">Low (≤' + minLevel + ')</span>'; // ✅ Shows real threshold
     else            stockBadge = '<span class="stock-badge stock-in-stock">In Stock</span>';
-
     const available = stock;
 
     let actionsCell;
