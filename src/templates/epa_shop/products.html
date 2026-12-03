@@ -822,6 +822,14 @@
         color: #555;
     }
 
+
+    .stock-in-stock { background: #d4edda; color: #155724; } /* Good */
+    .stock-low-stock { background: #fff3cd; color: #856404; } /* Low */
+    .stock-out-of-stock { background: #f8d7da; color: #721c24; } /* Critical/Out */
+    .stock-medium { background: #fd7e14; color: #ffffff; } /* Medium */
+    .stock-good { background: #e2e8f0; color: #000000; } /* Good (Grey) */
+
+
     /* ============================================
        RESPONSIVE — TABLET (≤992px)
     ============================================ */
@@ -1541,22 +1549,26 @@ function fmtKsh(n) {
 // ============================================================
 function classifyStock(p) {
     const stock = parseInt(p.stock) || 0;
-    // Read the dynamic threshold from the backend data
     const minLevel = parseInt(p.min_stock_level) || LOW_STOCK_THRESHOLD; 
+    
+    // Global limits matching the Low Stock page
+    const MEDIUM_STOCK_MAX = 5;
+    const GOOD_STOCK_MAX = 50;
 
-    let isOut, isLow;
-    if (typeof p.is_out_of_stock === 'boolean') {
-        isOut = p.is_out_of_stock;
+    // Determine the bucket
+    let status = 'good'; // default
+    
+    if (stock <= 0) {
+        status = 'out';
+    } else if (stock <= minLevel) {
+        status = 'low';
+    } else if (stock <= MEDIUM_STOCK_MAX) {
+        status = 'medium';
     } else {
-        isOut = stock <= 0;
-    }
-    if (typeof p.is_low_stock === 'boolean') {
-        isLow = p.is_low_stock;
-    } else {
-        isLow = stock > 0 && stock <= minLevel;
+        status = 'good';
     }
 
-    return { stock, isOut, isLow, minLevel };
+    return { stock, status, minLevel };
 }
 
 // ============================================================
@@ -1576,13 +1588,18 @@ function renderRow(p, index) {
         catBadge = '<span class="category-badge">' + esc(p.type || '-') + '</span>';
     }
 
-    const { stock, isOut, isLow, minLevel } = classifyStock(p);
+    const { stock, status, minLevel } = classifyStock(p);
 
     let stockBadge;
-    if (isOut)      stockBadge = '<span class="stock-badge stock-out-of-stock">Out of Stock</span>';
-    else if (isLow) stockBadge = '<span class="stock-badge stock-low-stock">Low (≤' + minLevel + ')</span>'; // ✅ Shows real threshold
-    else            stockBadge = '<span class="stock-badge stock-in-stock">In Stock</span>';
-    const available = stock;
+    if (status === 'out') {
+        stockBadge = '<span class="stock-badge stock-out-of-stock">Out of Stock</span>';
+    } else if (status === 'low') {
+        stockBadge = '<span class="stock-badge stock-low-stock">Low (≤' + minLevel + ')</span>';
+    } else if (status === 'medium') {
+        stockBadge = '<span class="stock-badge stock-medium">Medium (≤5)</span>';
+    } else {
+        stockBadge = '<span class="stock-badge stock-good">Good</span>';
+    }
 
     let actionsCell;
     if (canManage) {
