@@ -18,7 +18,7 @@ from django.views.decorators.http import require_POST
 from collections import Counter
 import json
 from django.contrib.contenttypes.models import ContentType
-from .models import DiscontinuedProduct
+from .models import DiscontinuedProduct, BranchStock
 
 User = get_user_model()
 
@@ -54,9 +54,15 @@ def _live_stock_for(product, product_type):
     return product.total_quantity_in_stock
 
 
+LOW_STOCK_THRESHOLD = 2   # fallback when no BranchStock row exists
+MEDIUM_STOCK_MAX    = 5   # anything above this is "well stocked"
+
+
+
 # ============================================
 # INVENTORY LIST
 # ============================================
+
 @login_required
 def inventory_list(request):
     """Main inventory page showing all products — using live Unit counts."""
@@ -80,30 +86,66 @@ def inventory_list(request):
         phones_qs = phones_qs.filter(is_active=True)
         accessories_qs = accessories_qs.filter(is_active=True)
 
-    electronics_data = [
-        {
+    # ------------------------------------------------------------------
+    # Preload BranchStock once — avoids N+1 and gives us real min levels
+    # ------------------------------------------------------------------
+    branch_stock_map = {}  # (content_type_id, object_id) -> minimum_stock_level
+    for bs in BranchStock.objects.filter(company=company):
+        key = (bs.content_type_id, bs.object_id)
+        # If multiple branches: take the highest min level so we don't
+        # under-report low stock when one branch is stricter than another
+        existing = branch_stock_map.get(key)
+        if existing is None or bs.minimum_stock_level > existing:
+            branch_stock_map[key] = int(bs.minimum_stock_level or LOW_STOCK_THRESHOLD)
+
+    def _min_level_for(item):
+        ct = ContentType.objects.get_for_model(item)
+        return branch_stock_map.get(
+            (ct.id, item.id), LOW_STOCK_THRESHOLD
+        )
+
+    # ------------------------------------------------------------------
+    # Build per-product data (with flags, so the template can render
+    # badges without re-deriving anything).
+    # ------------------------------------------------------------------
+    electronics_data = []
+    for e in electronics_qs:
+        stock = _available_electronic_count(e)
+        min_level = _min_level_for(e)
+        electronics_data.append({
             'obj': e,
-            'stock': _available_electronic_count(e),
+            'stock': stock,
             'units': Unit.objects.filter(electronic=e).count(),
-        }
-        for e in electronics_qs
-    ]
-    phones_data = [
-        {
+            'min_level': min_level,
+            'is_out_of_stock': stock <= 0,
+            'is_low_stock': 0 < stock <= min_level,
+        })
+
+    phones_data = []
+    for p in phones_qs:
+        stock = _available_phone_count(p)
+        min_level = _min_level_for(p)
+        phones_data.append({
             'obj': p,
-            'stock': _available_phone_count(p),
+            'stock': stock,
             'units': Unit.objects.filter(phone=p).count(),
-        }
-        for p in phones_qs
-    ]
-    accessories_data = [
-        {
+            'min_level': min_level,
+            'is_out_of_stock': stock <= 0,
+            'is_low_stock': 0 < stock <= min_level,
+        })
+
+    accessories_data = []
+    for a in accessories_qs:
+        stock = a.total_quantity_in_stock
+        min_level = _min_level_for(a)
+        accessories_data.append({
             'obj': a,
-            'stock': a.total_quantity_in_stock,
-            'units': a.total_quantity_in_stock,
-        }
-        for a in accessories_qs
-    ]
+            'stock': stock,
+            'units': stock,
+            'min_level': min_level,
+            'is_out_of_stock': stock <= 0,
+            'is_low_stock': 0 < stock <= min_level,
+        })
 
     # ── Stock totals (live, available only) ──
     electronics_stock = sum(d['stock'] for d in electronics_data)
@@ -158,49 +200,66 @@ def inventory_list(request):
     total_best_value = electronics_best_value + phones_best_value + accessories_best_value
     best_price_profit = total_best_value - total_purchase_value
 
-    # ── Low stock items (live) ──
+    # ------------------------------------------------------------------
+    # Low stock items — driven by BranchStock.minimum_stock_level
+    # (matches low_stock() view exactly)
+    # ------------------------------------------------------------------
     low_stock_items = []
 
+    def _append_low(item_obj, item_type, stock, min_level, model_str, specs_str):
+        low_stock_items.append({
+            'id': item_obj.id,
+            'name': item_obj.name,
+            'brand': item_obj.brand or '-',
+            'model': model_str or '-',
+            'specs': specs_str or '-',
+            'type': item_type,
+            'quantity': stock,
+            'min_stock': min_level,
+            'price': float(item_obj.selling_price or 0),
+            'purchase_price': float(item_obj.purchase_price or 0),
+            'product_code': item_obj.product_code or '-',
+            'is_active': item_obj.is_active,
+            'is_out_of_stock': stock <= 0,
+            'is_low_stock': 0 < stock <= min_level,
+        })
+
     for d in electronics_data:
-        if d['obj'].is_active and d['stock'] <= 5:
-            item = d['obj']
-            low_stock_items.append({
-                'id': item.id, 'name': f"{item.name}", 'brand': f"{item.brand}",
-                'specs': f"{item.ram} {item.storage}".strip() or '-',
-                'model': f"{item.model_number}",
-                'type': 'Electronic', 'quantity': d['stock'], 'min_stock': 5,
-                'price': item.selling_price, 'purchase_price': item.purchase_price,
-                'product_code': item.product_code or '-',
-                'is_active': item.is_active,
-            })
+        if not d['obj'].is_active:
+            continue
+        if d['is_out_of_stock'] or d['is_low_stock']:
+            _append_low(
+                d['obj'], 'Electronic', d['stock'], d['min_level'],
+                d['obj'].model_number,
+                f"{d['obj'].ram} {d['obj'].storage}".strip(),
+            )
 
     for d in phones_data:
-        if d['obj'].is_active and d['stock'] <= 5:
-            item = d['obj']
-            low_stock_items.append({
-                'id': item.id, 'name': f"{item.name}", 'brand': f"{item.brand}",
-                'model': f"{item.model}", 'specs': f"{item.ram} {item.storage_capacity}".strip() or '-',
-                'type': 'Phone', 'quantity': d['stock'], 'min_stock': 5,
-                'price': item.selling_price, 'purchase_price': item.purchase_price,
-                'product_code': item.product_code or '-',
-                'is_active': item.is_active,
-            })
+        if not d['obj'].is_active:
+            continue
+        if d['is_out_of_stock'] or d['is_low_stock']:
+            _append_low(
+                d['obj'], 'Phone', d['stock'], d['min_level'],
+                d['obj'].model,
+                f"{d['obj'].ram} {d['obj'].storage_capacity}".strip(),
+            )
 
     for d in accessories_data:
-        if d['obj'].is_active and d['stock'] <= 10:
-            item = d['obj']
-            low_stock_items.append({
-                'id': item.id, 'name': f"{item.name}", 'brand': f"{item.brand}",
-                'model': f"{item.model}", 'specs': item.accessory_type or '-',
-                'type': 'Accessory', 'quantity': d['stock'], 'min_stock': 5,
-                'price': item.selling_price, 'purchase_price': item.purchase_price,
-                'product_code': item.product_code or '-',
-                'is_active': item.is_active,
-            })
+        if not d['obj'].is_active:
+            continue
+        if d['is_out_of_stock'] or d['is_low_stock']:
+            _append_low(
+                d['obj'], 'Accessory', d['stock'], d['min_level'],
+                d['obj'].model, d['obj'].accessory_type,
+            )
 
-    low_stock_items.sort(key=lambda x: x['quantity'])
+    low_stock_items.sort(key=lambda x: (x['quantity'], (x['name'] or '').lower()))
 
-    # ── Discontinued summary (always visible as a badge) ──
+    # Counts for the dashboard header
+    low_stock_out_count = sum(1 for i in low_stock_items if i['is_out_of_stock'])
+    low_stock_low_count = sum(1 for i in low_stock_items if i['is_low_stock'])
+
+    # ── Discontinued summary ──
     disc_qs = (
         DiscontinuedProduct.objects
         .filter(company=company)
@@ -227,10 +286,16 @@ def inventory_list(request):
                 eligible_to_discontinue += 1
 
     context = {
-        'company': company, 'total_products': total_products, 'total_stock': total_stock,
-        'electronics_count': electronics_count, 'phones_count': phones_count,
+        'company': company,
+        'total_products': total_products,
+        'total_stock': total_stock,
+        'electronics_count': electronics_count,
+        'phones_count': phones_count,
         'accessories_count': accessories_count,
-        'low_stock_count': len(low_stock_items), 'low_stock_items': low_stock_items[:10],
+        'low_stock_count': len(low_stock_items),
+        'low_stock_out_count': low_stock_out_count,
+        'low_stock_low_count': low_stock_low_count,
+        'low_stock_items': low_stock_items[:10],
         'is_viewing_company': is_viewing_company,
         'electronics_unit_count': electronics_unit_count,
         'phones_unit_count': phones_unit_count,
@@ -254,9 +319,21 @@ def inventory_list(request):
 # ============================================
 # LOW STOCK
 # ============================================
+
 @login_required
 def low_stock(request):
-    """View all low stock items — using live Unit counts, strictly excluding discontinued items."""
+    """
+    View all low stock items — live Unit counts, excluding discontinued.
+
+    Per-product thresholds come from BranchStock.minimum_stock_level
+    (default 2). A product appears on this page when its live quantity
+    is <= max(minimum_stock_level, MEDIUM_STOCK_MAX).
+
+    Buckets (used by the template's client-side filters):
+      - Out of Stock : quantity <= 0
+      - Low          : 1 <= quantity <= min_stock_level
+      - Medium       : min_stock_level < quantity <= MEDIUM_STOCK_MAX
+    """
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -266,85 +343,110 @@ def low_stock(request):
         return redirect('/dashboard/')
 
     from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
-    from .models import DiscontinuedProduct
+    from .models import DiscontinuedProduct, BranchStock  
 
     low_stock_items = []
 
-    # Helper to strictly verify the product is active and NOT discontinued
+    # ------------------------------------------------------------------
+    # Per-product min level — read from BranchStock, not getattr(model)
+    # ------------------------------------------------------------------
+    def _min_stock_for(item, default=LOW_STOCK_THRESHOLD):
+        ct = ContentType.objects.get_for_model(item)
+        bs = (
+            BranchStock.objects
+            .filter(company=company, content_type=ct, object_id=item.id)
+            .order_by('-minimum_stock_level')
+            .first()
+        )
+        if bs and bs.minimum_stock_level is not None:
+            return int(bs.minimum_stock_level)
+        return default
+
+    # ------------------------------------------------------------------
+    # Strict validity check — active + not discontinued
+    # ------------------------------------------------------------------
     def is_valid(item):
         if not getattr(item, 'is_active', True):
             return False
-
-        # Double check the DiscontinuedProduct table just in case is_active wasn't flipped
         ct = ContentType.objects.get_for_model(item)
         if DiscontinuedProduct.objects.filter(
             company=company, content_type=ct, object_id=item.id
         ).exists():
             return False
-
         return True
 
-    # 1. Electronics
+    # ------------------------------------------------------------------
+    # Shared row-builder so all three loops stay in sync
+    # ------------------------------------------------------------------
+    def _build_row(item, item_type, live, model_str, specs_str):
+        min_level = _min_stock_for(item)
+        # Only include if the item is at or below the *higher* of the two
+        # thresholds — a product with min_level=10 and qty=7 is still low.
+        cutoff = max(min_level, MEDIUM_STOCK_MAX)
+        if live > cutoff:
+            return None
+        return {
+            'id': item.id,
+            'product_code': item.product_code or '-',
+            'name': item.name,
+            'type': item_type,
+            'brand': item.brand or '-',
+            'model': model_str,
+            'specs': specs_str,
+            'quantity': live,
+            'min_stock': min_level,
+            'price': float(item.selling_price or 0),
+            'purchase_price': float(item.purchase_price or 0),
+            'sku': item.product_code or '-',
+            'is_active': item.is_active,
+            'is_out_of_stock': live <= 0,
+            'is_low_stock': 0 < live <= min_level,
+            'created_at': item.created_at.isoformat() if item.created_at else None,
+        }
+
+    # ---------- 1. Electronics ----------
     for item in Electronic.objects.filter(company=company, is_active=True):
         if not is_valid(item):
             continue
+        row = _build_row(
+            item, 'Electronic',
+            _available_electronic_count(item),
+            item.model_number or '-',
+            f"{item.ram} {item.storage}".strip() or '-',
+        )
+        if row:
+            low_stock_items.append(row)
 
-        live = _available_electronic_count(item)
-        if live <= 5:
-            low_stock_items.append({
-                'id': item.id, 'product_code': item.product_code or '-',
-                'name': item.name, 'type': 'Electronic',
-                'brand': item.brand or '-', 'model': item.model_number or '-',
-                'specs': f"{item.ram} {item.storage}".strip() or '-',
-                'quantity': live, 'min_stock': 5,
-                'price': float(item.selling_price or 0),
-                'purchase_price': float(item.purchase_price or 0),
-                'sku': item.model_number or '-', 'is_active': item.is_active,
-                'created_at': item.created_at.isoformat() if item.created_at else None,
-            })
-
-    # 2. Phones
+    # ---------- 2. Phones ----------
     for item in Phone.objects.filter(company=company, is_active=True):
         if not is_valid(item):
             continue
+        row = _build_row(
+            item, 'Phone',
+            _available_phone_count(item),
+            item.model or '-',
+            f"{item.ram} {item.storage_capacity}".strip() or '-',
+        )
+        if row:
+            low_stock_items.append(row)
 
-        live = _available_phone_count(item)
-        if live <= 5:
-            low_stock_items.append({
-                'id': item.id, 'product_code': item.product_code or '-',
-                'name': item.name, 'type': 'Phone',
-                'brand': item.brand or '-', 'model': item.model or '-',
-                'specs': f"{item.ram} {item.storage_capacity}".strip() or '-',
-                'quantity': live, 'min_stock': 5,
-                'price': float(item.selling_price or 0),
-                'purchase_price': float(item.purchase_price or 0),
-                'sku': item.imei or '-', 'is_active': item.is_active,
-                'created_at': item.created_at.isoformat() if item.created_at else None,
-            })
-
-    # 3. Accessories
+    # ---------- 3. Accessories ----------
     for item in Accessory.objects.filter(company=company, is_active=True):
         if not is_valid(item):
             continue
+        row = _build_row(
+            item, 'Accessory',
+            item.total_quantity_in_stock,
+            item.model or '-',
+            item.accessory_type or '-',
+        )
+        if row:
+            low_stock_items.append(row)
 
-        live = item.total_quantity_in_stock
-        if live <= 5:
-            low_stock_items.append({
-                'id': item.id, 'product_code': item.product_code or '-',
-                'name': item.name, 'type': 'Accessory',
-                'brand': item.brand or '-', 'model': item.model or '-',
-                'specs': item.accessory_type or '-',
-                'quantity': live, 'min_stock': 5,
-                'price': float(item.selling_price or 0),
-                'purchase_price': float(item.purchase_price or 0),
-                'sku': item.model or '-', 'is_active': item.is_active,
-                'created_at': item.created_at.isoformat() if item.created_at else None,
-            })
+    # Sort: out-of-stock first, then lowest quantity, then name
+    low_stock_items.sort(key=lambda x: (x['quantity'], (x['name'] or '').lower()))
 
-    # Sort by lowest quantity first
-    low_stock_items.sort(key=lambda x: x['quantity'])
-
-    # ── Filters (server-side, kept for direct URL links / bookmarks) ──
+    # ── Server-side filters (still useful for bookmarks / direct links) ──
     search_query = request.GET.get('search', '')
     if search_query:
         s = search_query.lower()
@@ -361,20 +463,25 @@ def low_stock(request):
         low_stock_items = [i for i in low_stock_items if i['type'] == category_filter]
 
     stock_filter = request.GET.get('stock', '')
-    if stock_filter:
-        if stock_filter == 'critical':
-            low_stock_items = [i for i in low_stock_items if i['quantity'] <= 0]
-        elif stock_filter == 'low':
-            low_stock_items = [i for i in low_stock_items if 1 <= i['quantity'] <= 5]
-        elif stock_filter == 'medium':
-            low_stock_items = [i for i in low_stock_items if 6 <= i['quantity'] <= 10]
+    if stock_filter == 'critical':
+        low_stock_items = [i for i in low_stock_items if i['quantity'] <= 0]
+    elif stock_filter == 'low':
+        low_stock_items = [
+            i for i in low_stock_items
+            if 0 < i['quantity'] <= i['min_stock']
+        ]
+    elif stock_filter == 'medium':
+        low_stock_items = [
+            i for i in low_stock_items
+            if i['min_stock'] < i['quantity'] <= MEDIUM_STOCK_MAX
+        ]
 
-    # ── Pagination (server-side, kept for initial HTML snapshot) ──
+    # ── Pagination (server snapshot; template renders from JSON) ──
     per_page_raw = request.GET.get('per_page', '10')
     per_page = per_page_raw if per_page_raw == 'all' else int(per_page_raw or 10)
 
     if per_page == 'all':
-        page_obj = None  # client-side JS handles it
+        page_obj = None
     else:
         paginator = Paginator(low_stock_items, per_page)
         page = request.GET.get('page', 1)
@@ -397,11 +504,15 @@ def low_stock(request):
         'is_viewing_company': is_viewing_company,
         'page_title': 'Low Stock Items',
         'page_subtitle': 'Items that need restocking',
-        # ✅ NEW: full list as JSON string for client-side filtering
+
+        # Thresholds for the template's JS
+        'low_stock_threshold': LOW_STOCK_THRESHOLD,
+        'medium_stock_max': MEDIUM_STOCK_MAX,
+
+        # Full list for client-side filtering
         'all_low_stock_json': json.dumps(low_stock_items, default=str),
     }
     return render(request, 'epa_shop/low_stock.html', context)
-
 
 
 # ============================================
@@ -731,8 +842,6 @@ def bulk_transfer(request):
     return render(request, 'epa_shop/bulk_transfer.html', context)
 
 
-
-
 # ============================================
 # BULK TRANSFER — STOCK CHECK (AJAX)
 # ============================================
@@ -851,9 +960,6 @@ def receive_transfer_view(request, transfer_id):
         messages.error(request, str(e))
 
     return redirect('epa_shop:bulk-transfer') # FIXED
-
-
-
 
 
 

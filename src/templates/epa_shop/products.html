@@ -63,11 +63,11 @@
     .sortable-header.desc .sort-icon::after { content: '▼'; }
 
     /* ============================================
-       STATS GRID — 4 IN ONE ROW
+       STATS GRID — 6 IN ONE ROW
     ============================================ */
     .stats-grid {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(6, 1fr);
         gap: 14px;
         margin-bottom: 20px;
     }
@@ -114,11 +114,15 @@
     .stat-card.bg-info      { background: #cce5ff !important; color: #004085 !important; }
     .stat-card.bg-secondary { background: #f8f9fa !important; color: #000000 !important; }
     .stat-card.bg-success   { background: #d4edda !important; color: #155724 !important; }
+    .stat-card.bg-warning   { background: #fff3cd !important; color: #856404 !important; }
+    .stat-card.bg-danger    { background: #f8d7da !important; color: #721c24 !important; }
 
     .stat-card.bg-primary h2, .stat-card.bg-primary small { color: #000000 !important; }
     .stat-card.bg-info h2, .stat-card.bg-info small { color: #004085 !important; }
     .stat-card.bg-secondary h2, .stat-card.bg-secondary small { color: #000000 !important; }
     .stat-card.bg-success h2, .stat-card.bg-success small { color: #155724 !important; }
+    .stat-card.bg-warning h2, .stat-card.bg-warning small { color: #856404 !important; }
+    .stat-card.bg-danger h2, .stat-card.bg-danger small { color: #721c24 !important; }
 
     /* ============================================
        CATEGORY / STOCK / PRODUCT BADGES
@@ -821,6 +825,10 @@
     /* ============================================
        RESPONSIVE — TABLET (≤992px)
     ============================================ */
+    @media (max-width: 1200px) {
+        .stats-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+
     @media (max-width: 992px) {
         .stats-grid { gap: 10px; }
         .stats-grid .stat-card { padding: 14px 10px; }
@@ -848,8 +856,9 @@
         .stock-quantity { font-size: 13px; }
         .category-badge { font-size: 9px; padding: 2px 6px; }
 
-        /* Stats — 4 in one row */
+        /* Stats — 3 per row on mobile */
         .stats-grid {
+            grid-template-columns: repeat(3, 1fr);
             gap: 6px;
             margin-bottom: 14px;
         }
@@ -880,11 +889,7 @@
         }
         .card-header-actions .btn i { font-size: 10px; }
 
-        /* ============================================
-           FILTER BAR — 6-col grid, 2 visual rows
-           Row 1: Search (span 4) · Scan (span 2)
-           Row 2: Category (span 2) · Branch (span 2) · Refresh (span 2)
-        ============================================ */
+        /* FILTER BAR — 6-col grid, 2 visual rows */
         .filter-bar {
             grid-template-columns: repeat(6, 1fr);
             gap: 6px;
@@ -946,7 +951,10 @@
         .btn-barcode-view i { font-size: 11px; }
 
         /* Stats */
-        .stats-grid { gap: 4px; }
+        .stats-grid {
+            grid-template-columns: repeat(3, 1fr);
+            gap: 4px;
+        }
         .stats-grid .stat-card {
             padding: 8px 4px;
             border-width: 1.5px;
@@ -1038,7 +1046,7 @@
     <div class="col-12">
 
         {# ============================================ #}
-        {# STATS CARDS — 4 IN ONE ROW                   #}
+        {# STATS CARDS — 6 IN ONE ROW                   #}
         {# ============================================ #}
         {% if is_admin or user_role == 'company_manager' or user_role == 'company_admin' %}
         <div class="stats-grid">
@@ -1078,13 +1086,29 @@
                     <div class="stat-icon"><i class="fas fa-money-bill-wave"></i></div>
                 </div>
             </div>
+            <div class="stat-card bg-warning">
+                <div class="card-body">
+                    <div>
+                        <h2>{{ stats.low_stock_count }}</h2>
+                        <small>Low Stock (≤{{ low_stock_threshold|default:2 }})</small>
+                    </div>
+                    <div class="stat-icon"><i class="fas fa-exclamation-triangle"></i></div>
+                </div>
+            </div>
+            <div class="stat-card bg-danger">
+                <div class="card-body">
+                    <div>
+                        <h2>{{ stats.out_of_stock_count }}</h2>
+                        <small>Out of Stock</small>
+                    </div>
+                    <div class="stat-icon"><i class="fas fa-times-circle"></i></div>
+                </div>
+            </div>
         </div>
         {% endif %}
 
         <!-- ============================================ -->
         <!-- FILTER BAR — DESKTOP: 1 row · MOBILE: 2 rows -->
-        <!-- Row 1 (mobile): Search (3fr) · Scan (1fr)    -->
-        <!-- Row 2 (mobile): Category · Branch · Refresh  -->
         <!-- ============================================ -->
         <div class="filter-bar">
             <div class="filter-field">
@@ -1225,7 +1249,7 @@
                         </thead>
                         <tbody id="productTbody">
                             <tr id="loadingRow">
-                                <td colspan="11">
+                                <td colspan="12">
                                     <div id="loadingIndicator">
                                         <span class="spinner"></span> Loading products…
                                     </div>
@@ -1420,6 +1444,11 @@
 
 <script>
 // ============================================================
+// LOW STOCK THRESHOLD (must match backend)
+// ============================================================
+const LOW_STOCK_THRESHOLD = {{ low_stock_threshold|default:2 }};
+
+// ============================================================
 // PARSE DATA — DEFENSIVE
 // ============================================================
 function parseAllProducts() {
@@ -1508,9 +1537,30 @@ function fmtKsh(n) {
 }
 
 // ============================================================
+// STOCK CLASSIFICATION — single source of truth
+// ============================================================
+function classifyStock(p) {
+    const stock = parseInt(p.stock) || 0;
+
+    // Prefer backend-provided flags if present, else compute
+    let isOut, isLow;
+    if (typeof p.is_out_of_stock === 'boolean') {
+        isOut = p.is_out_of_stock;
+    } else {
+        isOut = stock <= 0;
+    }
+    if (typeof p.is_low_stock === 'boolean') {
+        isLow = p.is_low_stock;
+    } else {
+        isLow = stock > 0 && stock <= LOW_STOCK_THRESHOLD;
+    }
+
+    return { stock, isOut, isLow };
+}
+
+// ============================================================
 // RENDER ONE ROW
 // ============================================================
-
 function renderRow(p, index) {
     let catBadge = '';
     if (p.type === 'Smartphone') {
@@ -1525,16 +1575,14 @@ function renderRow(p, index) {
         catBadge = '<span class="category-badge">' + esc(p.type || '-') + '</span>';
     }
 
-    const stock = parseInt(p.stock) || 0;
-    let stockBadge = '';
-    if (stock > 10)       stockBadge = '<span class="stock-badge stock-in-stock">In Stock</span>';
-    else if (stock > 0)   stockBadge = '<span class="stock-badge stock-low-stock">Low Stock</span>';
-    else                  stockBadge = '<span class="stock-badge stock-out-of-stock">Out Stock</span>';
+    const { stock, isOut, isLow } = classifyStock(p);
 
-    // For Accessories, Available = Qty. For Phones/Electronics, it's the available units.
-    // Assuming backend passes `stock` as the total and we display `stock` as Available for now.
-    // If you have a separate `available` field in your JSON, use `p.available` here.
-    const available = stock; 
+    let stockBadge;
+    if (isOut)      stockBadge = '<span class="stock-badge stock-out-of-stock">Out of Stock</span>';
+    else if (isLow) stockBadge = '<span class="stock-badge stock-low-stock">Low (≤' + LOW_STOCK_THRESHOLD + ')</span>';
+    else            stockBadge = '<span class="stock-badge stock-in-stock">In Stock</span>';
+
+    const available = stock;
 
     let actionsCell;
     if (canManage) {
@@ -1583,7 +1631,6 @@ function renderRow(p, index) {
         actionsCell +
         '</tr>';
 }
-
 
 
 // ============================================================

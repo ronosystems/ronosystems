@@ -237,6 +237,7 @@
         justify-content: space-between;
         align-items: center;
         gap: 10px;
+        flex-wrap: wrap;
     }
     .low-stock-header h6 {
         margin: 0;
@@ -252,6 +253,13 @@
         font-size: 0.7rem;
         font-weight: 700;
         border: 1px solid #000000;
+    }
+    .low-stock-header .badge-count.warning {
+        background: #ffc107;
+        color: #000;
+    }
+    .low-stock-header .badge-count.out {
+        background: #dc3545;
     }
     .btn-view-all {
         background: #87CEEB;
@@ -279,6 +287,7 @@
     }
     .stock-badge.danger { background: #fed7d7; color: #9b2c2c; }
     .stock-badge.warning { background: #fef3c7; color: #92400e; }
+    .stock-badge.success { background: #d4edda; color: #155724; }
 
     .product-code {
         font-family: 'Courier New', monospace;
@@ -399,7 +408,13 @@
         <div class="low-stock-section">
             <div class="low-stock-header">
                 <h6><i class="fas fa-exclamation-triangle"></i> Low Stock Items</h6>
-                <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    {% if low_stock_out_count %}
+                        <span class="badge-count out">{{ low_stock_out_count }} out</span>
+                    {% endif %}
+                    {% if low_stock_low_count %}
+                        <span class="badge-count warning">{{ low_stock_low_count }} low</span>
+                    {% endif %}
                     <span class="badge-count">{{ low_stock_count }} items</span>
                     <a href="/epa_shop/inventory/low-stock/" class="btn-view-all">
                         <i class="fas fa-list"></i> View All
@@ -418,6 +433,7 @@
                             <th>Category</th>
                             <th>Stock</th>
                             <th>Min</th>
+                            <th>Status</th>
                             <th>Buying</th>
                             <th>Selling</th>
                             <th class="text-center">Action</th>
@@ -435,14 +451,20 @@
                                 <span class="badge" style="background: #e9ecef; color: #000; border: 1px solid #000;">{{ item.type }}</span>
                             </td>
                             <td>
-                                <span class="stock-critical">{{ item.quantity }}</span>
-                                {% if item.quantity <= 0 %}
-                                <span class="stock-badge danger ms-1">Out</span>
-                                {% elif item.quantity <= 3 %}
-                                <span class="stock-badge warning ms-1">Critical</span>
-                                {% endif %}
+                                <span class="{% if item.is_out_of_stock %}stock-critical{% else %}stock-low{% endif %}">
+                                    {{ item.quantity }}
+                                </span>
                             </td>
                             <td>{{ item.min_stock }}</td>
+                            <td>
+                                {% if item.is_out_of_stock %}
+                                    <span class="stock-badge danger">Out of Stock</span>
+                                {% elif item.is_low_stock %}
+                                    <span class="stock-badge warning">Low (≤{{ item.min_stock }})</span>
+                                {% else %}
+                                    <span class="stock-badge success">OK</span>
+                                {% endif %}
+                            </td>
                             <td>KSh {{ item.purchase_price|floatformat:0 }}</td>
                             <td>KSh {{ item.price|floatformat:0 }}</td>
                             <td class="text-center">
@@ -523,7 +545,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const headers = table.querySelectorAll('thead th');
     headers.forEach((header, index) => {
-        if (index === headers.length - 1) return;  // Skip Actions column
+        // Skip Actions column (last)
+        if (index === headers.length - 1) return;
         header.style.cursor = 'pointer';
         header.title = 'Click to sort';
 
@@ -540,12 +563,14 @@ document.addEventListener('DOMContentLoaded', function() {
                 let valueA = a.cells[index].textContent.trim();
                 let valueB = b.cells[index].textContent.trim();
 
+                // Stock (col 6) and Min (col 7) — numeric
                 if (index === 6 || index === 7) {
                     valueA = parseInt(valueA.match(/\d+/)) || 0;
                     valueB = parseInt(valueB.match(/\d+/)) || 0;
                     return isAsc ? valueA - valueB : valueB - valueA;
                 }
-                if (index === 8 || index === 9) {
+                // Buying (col 9) and Selling (col 10) — numeric
+                if (index === 9 || index === 10) {
                     valueA = parseFloat(valueA.replace(/[^0-9.]/g, '')) || 0;
                     valueB = parseFloat(valueB.replace(/[^0-9.]/g, '')) || 0;
                     return isAsc ? valueA - valueB : valueB - valueA;

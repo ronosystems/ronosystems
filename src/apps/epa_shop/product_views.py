@@ -1151,6 +1151,9 @@ def scanner_lookup(request):
 # PRODUCT LIST WITH PAGINATION
 # ============================================
 
+LOW_STOCK_THRESHOLD = 2  # fallback when no BranchStock row exists
+
+
 @login_required
 def product_list(request):
     """List all products with proper data from database."""
@@ -1178,35 +1181,83 @@ def product_list(request):
 
     all_products = []
 
-    # Helper to get AVAILABLE stock for the selected branch (or company-wide if none)
+    # ------------------------------------------------------------
+    # Helper: resolve the minimum-stock level for a product
+    # Reads BranchStock.minimum_stock_level when available,
+    # otherwise falls back to LOW_STOCK_THRESHOLD (2).
+    # ------------------------------------------------------------
+    def _min_level_for(product, branch=None):
+        ct = ContentType.objects.get_for_model(product)
+        qs = BranchStock.objects.filter(
+            company=company,
+            content_type=ct,
+            object_id=product.id,
+        )
+        if branch is not None:
+            qs = qs.filter(branch=branch)
+        bs = qs.first()
+        if bs and bs.minimum_stock_level is not None:
+            return int(bs.minimum_stock_level)
+        return LOW_STOCK_THRESHOLD
+
+    # ------------------------------------------------------------
+    # Helper: classify stock into out/low flags using the
+    # product's real min level (not just the module constant).
+    # ------------------------------------------------------------
+    def _stock_flags(stock, product, branch=None):
+        ct = ContentType.objects.get_for_model(product)
+        qs = BranchStock.objects.filter(
+            company=company, content_type=ct, object_id=product.id,
+        )
+        if branch is not None:
+            qs = qs.filter(branch=branch)
+        bs = qs.order_by('-minimum_stock_level').first()
+        min_level = (
+            int(bs.minimum_stock_level)
+            if bs and bs.minimum_stock_level is not None
+            else LOW_STOCK_THRESHOLD
+        )
+        return {
+            'is_out_of_stock': stock <= 0,
+            'is_low_stock': 0 < stock <= min_level,
+            'min_stock_level': min_level,
+        }
+    # ------------------------------------------------------------
+    # Helper: get AVAILABLE stock for the selected branch
+    # (or company-wide if no branch selected)
+    # ------------------------------------------------------------
     def get_stock(product, product_type):
         if selected_branch:
-            if product_type in ['Phone', 'Electronic']:
+            if product_type in ('Phone', 'Electronic'):
                 if product_type == 'Phone':
                     return Unit.objects.filter(
                         phone=product, branch=selected_branch, status='available'
                     ).count()
-                else:
-                    return Unit.objects.filter(
-                        electronic=product, branch=selected_branch, status='available'
-                    ).count()
-            else:
-                stock_obj = product.stock_at(selected_branch)
-                return stock_obj.quantity_in_stock if stock_obj else 0
-        else:
-            if product_type in ['Phone', 'Electronic']:
-                if product_type == 'Phone':
-                    return Unit.objects.filter(phone=product, status='available').count()
-                else:
-                    return Unit.objects.filter(electronic=product, status='available').count()
-            else:
-                return product.total_quantity_in_stock
+                return Unit.objects.filter(
+                    electronic=product, branch=selected_branch, status='available'
+                ).count()
+            # Accessory — per-branch quantity
+            stock_obj = product.stock_at(selected_branch)
+            return stock_obj.quantity_in_stock if stock_obj else 0
+
+        # No branch selected → company-wide
+        if product_type in ('Phone', 'Electronic'):
+            if product_type == 'Phone':
+                return Unit.objects.filter(phone=product, status='available').count()
+            return Unit.objects.filter(electronic=product, status='available').count()
+
+        # Accessory — sum across all branches (consistent with per-branch path)
+        ct = ContentType.objects.get_for_model(product)
+        agg = BranchStock.objects.filter(
+            company=company, content_type=ct, object_id=product.id
+        ).aggregate(total=__import__('django.db.models', fromlist=['Sum']).Sum('quantity_in_stock'))
+        return agg['total'] or 0
 
     # ---------- Electronics ----------
-    electronics = Electronic.objects.filter(company=company)
-    for item in electronics:
+    for item in Electronic.objects.filter(company=company):
         stock = get_stock(item, 'Electronic')
         total_units = Unit.objects.filter(electronic=item).count()
+        flags = _stock_flags(stock, item, branch=selected_branch)
 
         all_products.append({
             'id': item.id,
@@ -1221,6 +1272,9 @@ def product_list(request):
             'specs': f"{item.ram} {item.storage}".strip() or '-',
             'stock': stock,
             'all_units': total_units,
+            'is_out_of_stock': flags['is_out_of_stock'],
+            'is_low_stock': flags['is_low_stock'],
+            'min_stock_level': flags['min_stock_level'],
             'purchase_price': float(item.purchase_price),
             'selling_price': float(item.selling_price),
             'best_price': float(item.best_price) if item.best_price else 0,
@@ -1229,10 +1283,10 @@ def product_list(request):
         })
 
     # ---------- Phones ----------
-    phones = Phone.objects.filter(company=company)
-    for item in phones:
+    for item in Phone.objects.filter(company=company):
         stock = get_stock(item, 'Phone')
-        
+        flags = _stock_flags(stock, item, branch=selected_branch)
+
         phone_type = 'Smartphone'
         if hasattr(item, 'phone_type'):
             phone_type = 'Feature Phone' if item.phone_type == 'feature' else 'Smartphone'
@@ -1256,6 +1310,9 @@ def product_list(request):
             'specs': f"{item.ram} {item.storage_capacity}".strip() or '-',
             'stock': stock,
             'all_units': total_units,
+            'is_out_of_stock': flags['is_out_of_stock'],
+            'is_low_stock': flags['is_low_stock'],
+            'min_stock_level': flags['min_stock_level'],
             'purchase_price': float(item.purchase_price),
             'selling_price': float(item.selling_price),
             'best_price': float(item.best_price) if item.best_price else 0,
@@ -1264,9 +1321,9 @@ def product_list(request):
         })
 
     # ---------- Accessories ----------
-    accessories = Accessory.objects.filter(company=company)
-    for item in accessories:
+    for item in Accessory.objects.filter(company=company):
         stock = get_stock(item, 'Accessory')
+        flags = _stock_flags(stock, item, branch=selected_branch)
 
         all_products.append({
             'id': item.id,
@@ -1281,6 +1338,9 @@ def product_list(request):
             'specs': item.accessory_type or '-',
             'stock': stock,
             'all_units': stock,
+            'is_out_of_stock': flags['is_out_of_stock'],
+            'is_low_stock': flags['is_low_stock'],
+            'min_stock_level': flags['min_stock_level'],
             'purchase_price': float(item.purchase_price),
             'selling_price': float(item.selling_price),
             'best_price': float(item.best_price) if item.best_price else 0,
@@ -1301,9 +1361,13 @@ def product_list(request):
 
     total_unit_items = 0
     if phone_ids:
-        total_unit_items += Unit.objects.filter(phone_id__in=phone_ids, status='available').count()
+        total_unit_items += Unit.objects.filter(
+            phone_id__in=phone_ids, status='available'
+        ).count()
     if electronic_ids:
-        total_unit_items += Unit.objects.filter(electronic_id__in=electronic_ids, status='available').count()
+        total_unit_items += Unit.objects.filter(
+            electronic_id__in=electronic_ids, status='available'
+        ).count()
 
     total_stock_items = sum(int(p.get('stock') or 0) for p in all_products)
     total_products_value = sum(
@@ -1311,11 +1375,17 @@ def product_list(request):
         for p in all_products
     )
 
+    # ---------- Low stock / out of stock stats ----------
+    low_stock_count = sum(1 for p in all_products if p['is_low_stock'])
+    out_of_stock_count = sum(1 for p in all_products if p['is_out_of_stock'])
+
     stats = {
         'total_products':       total_products,
         'total_unit_items':     total_unit_items,
         'total_stock_items':    total_stock_items,
         'total_products_value': total_products_value,
+        'low_stock_count':      low_stock_count,
+        'out_of_stock_count':   out_of_stock_count,
     }
 
     branches = Branch.objects.filter(company=company, is_active=True).order_by('name')
@@ -1330,12 +1400,12 @@ def product_list(request):
         'branches':           branches,
         'selected_branch':    selected_branch,
         'branch_id':          str(selected_branch.id) if selected_branch else '',
+        'low_stock_threshold': LOW_STOCK_THRESHOLD,
         'page_title':         'Products',
         'page_subtitle':      'Manage your products',
     }
     return render(request, 'epa_shop/products.html', context)
 
-    
 @login_required
 @require_POST
 def update_product_prices(request, product_code):
