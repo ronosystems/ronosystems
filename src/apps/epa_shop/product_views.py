@@ -17,7 +17,7 @@ from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.http import JsonResponse, HttpResponse, Http404
 from django.utils import timezone
 from apps.companies.models import Branch
-from .models import Electronic, Phone, Accessory, DiscontinuedProduct, Category, Unit, Sale, SaleItem, Owner, ProductImage
+from .models import Electronic, Phone, Accessory, DiscontinuedProduct, Category, Unit, Sale, SaleItem, Owner, ProductImage, BranchStock
 from django.contrib.auth import get_user_model
 from .utils import record_stock_movement
 from django.db import transaction
