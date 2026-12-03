@@ -54,9 +54,9 @@ def _live_stock_for(product, product_type):
     return product.total_quantity_in_stock
 
 
-LOW_STOCK_THRESHOLD = 2   # fallback when no BranchStock row exists
-MEDIUM_STOCK_MAX    = 5   # anything above this is "well stocked"
-
+LOW_STOCK_THRESHOLD = 2   # fallback: low = 1..2
+MEDIUM_STOCK_MAX    = 5   # medium = 3..5
+GOOD_STOCK_MAX      = 50  # good = 6..50 (we cap the query here to avoid loading thousands of rows)
 
 
 # ============================================
@@ -320,19 +320,17 @@ def inventory_list(request):
 # LOW STOCK
 # ============================================
 
+
 @login_required
 def low_stock(request):
     """
     View all low stock items — live Unit counts, excluding discontinued.
 
-    Per-product thresholds come from BranchStock.minimum_stock_level
-    (default 2). A product appears on this page when its live quantity
-    is <= max(minimum_stock_level, MEDIUM_STOCK_MAX).
-
     Buckets (used by the template's client-side filters):
       - Out of Stock : quantity <= 0
       - Low          : 1 <= quantity <= min_stock_level
       - Medium       : min_stock_level < quantity <= MEDIUM_STOCK_MAX
+      - Good         : MEDIUM_STOCK_MAX < quantity <= GOOD_STOCK_MAX
     """
     company, is_viewing_company = get_active_company(request)
 
@@ -380,9 +378,8 @@ def low_stock(request):
     # ------------------------------------------------------------------
     def _build_row(item, item_type, live, model_str, specs_str):
         min_level = _min_stock_for(item)
-        # Only include if the item is at or below the *higher* of the two
-        # thresholds — a product with min_level=10 and qty=7 is still low.
-        cutoff = max(min_level, MEDIUM_STOCK_MAX)
+        # Only include if the item is within the "Good" ceiling
+        cutoff = max(min_level, GOOD_STOCK_MAX)
         if live > cutoff:
             return None
         return {
@@ -475,6 +472,11 @@ def low_stock(request):
             i for i in low_stock_items
             if i['min_stock'] < i['quantity'] <= MEDIUM_STOCK_MAX
         ]
+    elif stock_filter == 'good':
+        low_stock_items = [
+            i for i in low_stock_items
+            if i['quantity'] > MEDIUM_STOCK_MAX
+        ]
 
     # ── Pagination (server snapshot; template renders from JSON) ──
     per_page_raw = request.GET.get('per_page', '10')
@@ -508,11 +510,13 @@ def low_stock(request):
         # Thresholds for the template's JS
         'low_stock_threshold': LOW_STOCK_THRESHOLD,
         'medium_stock_max': MEDIUM_STOCK_MAX,
+        'good_stock_max': GOOD_STOCK_MAX,
 
         # Full list for client-side filtering
         'all_low_stock_json': json.dumps(low_stock_items, default=str),
     }
     return render(request, 'epa_shop/low_stock.html', context)
+
 
 
 # ============================================

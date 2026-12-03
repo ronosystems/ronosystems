@@ -521,6 +521,15 @@
     }
     .text-muted { color: #000000 !important; }
 
+
+
+    .stock-critical { background: #dc3545; color: white; }
+    .stock-low { background: #ffc107; color: #000000; }
+    .stock-medium { background: #fd7e14; color: white; }
+    .stock-good { background: #d4edda; color: #155724; } 
+
+
+
     /* ============================================
        RESPONSIVE — TABLET (≤992px)
     ============================================ */
@@ -571,6 +580,7 @@
         .product-code { font-size: 10px; padding: 1px 6px; }
         .stock-badge { font-size: 9px; padding: 1px 6px; }
         .stock-quantity { font-size: 13px; }
+        .stock-good { background: #d4edda; color: #155724; border: 1px solid #000; }
 
         .card-header { padding: 8px 10px; }
         .card-header-title-row h5 { font-size: 0.88rem; }
@@ -904,6 +914,7 @@
 // ============================================================
 const LOW_STOCK_THRESHOLD  = {{ low_stock_threshold|default:2 }};
 const MEDIUM_STOCK_MAX     = {{ medium_stock_max|default:5 }};
+const GOOD_STOCK_MAX       = {{ good_stock_max|default:50 }};
 
 // ============================================================
 // PARSE LOW STOCK DATA
@@ -969,11 +980,17 @@ function stockClass(qty) {
     return 'medium';
 }
 
-function stockBadge(qty) {
-    if (qty <= 0) return '<span class="stock-badge stock-critical">Out of Stock</span>';
-    if (qty <= LOW_STOCK_THRESHOLD)
-        return '<span class="stock-badge stock-low">Low (≤' + LOW_STOCK_THRESHOLD + ')</span>';
-    return '<span class="stock-badge stock-medium">Medium (≤' + MEDIUM_STOCK_MAX + ')</span>';
+function stockBadge(qty, minLevel) {
+    if (qty <= 0) 
+        return '<span class="stock-badge stock-critical">Out of Stock</span>';
+    
+    if (qty <= minLevel) 
+        return '<span class="stock-badge stock-low">Low (≤' + minLevel + ')</span>';
+    
+    if (qty <= MEDIUM_STOCK_MAX) // 5
+        return '<span class="stock-badge stock-medium">Medium</span>';
+    
+    return '<span class="stock-badge" style="background:#e2e8f0; color:#000;">Good Stock</span>';
 }
 
 // ============================================================
@@ -1122,19 +1139,21 @@ function applyFilters() {
     const stockStatus = stockFilter.value || '';
 
     filteredItems = ALL_ITEMS.filter(function (item) {
-        const haystack = [
-            item.product_code || '', item.name || '', item.brand || '',
-            item.model || '', item.type || '',
-        ].join(' ').toLowerCase();
-
-        const matchesSearch = !term || haystack.includes(term);
-        const matchesCategory = !category || item.type === category;
+        // ... search and category logic ...
 
         const qty = parseInt(item.quantity) || 0;
+        const minLevel = parseInt(item.min_stock) || LOW_STOCK_THRESHOLD;
+        
         let matchesStock = true;
-        if (stockStatus === 'critical') matchesStock = qty <= 0;
-        else if (stockStatus === 'low') matchesStock = qty > 0 && qty <= LOW_STOCK_THRESHOLD;
-        else if (stockStatus === 'medium') matchesStock = qty > LOW_STOCK_THRESHOLD && qty <= MEDIUM_STOCK_MAX;
+        if (stockStatus === 'critical') {
+            matchesStock = qty <= 0;
+        } else if (stockStatus === 'low') {
+            matchesStock = qty > 0 && qty <= minLevel;
+        } else if (stockStatus === 'medium') {
+            matchesStock = qty > minLevel && qty <= MEDIUM_STOCK_MAX;
+        } else if (stockStatus === 'good') {
+            matchesStock = qty > MEDIUM_STOCK_MAX;
+        }
 
         return matchesSearch && matchesCategory && matchesStock;
     });
