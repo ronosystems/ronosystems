@@ -54,9 +54,9 @@ def _live_stock_for(product, product_type):
     return product.total_quantity_in_stock
 
 
-LOW_STOCK_THRESHOLD = 2   # fallback: low = 1..2
-MEDIUM_STOCK_MAX    = 5   # medium = 3..5
-GOOD_STOCK_MAX      = 50  # good = 6..50 (we cap the query here to avoid loading thousands of rows)
+LOW_STOCK_MAX = 5      # 1 to 5 is Low
+MEDIUM_STOCK_MAX = 19  # 6 to 19 is Medium
+GOOD_STOCK_MAX = 50    # 20 to 50 is Good (we cap at 50 so the page doesn't load 10,000 items)
 
 
 # ============================================
@@ -465,12 +465,12 @@ def low_stock(request):
     elif stock_filter == 'low':
         low_stock_items = [
             i for i in low_stock_items
-            if 0 < i['quantity'] <= i['min_stock']
+            if 0 < i['quantity'] <= LOW_STOCK_MAX
         ]
     elif stock_filter == 'medium':
         low_stock_items = [
             i for i in low_stock_items
-            if i['min_stock'] < i['quantity'] <= MEDIUM_STOCK_MAX
+            if LOW_STOCK_MAX < i['quantity'] <= MEDIUM_STOCK_MAX
         ]
     elif stock_filter == 'good':
         low_stock_items = [

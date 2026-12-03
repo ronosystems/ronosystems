@@ -825,9 +825,9 @@
 
     .stock-in-stock { background: #d4edda; color: #155724; } /* Good */
     .stock-low-stock { background: #fff3cd; color: #856404; } /* Low */
-    .stock-out-of-stock { background: #f8d7da; color: #721c24; } /* Critical/Out */
+    .stock-out-of-stock { background: #f8d7da; color: #721c24; } /* Out */
     .stock-medium { background: #fd7e14; color: #ffffff; } /* Medium */
-    .stock-good { background: #e2e8f0; color: #000000; } /* Good (Grey) */
+    .stock-good { background: #e2e8f0; color: #000000; } /* Good */
 
 
     /* ============================================
@@ -1549,27 +1549,22 @@ function fmtKsh(n) {
 // ============================================================
 function classifyStock(p) {
     const stock = parseInt(p.stock) || 0;
-    const minLevel = parseInt(p.min_stock_level) || LOW_STOCK_THRESHOLD; 
-    
-    // Global limits matching the Low Stock page
-    const MEDIUM_STOCK_MAX = 5;
-    const GOOD_STOCK_MAX = 50;
 
-    // Determine the bucket
-    let status = 'good'; // default
+    let status = 'good';
     
     if (stock <= 0) {
         status = 'out';
-    } else if (stock <= minLevel) {
+    } else if (stock <= 5) {
         status = 'low';
-    } else if (stock <= MEDIUM_STOCK_MAX) {
+    } else if (stock <= 19) {
         status = 'medium';
     } else {
         status = 'good';
     }
 
-    return { stock, status, minLevel };
+    return { stock, status };
 }
+
 
 // ============================================================
 // RENDER ONE ROW
@@ -1588,15 +1583,15 @@ function renderRow(p, index) {
         catBadge = '<span class="category-badge">' + esc(p.type || '-') + '</span>';
     }
 
-    const { stock, status, minLevel } = classifyStock(p);
+    const { stock, status } = classifyStock(p);
 
     let stockBadge;
     if (status === 'out') {
         stockBadge = '<span class="stock-badge stock-out-of-stock">Out of Stock</span>';
     } else if (status === 'low') {
-        stockBadge = '<span class="stock-badge stock-low-stock">Low (≤' + minLevel + ')</span>';
+        stockBadge = '<span class="stock-badge stock-low-stock">Low (≤5)</span>';
     } else if (status === 'medium') {
-        stockBadge = '<span class="stock-badge stock-medium">Medium (≤5)</span>';
+        stockBadge = '<span class="stock-badge stock-medium">Medium (≤19)</span>';
     } else {
         stockBadge = '<span class="stock-badge stock-good">Good</span>';
     }

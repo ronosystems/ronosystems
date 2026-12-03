@@ -814,9 +814,10 @@
 
                         <select class="header-select" id="stockFilter">
                             <option value="">📊 All Stock</option>
-                            <option value="critical">🔴 Out of Stock (0)</option>
-                            <option value="low">🟡 Low (1–{{ low_stock_threshold|default:2 }})</option>
-                            <option value="medium">🟠 Medium ({{ low_stock_threshold|default:2|add:1 }}–{{ medium_stock_max|default:5 }})</option>
+                            <option value="critical">🔴 Out of Stock</option>
+                            <option value="low">🟡 Low Stock (1–5)</option>
+                            <option value="medium">🟠 Medium Stock (6–19)</option>
+                            <option value="good">🟢 Good Stock (20+)</option>
                         </select>
 
                         <span class="action-spacer"></span>
@@ -980,17 +981,11 @@ function stockClass(qty) {
     return 'medium';
 }
 
-function stockBadge(qty, minLevel) {
-    if (qty <= 0) 
-        return '<span class="stock-badge stock-critical">Out of Stock</span>';
-    
-    if (qty <= minLevel) 
-        return '<span class="stock-badge stock-low">Low (≤' + minLevel + ')</span>';
-    
-    if (qty <= MEDIUM_STOCK_MAX) // 5
-        return '<span class="stock-badge stock-medium">Medium</span>';
-    
-    return '<span class="stock-badge" style="background:#e2e8f0; color:#000;">Good Stock</span>';
+function stockBadge(qty) {
+    if (qty <= 0) return '<span class="stock-badge stock-critical">Out of Stock</span>';
+    if (qty <= 5) return '<span class="stock-badge stock-low">Low (≤5)</span>';
+    if (qty <= 19) return '<span class="stock-badge stock-medium">Medium (≤19)</span>';
+    return '<span class="stock-badge stock-good">Good</span>';
 }
 
 // ============================================================
