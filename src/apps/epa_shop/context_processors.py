@@ -73,3 +73,24 @@ def pending_orders_count(request):
     ).count()
 
     return {'pending_orders_count': count}
+
+
+def sidebar_badges(request):
+    ctx = {}
+    user = getattr(request, "user", None)
+    company = getattr(request, "company", None) or getattr(user, "company", None)
+
+    if not user or not user.is_authenticated or not company:
+        return ctx
+
+    try:
+        from apps.epa_shop.models import Sale
+        qs = Sale.objects.filter(company=company, payment_status="pending")
+        # Cashiers see only their branch
+        if getattr(user, "role", None) == "company_cashier" and getattr(user, "branch_id", None):
+            qs = qs.filter(branch_id=user.branch_id)
+        ctx["orders_pending_count"] = qs.count()
+    except Exception:
+        pass
+
+    return ctx

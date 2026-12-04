@@ -8,18 +8,23 @@
     <meta name="theme-color" content="#1e4e6d">
     <title>{% block title %}{{ system_name|default:"RonoSystems" }}{% endblock %}</title>
 
+    <!-- FAVICONS -->
     {% if site_favicon_url %}
         <link rel="icon" type="image/png" href="{{ site_favicon_url }}">
         <link rel="shortcut icon" type="image/png" href="{{ site_favicon_url }}">
         <link rel="apple-touch-icon" href="{{ site_favicon_url }}">
     {% endif %}
 
+    <!-- VENDOR CSS -->
     <link href="{% static 'vendor/bootstrap/bootstrap.min.css' %}" rel="stylesheet">
     <link rel="stylesheet" href="{% static 'vendor/fontawesome/css/all.min.css' %}">
 
+    <!-- ============================================ -->
+    <!-- CORE STYLES                                  -->
+    <!-- ============================================ -->
     <style>
         /* ============================================
-           TENANT-THEMED CSS VARIABLES
+           1. TENANT-THEMED CSS VARIABLES
         ============================================ */
         :root {
             --sidebar-width: 280px;
@@ -65,7 +70,7 @@
         }
 
         /* ============================================
-           SIDEBAR
+           2. SIDEBAR & NAVIGATION
         ============================================ */
         .sidebar {
             position: fixed;
@@ -91,9 +96,6 @@
 
         .sidebar.collapsed { width: var(--sidebar-collapsed); }
 
-        /* ============================================
-           SIDEBAR BRAND
-        ============================================ */
         .sidebar-brand {
             padding: 20px 20px 15px;
             border-bottom: 3px solid #000000;
@@ -133,9 +135,6 @@
         .sidebar.collapsed .sidebar-brand .logo-img { max-width: 45px; max-height: 45px; }
         .sidebar.collapsed .sidebar-brand .logo-icon { font-size: 1.5rem; }
 
-        /* ============================================
-           SIDEBAR NAVIGATION
-        ============================================ */
         .sidebar-nav-wrapper {
             flex: 1;
             overflow-y: auto;
@@ -155,9 +154,9 @@
 
         .sidebar-nav .nav-label {
             padding: 8px 20px;
-            font-size: 1rem;
+            font-size: 0.75rem;
             text-transform: uppercase;
-            color: rgb(0, 0, 0);
+            color: rgba(0, 0, 0, 0.7);
             letter-spacing: 1px;
             font-weight: 800;
             transition: opacity 0.2s;
@@ -217,22 +216,6 @@
             font-weight: 600;
         }
 
-        .sidebar-nav .nav-link .notif-badge {
-            margin-left: auto;
-            background: #dc3545;
-            color: #ffffff;
-            font-size: 10px;
-            font-weight: 700;
-            padding: 2px 6px;
-            border-radius: 10px;
-            border: 1px solid #000000;
-            display: inline-block;
-            min-width: 18px;
-            text-align: center;
-            line-height: 1.2;
-            animation: badgePulse 1.5s infinite;
-        }
-
         .sidebar-nav .nav-link .badge.bg-danger {
             background: #dc3545 !important;
             color: #ffffff !important;
@@ -244,19 +227,12 @@
             50% { opacity: 0.6; }
         }
 
-        .sidebar-nav .nav-link.text-danger { color: #ff6b6b !important; }
-        .sidebar-nav .nav-link.text-danger:hover { background: rgba(255,107,107,0.1); color: #ff6b6b !important; }
-        .sidebar-nav .nav-link.text-danger i { color: #ff6b6b !important; }
-
         .sidebar.collapsed .sidebar-nav .nav-label { display: none; }
         .sidebar.collapsed .sidebar-nav .nav-link { justify-content: center; padding: 12px 10px; }
         .sidebar.collapsed .sidebar-nav .nav-link span:not(.badge) { display: none; }
         .sidebar.collapsed .sidebar-nav .nav-link .badge { display: none; }
         .sidebar.collapsed .sidebar-nav .nav-link i { font-size: 1.3rem; margin: 0; }
 
-        /* ============================================
-           SIDEBAR FOOTER
-        ============================================ */
         .sidebar-footer {
             flex-shrink: 0;
             border-top: 3px solid #000000;
@@ -295,7 +271,7 @@
         .sidebar.collapsed .sidebar-toggle-btn span { display: none; }
 
         /* ============================================
-           MAIN CONTENT
+           3. MAIN CONTENT AREA
         ============================================ */
         .main-content {
             margin-left: var(--sidebar-width);
@@ -306,12 +282,8 @@
         }
 
         .main-content.expanded { margin-left: var(--sidebar-collapsed); }
-
         .main-content.no-sidebar { margin-left: 0 !important; }
 
-        /* ============================================
-           TOP NAVBAR
-        ============================================ */
         .top-navbar {
             background: var(--sidebar-bg);
             color: #fff;
@@ -385,15 +357,9 @@
 
         .sidebar-toggle-mobile:hover { background: rgba(255,255,255,0.1); }
 
-        /* ============================================
-           CONTENT AREA
-        ============================================ */
         .content-area { flex: 1; padding: 25px 30px; }
         .content-area.embed-area { padding: 0 !important; }
 
-        /* ============================================
-           FOOTER
-        ============================================ */
         .footer {
             background: var(--sidebar-bg);
             color: #fff;
@@ -413,7 +379,7 @@
         .footer .powered-by a:hover { text-decoration: underline; color: #fff; }
 
         /* ============================================
-           SIDEBAR OVERLAY (Mobile)
+           4. UTILITIES & MODALS
         ============================================ */
         .sidebar-overlay {
             display: none;
@@ -423,53 +389,14 @@
             background: rgba(0,0,0,0.5);
             z-index: 1045;
         }
-
         .sidebar-overlay.active { display: block; }
 
-        /* ============================================
-           SEARCH
-        ============================================ */
-        .search-input {
-            border-radius: 4px;
-            border: 2px solid #000000;
-            padding: 6px 15px 6px 35px;
-            font-size: 0.85rem;
-            background: #f8f9fa;
-            transition: all 0.3s;
-            width: 200px;
-            color: #000000;
-        }
-
-        .search-input:focus {
-            width: 280px;
-            background: #fff;
-            border-color: var(--primary-color);
-            box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 30%, transparent);
-            outline: none;
-        }
-
-        .search-wrapper { position: relative; }
-        .search-wrapper i {
-            position: absolute;
-            left: 12px;
-            top: 50%;
-            transform: translateY(-50%);
-            color: #000000;
-            font-size: 0.85rem;
-        }
-
-        /* ============================================
-           ALERTS
-        ============================================ */
         .alert { border: 2px solid #000000; border-radius: 4px; }
         .alert-success { background: #d4edda; color: #155724; border-color: #000000; }
         .alert-danger  { background: #f8d7da; color: #721c24; border-color: #000000; }
         .alert-warning { background: #fff3cd; color: #856404; border-color: #000000; }
         .alert-info    { background: #cce5ff; color: #004085; border-color: #000000; }
 
-        /* ============================================
-           SUPPORT MODE BANNER
-        ============================================ */
         .support-mode-banner {
             background: linear-gradient(135deg, #ff6b35 0%, #dc3545 100%);
             color: white;
@@ -485,289 +412,39 @@
             50% { box-shadow: 0 4px 25px rgba(220, 53, 69, 0.8); }
         }
 
-        .support-mode-content {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            max-width: 1400px;
-            margin: 0 auto;
-            flex-wrap: wrap;
-            gap: 10px;
-        }
-
+        .support-mode-content { display: flex; justify-content: space-between; align-items: center; max-width: 1400px; margin: 0 auto; flex-wrap: wrap; gap: 10px; }
         .support-mode-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
         .support-mode-left i { font-size: 1.3rem; color: #ffe066; }
-
-        .support-mode-title {
-            font-size: 1rem;
-            font-weight: 800;
-            letter-spacing: 2px;
-            background: rgba(0,0,0,0.2);
-            padding: 4px 12px;
-            border-radius: 4px;
-            border: 1px solid rgba(255,255,255,0.3);
-        }
-
+        .support-mode-title { font-size: 1rem; font-weight: 800; letter-spacing: 2px; background: rgba(0,0,0,0.2); padding: 4px 12px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.3); }
         .support-mode-company { font-size: 0.95rem; color: rgba(255,255,255,0.95); }
         .support-mode-company strong { color: #ffe066; font-weight: 700; }
-
         .support-mode-right { display: flex; align-items: center; gap: 15px; flex-wrap: wrap; }
+        .support-mode-timer { display: flex; align-items: center; gap: 6px; background: rgba(0,0,0,0.25); padding: 5px 14px; border-radius: 50px; border: 1px solid rgba(255,255,255,0.3); font-size: 0.9rem; font-weight: 600; font-family: 'Courier New', monospace; }
+        .support-exit-btn { display: inline-flex; align-items: center; gap: 8px; background: #ffffff; color: #dc3545; padding: 7px 18px; border-radius: 4px; text-decoration: none; font-weight: 700; font-size: 0.9rem; border: 2px solid #000000; transition: all 0.3s; }
+        .support-exit-btn:hover { background: #000000; color: #ffffff; transform: translateY(-2px); box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
 
-        .support-mode-timer {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            background: rgba(0,0,0,0.25);
-            padding: 5px 14px;
-            border-radius: 50px;
-            border: 1px solid rgba(255,255,255,0.3);
-            font-size: 0.9rem;
-            font-weight: 600;
-            font-family: 'Courier New', monospace;
-        }
-
-        .support-exit-btn {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            background: #ffffff;
-            color: #dc3545;
-            padding: 7px 18px;
-            border-radius: 4px;
-            text-decoration: none;
-            font-weight: 700;
-            font-size: 0.9rem;
-            border: 2px solid #000000;
-            transition: all 0.3s;
-        }
-
-        .support-exit-btn:hover {
-            background: #000000;
-            color: #ffffff;
-            transform: translateY(-2px);
-            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
-        }
+        /* Center Message Modal */
+        .app-msg-overlay { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 100000; align-items: center; justify-content: center; padding: 20px; animation: appMsgFadeIn 0.18s ease-out; }
+        .app-msg-overlay.open { display: flex; }
+        @keyframes appMsgFadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .app-msg-dialog { background: #fff; border: 3px solid #000; border-radius: 8px; width: 100%; max-width: 440px; padding: 26px 24px 20px; text-align: center; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45); animation: appMsgPop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1); position: relative; overflow: hidden; }
+        @keyframes appMsgPop { 0% { transform: scale(0.85); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        .app-msg-icon { width: 64px; height: 64px; margin: 0 auto 16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 1.9rem; border: 3px solid #000; background: #cce5ff; color: #004085; }
+        .app-msg-icon.kind-success { background: #d4edda; color: #155724; }
+        .app-msg-icon.kind-error   { background: #f8d7da; color: #721c24; }
+        .app-msg-icon.kind-warning { background: #fff3cd; color: #856404; }
+        .app-msg-icon.kind-info    { background: #cce5ff; color: #004085; }
+        .app-msg-title { font-size: 1.15rem; font-weight: 800; margin: 0 0 8px; color: #000; letter-spacing: 0.3px; }
+        .app-msg-body { font-size: 0.95rem; line-height: 1.55; color: #333; margin-bottom: 20px; word-wrap: break-word; white-space: pre-wrap; }
+        .app-msg-actions { display: flex; justify-content: center; gap: 10px; }
+        .app-msg-close { background: #000000; color: var(--primary-color, #ffffff); border: 2px solid #000; border-radius: 5px; padding: 9px 28px; font-weight: 700; font-size: 0.9rem; cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; gap: 8px; }
+        .app-msg-close:hover { background: #000; transform: translateY(-1px); box-shadow: 0 4px 12px rgb(0, 0, 0); }
+        .app-msg-dialog::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: 100%; background: var(--primary-color, #2d5f7c); transform: scaleX(0); transform-origin: left center; }
+        .app-msg-overlay.is-auto .app-msg-dialog::after { animation: appMsgCountdown 3s linear forwards; }
+        @keyframes appMsgCountdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 
         /* ============================================
-           TENANT FEEDBACK WIDGET
-        ============================================ */
-        .fb-fab {
-            position: fixed;
-            right: 22px;
-            bottom: 22px;
-            z-index: 1055;
-            width: 54px;
-            height: 54px;
-            border-radius: 50%;
-            background: var(--primary-color);
-            border: 2px solid #000;
-            cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-            transition: transform 0.15s, box-shadow 0.15s;
-        }
-        .fb-fab:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3); }
-        .fb-fab i { font-size: 22px; color: #000; }
-        .fb-fab .fb-badge {
-            position: absolute;
-            top: -4px; right: -4px;
-            background: #dc3545;
-            color: #fff;
-            font-size: 10px;
-            font-weight: 800;
-            min-width: 18px;
-            height: 18px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            border: 2px solid #000;
-            padding: 0 3px;
-        }
-
-        .fb-modal {
-            display: none;
-            position: fixed;
-            inset: 0;
-            z-index: 1060;
-            background: rgba(0, 0, 0, 0.55);
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-        }
-        .fb-modal.open { display: flex; }
-
-        .fb-modal-inner {
-            background: #fff;
-            border: 3px solid #000;
-            border-radius: 6px;
-            width: 100%;
-            max-width: 560px;
-            max-height: 92vh;
-            overflow: auto;
-        }
-        .fb-modal-header {
-            background: var(--primary-color);
-            border-bottom: 2px solid #000;
-            padding: 12px 16px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        .fb-modal-header strong { font-size: 1rem; color: #000; }
-        .fb-modal-close {
-            background: #dc3545;
-            color: #fff;
-            border: 2px solid #000;
-            border-radius: 4px;
-            padding: 2px 10px;
-            cursor: pointer;
-            font-weight: 700;
-        }
-        .fb-modal-body { padding: 16px; }
-        .fb-form-label { font-weight: 700; font-size: 0.8rem; color: #000; margin-bottom: 4px; display: block; }
-        .fb-form-control {
-            width: 100%;
-            border: 2px solid #000;
-            border-radius: 4px;
-            padding: 6px 10px;
-            font-size: 0.88rem;
-        }
-        .fb-form-control:focus {
-            outline: none;
-            border-color: var(--primary-color);
-            box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 30%, transparent);
-        }
-        .fb-modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-        .fb-toast { padding: 8px 12px; border: 1px solid #000; border-radius: 4px; margin-top: 10px; font-size: 0.88rem; }
-        .fb-toast.ok  { background: #d4edda; color: #155724; }
-        .fb-toast.err { background: #f8d7da; color: #721c24; }
-
-        /* ============================================
-           AI CHATS
-        ============================================ */
-        .ai-chats-btn {
-            position: relative;
-            display: inline-flex !important;
-            align-items: center;
-            gap: 8px;
-            padding: 7px 14px;
-            border: 2px solid #000 !important;
-            border-radius: 4px;
-            background: #fff;
-            color: #000 !important;
-            text-decoration: none !important;
-            font-weight: 700;
-            font-size: 0.85rem;
-            line-height: 1;
-            transition: all 0.2s ease;
-        }
-        .ai-chats-btn i { font-size: 1rem; color: #1e4e6d; transition: color 0.2s; }
-        .ai-chats-btn:hover { background: #1e4e6d; color: #fff !important; transform: translateY(-1px); box-shadow: 0 4px 10px rgba(0,0,0,0.15); }
-        .ai-chats-btn:hover i { color: #fff; }
-        .ai-chats-btn.active { background: #2d5f7c; color: #fff !important; }
-        .ai-chats-btn.active i { color: #fff; }
-        .ai-chats-badge {
-            position: absolute;
-            top: -8px; right: -8px;
-            min-width: 18px;
-            height: 18px;
-            padding: 0 5px;
-            background: #dc3545;
-            color: #fff !important;
-            font-size: 10px;
-            font-weight: 800;
-            border-radius: 10px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            border: 2px solid #000;
-            line-height: 1;
-            animation: badgePulse 1.5s infinite;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.25);
-            z-index: 2;
-        }
-
-        @media (max-width: 576px) {
-            .ai-chats-label { display: none; }
-            .ai-chats-btn  { position: relative; }
-            .ai-chats-badge { position: absolute; top: -8px; right: -8px; }
-        }
-
-        /* ============================================
-           CUSTOM PWA INSTALL MODAL
-        ============================================ */
-        #customInstallModal {
-            display: none;
-            position: fixed;
-            inset: 0;
-            background: rgba(0,0,0,0.6);
-            z-index: 99999;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-        }
-        #customInstallModal .modal-card {
-            background: #fff;
-            border-radius: 12px;
-            padding: 24px;
-            width: 100%;
-            max-width: 320px;
-            text-align: center;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
-            animation: modalPop 0.25s ease-out;
-        }
-        @keyframes modalPop {
-            0% { transform: scale(0.9); opacity: 0; }
-            100% { transform: scale(1); opacity: 1; }
-        }
-        #customInstallModal .modal-icon {
-            width: 72px;
-            height: 72px;
-            margin: 0 auto 16px;
-            border-radius: 16px;
-            background: #f0f4f7;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            overflow: hidden;
-        }
-        #customInstallModal .modal-icon img { max-width: 64px; max-height: 64px; object-fit: contain; }
-        #customInstallModal .modal-icon i { font-size: 32px; color: #1e4e6d; }
-        #customInstallModal h3 { font-size: 16px; font-weight: 700; margin: 0 0 8px; color: #1e4e6d; }
-        #customInstallModal p { font-size: 13px; color: #555; margin: 0 0 20px; line-height: 1.5; }
-        #customInstallModal .btn-install {
-            width: 100%;
-            background: #28a745;
-            color: #fff;
-            border: none;
-            padding: 12px;
-            border-radius: 8px;
-            font-weight: 700;
-            font-size: 14px;
-            margin-bottom: 8px;
-            cursor: pointer;
-            transition: background 0.2s;
-        }
-        #customInstallModal .btn-install:hover { background: #218838; }
-        #customInstallModal .btn-cancel {
-            width: 100%;
-            background: #e9ecef;
-            color: #333;
-            border: none;
-            padding: 12px;
-            border-radius: 8px;
-            font-weight: 600;
-            font-size: 14px;
-            cursor: pointer;
-            transition: background 0.2s;
-        }
-        #customInstallModal .btn-cancel:hover { background: #dcdfe3; }
-
-        /* ============================================
-           RESPONSIVE
+           5. RESPONSIVE
         ============================================ */
         @media (max-width: 992px) {
             .sidebar { transform: translateX(-100%); width: var(--sidebar-width); }
@@ -779,29 +456,12 @@
             .sidebar-toggle-mobile { display: block; }
             .top-navbar .page-title { font-size: 0.95rem; }
             .content-area { padding: 15px; }
-            .footer {
-                flex-direction: row;
-                justify-content: space-between;
-                align-items: center;
-                text-align: left;
-                padding: 10px 15px;
-                gap: 6px;
-                flex-wrap: nowrap;
-            }
-            .footer .copyright,
-            .footer .powered-by { font-size: 0.72rem; white-space: nowrap; }
-
-            .sidebar.collapsed .sidebar-brand h5,
-            .sidebar.collapsed .sidebar-brand .company-name,
-            .sidebar.collapsed .sidebar-user .user-info,
-            .sidebar.collapsed .sidebar-nav .nav-label,
-            .sidebar.collapsed .sidebar-nav .nav-link span:not(.badge),
-            .sidebar.collapsed .sidebar-nav .nav-link .badge { display: block !important; }
-
+            .footer { flex-direction: row; justify-content: space-between; align-items: center; text-align: left; padding: 10px 15px; gap: 6px; flex-wrap: nowrap; }
+            .footer .copyright, .footer .powered-by { font-size: 0.72rem; white-space: nowrap; }
+            .sidebar.collapsed .sidebar-brand h5, .sidebar.collapsed .sidebar-brand .company-name, .sidebar.collapsed .sidebar-user .user-info, .sidebar.collapsed .sidebar-nav .nav-label, .sidebar.collapsed .sidebar-nav .nav-link span:not(.badge), .sidebar.collapsed .sidebar-nav .nav-link .badge { display: block !important; }
             .sidebar.collapsed .sidebar-user { justify-content: flex-start; padding: 15px 20px; }
             .sidebar.collapsed .sidebar-nav .nav-link { justify-content: flex-start; padding: 12px 20px; }
             .sidebar.collapsed .sidebar-nav .nav-link i { font-size: 1.1rem; margin: 0; }
-
             .support-mode-content { flex-direction: column; align-items: stretch; }
             .support-mode-left, .support-mode-right { justify-content: center; }
             .support-mode-title { font-size: 0.85rem; }
@@ -812,127 +472,10 @@
             .top-navbar .user-profile .user-name { display: none; }
             .top-navbar .user-profile .user-role { display: none; }
             .content-area { padding: 10px; }
-            .search-input { width: 120px; }
-            .search-input:focus { width: 150px; }
-            .top-navbar .navbar-actions .notification-btn { font-size: 1rem; }
-            .fb-fab { width: 48px; height: 48px; right: 16px; bottom: 16px; }
-            .fb-fab i { font-size: 18px; }
-        }
-
-        @media (min-width: 993px) {
-            #pwaInstallBtn { display: none !important; }
-        }
-
-        /* ============================================
-           CENTERED MESSAGE MODAL
-        ============================================ */
-        .app-msg-overlay {
-            display: none;
-            position: fixed;
-            inset: 0;
-            background: rgba(0, 0, 0, 0.55);
-            z-index: 100000;
-            align-items: center;
-            justify-content: center;
-            padding: 20px;
-            animation: appMsgFadeIn 0.18s ease-out;
-        }
-        .app-msg-overlay.open { display: flex; }
-
-        @keyframes appMsgFadeIn { from { opacity: 0; } to { opacity: 1; } }
-
-        .app-msg-dialog {
-            background: #fff;
-            border: 3px solid #000;
-            border-radius: 8px;
-            width: 100%;
-            max-width: 440px;
-            padding: 26px 24px 20px;
-            text-align: center;
-            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
-            animation: appMsgPop 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
-        }
-
-        @keyframes appMsgPop {
-            0%   { transform: scale(0.85); opacity: 0; }
-            100% { transform: scale(1);    opacity: 1; }
-        }
-
-        .app-msg-icon {
-            width: 64px;
-            height: 64px;
-            margin: 0 auto 16px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.9rem;
-            border: 3px solid #000;
-            background: #cce5ff;
-            color: #004085;
-        }
-        .app-msg-icon.kind-success { background: #d4edda; color: #155724; }
-        .app-msg-icon.kind-error   { background: #f8d7da; color: #721c24; }
-        .app-msg-icon.kind-warning { background: #fff3cd; color: #856404; }
-        .app-msg-icon.kind-info    { background: #cce5ff; color: #004085; }
-        .app-msg-icon.kind-debug   { background: #e2e3e5; color: #383d41; }
-
-        .app-msg-title { font-size: 1.15rem; font-weight: 800; margin: 0 0 8px; color: #000; letter-spacing: 0.3px; }
-
-        .app-msg-body {
-            font-size: 0.95rem;
-            line-height: 1.55;
-            color: #333;
-            margin-bottom: 20px;
-            word-wrap: break-word;
-            white-space: pre-wrap;
-        }
-
-        .app-msg-actions { display: flex; justify-content: center; gap: 10px; }
-
-        .app-msg-close {
-            background: #000000;
-            color: var(--primary-color, #ffffff);
-            border: 2px solid #000;
-            border-radius: 5px;
-            padding: 9px 28px;
-            font-weight: 700;
-            font-size: 0.9rem;
-            cursor: pointer;
-            transition: all 0.2s;
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-        }
-        .app-msg-close:hover { background: #000; transform: translateY(-1px); box-shadow: 0 4px 12px rgb(0, 0, 0); }
-
-        @media (max-width: 576px) {
             .app-msg-dialog { padding: 22px 18px 16px; }
             .app-msg-icon   { width: 54px; height: 54px; font-size: 1.5rem; }
             .app-msg-title  { font-size: 1.02rem; }
             .app-msg-body   { font-size: 0.88rem; }
-        }
-
-        .app-msg-dialog { position: relative; overflow: hidden; }
-
-        .app-msg-dialog::after {
-            content: "";
-            position: absolute;
-            left: 0; bottom: 0;
-            height: 4px;
-            width: 100%;
-            background: var(--primary-color, #2d5f7c);
-            transform: scaleX(0);
-            transform-origin: left center;
-        }
-
-        .app-msg-overlay.is-auto .app-msg-dialog::after {
-            animation: appMsgCountdown 3s linear forwards;
-        }
-
-        @keyframes appMsgCountdown {
-            from { transform: scaleX(1); }
-            to   { transform: scaleX(0); }
         }
     </style>
     {% block extra_css %}{% endblock %}
@@ -942,12 +485,12 @@
     {% if not is_embed %}
     <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
-    <!-- ============================================
-    SIDEBAR
-    ============================================ -->
+    <!-- ============================================ -->
+    <!-- SIDEBAR                                      -->
+    <!-- ============================================ -->
     <aside class="sidebar" id="sidebar">
 
-        <!-- Brand -->
+        <!-- BRAND -->
         <div class="sidebar-brand">
             {% if is_support_mode and support_company %}
                 {% if support_company.logo %}
@@ -957,9 +500,7 @@
                 {% else %}
                     <div class="logo-icon"><i class="fas fa-rocket"></i></div>
                 {% endif %}
-                <span class="company-name">
-                    <h5>{{ support_company.display_name }}</h5>
-                </span>
+                <span class="company-name"><h5>{{ support_company.display_name }}</h5></span>
             {% elif current_company %}
                 {% if current_company.logo %}
                     <img src="{{ current_company.logo_url }}" alt="{{ current_company.display_name }}" class="logo-img">
@@ -968,610 +509,190 @@
                 {% else %}
                     <div class="logo-icon"><i class="fas fa-rocket"></i></div>
                 {% endif %}
-                <span class="company-name">
-                    <h5>{{ current_company.display_name }}</h5>
-                </span>
+                <span class="company-name"><h5>{{ current_company.display_name }}</h5></span>
             {% else %}
                 {% if site_logo_url %}
                     <img src="{{ site_logo_url }}" alt="{{ system_name }}" class="logo-img">
                 {% else %}
                     <div class="logo-icon"><i class="fas fa-rocket"></i></div>
                 {% endif %}
-                <span class="company-name">
-                    <h5>{{ system_name|default:"Enterprise Platform" }}</h5>
-                </span>
+                <span class="company-name"><h5>{{ system_name|default:"Enterprise Platform" }}</h5></span>
             {% endif %}
         </div>
 
-        <!-- Navigation -->
+        <!-- NAVIGATION -->
         <div class="sidebar-nav-wrapper" id="sidebarNavWrapper">
             <nav class="sidebar-nav">
                 <ul class="nav flex-column">
-
-                    {% if current_role == 'super_admin' or current_role == 'company_admin' or current_role == 'company_manager' or current_role == 'customer_care' or current_role == 'company_cashier' or current_role == 'company_agent' or current_role == 'mpesa_agent' or current_role == 'stock_controller' or current_role == 'company_technician' or is_support_mode %}
+                    
+                    {# ============================================ #}
+                    {# 1. HOME DASHBOARD                            #}
+                    {# ============================================ #}
+                    {% if current_role in "super_admin company_admin company_manager customer_care company_cashier company_agent mpesa_agent stock_controller company_technician" or is_support_mode %}
                     <li class="nav-label">HOME DASHBOARD</li>
-
                     <li class="nav-item">
                         {% if is_support_mode and support_company %}
-                            {# Support mode: go to the client's shop dashboard via the router #}
-                            <a class="nav-link {% if '/epa_shop/dashboard/' in request.path %}active{% endif %}"
-                               href="{% url 'dashboard-router' %}">
+                            <a class="nav-link {% if '/epa_shop/dashboard/' in request.path %}active{% endif %}" href="{% url 'dashboard-router' %}">
                                 <i class="fas fa-chart-pie"></i> <span>Home Page</span>
                             </a>
                         {% elif current_role == 'super_admin' and not current_company %}
-                            {# Super admin on system domain: super admin dashboard #}
-                            <a class="nav-link {% if request.path == '/superadmin/dashboard/' %}active{% endif %}"
-                               href="{% url 'super-admin-dashboard' %}">
+                            <a class="nav-link {% if request.path == '/superadmin/dashboard/' %}active{% endif %}" href="{% url 'super-admin-dashboard' %}">
                                 <i class="fas fa-chart-pie"></i> <span>Home Page</span>
                             </a>
                         {% else %}
-                            {# Company admin / manager / staff: their company dashboard #}
-                            <a class="nav-link {% if request.path == '/dashboard/' %}active{% endif %}"
-                               href="{% url 'dashboard-router' %}">
+                            <a class="nav-link {% if request.path == '/dashboard/' %}active{% endif %}" href="{% url 'dashboard-router' %}">
                                 <i class="fas fa-chart-pie"></i> <span>Home Page</span>
                             </a>
                         {% endif %}
                     </li>
                     {% endif %}
 
-                    {# ============================================================ #}
-                    {# SUPPORT MODE — FULL COMPANY ADMIN MENU                        #}
-                    {# ============================================================ #}
-                    {% if is_support_mode and support_company %}
-
-                        {% if support_company.business_type %}
-                            {% if 'epa' in support_company.business_type.name.lower or 'electronics' in support_company.business_type.name.lower %}
-                            <li class="nav-label">SHOP MANAGEMENT</li>
-
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/pos/' in request.path %}active{% endif %}" href="/epa_shop/pos/">
-                                    <i class="fas fa-cash-register"></i> <span>POS</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/sales/single/' in request.path %}active{% endif %}" href="/epa_shop/sales/single/">
-                                    <i class="fas fa-plus"></i> <span>New Sale</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/units/phones/' in request.path %}active{% endif %}" href="/epa_shop/units/phones/">
-                                    <i class="fas fa-mobile-alt"></i> <span>Mobiles</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/units/electronics/' in request.path %}active{% endif %}" href="/epa_shop/units/electronics/">
-                                    <i class="fas fa-laptop"></i> <span>Electronics</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/sales/' in request.path and '/sales/single/' not in request.path %}active{% endif %}" href="/epa_shop/sales/">
-                                    <i class="fas fa-shopping-cart"></i> <span>Sales</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/products/' in request.path and '/restock/' not in request.path %}active{% endif %}" href="/epa_shop/products/">
-                                    <i class="fas fa-box"></i> <span>Products</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/losses/' in request.path %}active{% endif %}"
-                                   href="{% url 'losses:loss_list_entry' support_company.id %}?status=pending">
-                                    <i class="fas fa-exclamation-triangle"></i> <span>Returns</span>
-                                    {% if pending_losses_count and pending_losses_count > 0 %}
-                                        <span class="badge bg-danger">{{ pending_losses_count }}</span>
-                                    {% endif %}
-                                </a>
-                            </li>
-
-                            <li class="nav-label">STORE MANAGEMENT</li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if request.path == '/epa_shop/inventory/' %}active{% endif %}" href="/epa_shop/inventory/">
-                                    <i class="fas fa-warehouse"></i> <span>Inventory</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/units/' in request.path and '/phones/' not in request.path and '/electronics/' not in request.path %}active{% endif %}" href="/epa_shop/units/">
-                                    <i class="fas fa-barcode"></i> <span>All Units</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/inventory/low-stock/' in request.path %}active{% endif %}" href="/epa_shop/inventory/low-stock/">
-                                    <i class="fas fa-exclamation-triangle"></i> <span>Low Stock</span>
-                                    {% if sidebar_low_stock_count and sidebar_low_stock_count > 0 %}
-                                        <span class="badge bg-danger"
-                                              title="{{ sidebar_low_stock_count }} item{{ sidebar_low_stock_count|pluralize }} below minimum stock">
-                                            {{ sidebar_low_stock_count }}
-                                        </span>
-                                    {% endif %}
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/inventory/movement/' in request.path %}active{% endif %}" href="/epa_shop/inventory/movement/">
-                                    <i class="fas fa-history"></i> <span>Movements</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/inventory/stock-restock/' in request.path or '/restock/' in request.path %}active{% endif %}" href="/epa_shop/inventory/stock-restock/">
-                                    <i class="fas fa-boxes"></i> <span>Stock Restock</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/inventory/bulk-transfer/' in request.path %}active{% endif %}" href="/epa_shop/inventory/bulk-transfer/">
-                                    <i class="fas fa-exchange-alt"></i> <span>Bulk Transfer</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/categories/' in request.path %}active{% endif %}" href="/epa_shop/categories/">
-                                    <i class="fas fa-tags"></i> <span>Categories</span>
-                                </a>
-                            </li>
-
-                            <li class="nav-label">USERS MANAGEMENT</li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/customers/' in request.path %}active{% endif %}" href="{% url 'epa_shop:customer-list' %}">
-                                    <i class="fas fa-users"></i> <span>Customers</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/staff/' in request.path %}active{% endif %}" href="{% url 'accounts:staff-list' %}">
-                                    <i class="fas fa-users"></i> <span>Staff</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if request.resolver_match.url_name == 'company-join-requests' %}active{% endif %}"
-                                   href="{% url 'companies:company-join-requests' support_company.id %}">
-                                    <i class="fas fa-user-plus"></i> <span>Staff Join</span>
-                                    {% if pending_join_requests_count and pending_join_requests_count > 0 %}
-                                        <span class="badge bg-danger">{{ pending_join_requests_count }}</span>
-                                    {% endif %}
-                                </a>
-                            </li>
-
-                            <li class="nav-label">COMPANY SETTINGS</li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if 'company-branch' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'companies:company-branches' %}">
-                                    <i class="fas fa-building"></i> <span>Branches</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/epa_shop/finance/' in request.path %}active{% endif %}" href="/epa_shop/finance/">
-                                    <i class="fas fa-coins"></i> <span>Finance</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/companies/settings/' in request.path %}active{% endif %}" href="/companies/settings/">
-                                    <i class="fas fa-gear"></i> <span>Settings</span>
-                                </a>
-                            </li>
-
-                            {% if manage_homepage_url_name %}
-                            <li class="nav-item">
-                                <a class="nav-link {% if request.resolver_match.url_name == 'manage-homepage' %}active{% endif %}"
-                                href="{% url manage_homepage_url_name %}">
-                                    <i class="fas fa-desktop"></i> <span>Set Website</span>
-                                </a>
-                            </li>
+                    {# ============================================ #}
+                    {# 2. M-PESA SHOP                               #}
+                    {# ============================================ #}
+                    {% if current_role in "company_admin company_manager customer_care mpesa_agent" or is_support_mode %}
+                        {% if is_support_mode %}
+                            {% if support_company_subscription and support_company_subscription.is_active_subscription and support_company_subscription.plan.has_treasury %}
+                                <li class="nav-label">M-PESA SHOP</li>
+                                <li class="nav-item"><a class="nav-link {% if '/treasury/' in request.path and '/daily-record/' not in request.path %}active{% endif %}" href="{% url 'treasury:dashboard' support_company.id %}"><i class="fas fa-money-bill"></i> <span>M-Pesa</span>{% if unverified_daily_records_count and unverified_daily_records_count > 0 %}<span class="badge bg-danger">{{ unverified_daily_records_count }}</span>{% endif %}</a></li>
+                                <li class="nav-item"><a class="nav-link {% if '/treasury/daily-record/create/' in request.path %}active{% endif %}" href="{% url 'treasury:daily_record_create' support_company.id request.user.branch_id|default:1 %}"><i class="fas fa-plus-circle"></i> <span>New Record</span></a></li>
+                                <li class="nav-item"><a class="nav-link {% if '/treasury/daily-record/list/' in request.path %}active{% endif %}" href="{% url 'treasury:daily_records_list' support_company.id request.user.branch_id|default:1 %}"><i class="fas fa-list"></i> <span>All Records</span></a></li>
                             {% endif %}
-
-                            {% if orders_url_name %}
-                            <li class="nav-item">
-                                <a class="nav-link {% if request.resolver_match.url_name == 'order-list' %}active{% endif %}"
-                                href="{% url orders_url_name %}">
-                                    <i class="fas fa-clipboard-list"></i> <span>Check Orders</span>
-                                    {% if pending_orders_count and pending_orders_count > 0 %}
-                                        <span class="badge bg-danger">{{ pending_orders_count }}</span>
-                                    {% endif %}
-                                </a>
-                            </li>
-                            {% endif %}
-
-
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/payments/' in request.path %}active{% endif %}"
-                                   href="{% url 'companies:company-payments' support_company.id %}">
-                                    <i class="fas fa-credit-card"></i> <span>Subscription</span>
-                                </a>
-                            </li>
-                            {% endif %}
-                        {% endif %}
-
-                        {# ---------- WORKSHOP (if client plan includes it) ---------- #}
-                        {% if support_company_subscription and support_company_subscription.is_active_subscription and support_company_subscription.plan.has_workshop %}
-                        <li class="nav-label">WORKSHOP</li>
-                        <li class="nav-item">
-                            <a class="nav-link {% if '/workshop/' in request.path and '/my-work/' not in request.path and '/jobs/new/' not in request.path %}active{% endif %}" href="{% url 'workshop:dashboard' %}">
-                                <i class="fas fa-tools"></i> <span>Workshop</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link {% if '/workshop/my-work/' in request.path %}active{% endif %}" href="{% url 'workshop:my-work' %}">
-                                <i class="fas fa-clipboard-list"></i> <span>My Work</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link {% if '/workshop/jobs/new/' in request.path %}active{% endif %}" href="{% url 'workshop:job-create' %}">
-                                <i class="fas fa-plus-circle"></i> <span>New Job</span>
-                            </a>
-                        </li>
-                        {% endif %}
-
-                        {# ---------- M-PESA SHOP (if client plan includes treasury) ---------- #}
-                        {% if support_company_subscription and support_company_subscription.is_active_subscription and support_company_subscription.plan.has_treasury %}
-                        <li class="nav-label">M-PESA SHOP</li>
-                        <li class="nav-item">
-                            <a class="nav-link {% if '/treasury/' in request.path and '/daily-record/' not in request.path %}active{% endif %}" href="{% url 'treasury:dashboard' support_company.id %}">
-                                <i class="fas fa-money-bill"></i> <span>M-Pesa</span>
-                                {% if unverified_daily_records_count and unverified_daily_records_count > 0 %}
-                                    <span class="badge bg-danger">{{ unverified_daily_records_count }}</span>
-                                {% endif %}
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link {% if '/treasury/daily-record/create/' in request.path %}active{% endif %}"
-                               href="{% url 'treasury:daily_record_create' support_company.id request.user.branch_id|default:1 %}">
-                                <i class="fas fa-plus-circle"></i> <span>New Record</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link {% if '/treasury/daily-record/list/' in request.path %}active{% endif %}"
-                               href="{% url 'treasury:daily_records_list' support_company.id request.user.branch_id|default:1 %}">
-                                <i class="fas fa-list"></i> <span>All Records</span>
-                            </a>
-                        </li>
-                        {% endif %}
-
-                    {# ============================================================ #}
-                    {# NORMAL MODE — ROLE-BASED MENU                                #}
-                    {# ============================================================ #}
-                    {% else %}
-
-                        {% if current_role == 'company_admin' or current_role == 'company_manager' or current_role == 'company_cashier' or current_role == 'company_agent' or current_role == 'stock_controller' or current_role == 'company_technician' or current_role == 'customer_care' or current_role == 'mpesa_agent' %}
-                            <!-- ============ WEBSITE MANAGEMENT (business-type agnostic) ============ -->
-                            {% if current_company and user.is_authenticated and is_custom_domain %}
-
-                                {% if manage_homepage_url_name %}
-                                    {% if current_role == 'company_admin' or current_role == 'customer_care' or current_role == 'stock_controller' %}
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if request.resolver_match.url_name == 'manage-homepage' %}active{% endif %}"
-                                        href="{% url manage_homepage_url_name %}">
-                                            <i class="fas fa-desktop"></i> <span>Set Website</span>
-                                        </a>
-                                    </li>
-                                    {% endif %}
-                                {% endif %}
-
-                                {% if orders_url_name %}
-                                <li class="nav-item">
-                                    <a class="nav-link {% if request.resolver_match.url_name == 'order-list' %}active{% endif %}"
-                                    href="{% url orders_url_name %}">
-                                        <i class="fas fa-clipboard-list"></i> <span>Check Orders</span>
-                                        {% if pending_orders_count > 0 %}
-                                            <span class="badge bg-danger">{{ pending_orders_count }}</span>
-                                        {% endif %}
-                                    </a>
-                                </li>
-                                {% endif %}
-
-                            {% endif %}
-                        {% endif %}
-
-                        <!-- ============ M-PESA SHOP ============ -->
-                        {% if current_role == 'company_admin' or current_role == 'company_manager' or current_role == 'customer_care' or current_role == 'mpesa_agent' %}
-                        {% if current_subscription and current_subscription.is_active_subscription and current_subscription.plan.has_treasury %}
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/treasury/' in request.path and '/daily-record/' not in request.path %}active{% endif %}"
-                                   href="{% url 'treasury:dashboard' current_company.id %}">
-                                    <i class="fas fa-money-bill"></i> <span>Mpesa Shop</span>
-                                    {% if current_role == 'company_admin' %}
-                                        {% if unverified_daily_records_count and unverified_daily_records_count > 0 %}
-                                            <span class="badge bg-danger"
-                                                  title="{{ unverified_daily_records_count }} unverified daily record{{ unverified_daily_records_count|pluralize }}">
-                                                {{ unverified_daily_records_count }}
-                                            </span>
-                                        {% endif %}
-                                    {% endif %}
-                                </a>
-                            </li>
-                            {% if current_role == 'mpesa_agent' or current_role == 'customer_care' %}
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/treasury/daily-record/create/' in request.path %}active{% endif %}"
-                                   href="{% url 'treasury:daily_record_create' current_company.id request.user.branch_id|default:1 %}">
-                                    <i class="fas fa-plus-circle"></i> <span>New Record</span>
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/treasury/daily-record/list/' in request.path %}active{% endif %}"
-                                   href="{% url 'treasury:daily_records_list' current_company.id request.user.branch_id|default:1 %}">
-                                    <i class="fas fa-list"></i> <span>All Records</span>
-                                </a>
-                            </li>
-                            {% endif %}
-                        {% endif %}
-                        {% endif %}
-
-                        <!-- ============ WORKSHOP ============ -->
-                        {% if current_role == 'company_admin' or current_role == 'company_technician' or current_role == 'customer_care' or current_role == 'stock_controller' %}
-                        {% if current_subscription and current_subscription.is_active_subscription and current_subscription.plan.has_workshop %}
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/workshop/' in request.path and '/my-work/' not in request.path and '/jobs/new/' not in request.path %}active{% endif %}"
-                                   href="{% url 'workshop:dashboard' %}">
-                                    <i class="fas fa-tools"></i> <span>Workshop</span>
-                                </a>
-                            </li>
-                        {% endif %}
-                        {% endif %}
-
-                        {% if current_role == 'company_technician' or current_role == 'customer_care' %}
-                        {% if current_subscription and current_subscription.is_active_subscription and current_subscription.plan.has_workshop %}
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/workshop/my-work/' in request.path %}active{% endif %}" href="{% url 'workshop:my-work' %}">
-                                    <i class="fas fa-clipboard-list"></i> <span>My Work</span>
-                                    {% if my_open_jobs_count and my_open_jobs_count > 0 %}
-                                        <span class="badge">{{ my_open_jobs_count }}</span>
-                                    {% endif %}
-                                </a>
-                            </li>
-                            <li class="nav-item">
-                                <a class="nav-link {% if '/workshop/jobs/new/' in request.path %}active{% endif %}" href="{% url 'workshop:job-create' %}">
-                                    <i class="fas fa-plus-circle"></i> <span>New Job</span>
-                                </a>
-                            </li>
-                        {% endif %}
-                        {% endif %}
-
-                        {% if user.is_authenticated %}
-                            {% if current_role == 'super_admin' or current_role == 'company_admin' or current_role == 'company_manager' or current_role == 'customer_care' or current_role == 'company_cashier' or current_role == 'company_agent' or current_role == 'stock_controller' %}
-                                {% if current_company and current_company.business_type %}
-                                    {% if 'epa' in current_company.business_type.name.lower or 'electronics' in current_company.business_type.name.lower %}
-                                    <li class="nav-label">SHOP MANAGEMENT</li>
-
-                                    {% if current_role == 'company_cashier' %}
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/pos/' in request.path %}active{% endif %}" href="/epa_shop/pos/">
-                                            <i class="fas fa-cash-register"></i> <span>POS</span>
-                                        </a>
-                                    </li>
-                                    {% endif %}
-
-                                    {% if current_role == 'company_agent' %}
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/sales/single/' in request.path %}active{% endif %}" href="/epa_shop/sales/single/">
-                                            <i class="fas fa-plus"></i> <span>New Sale</span>
-                                        </a>
-                                    </li>
-                                    {% endif %}
-
-                                    {% if current_role == 'company_manager' or current_role == 'super_admin' or current_role == 'company_agent' or current_role == 'stock_controller' or current_role == 'customer_care' %}
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/units/phones/' in request.path %}active{% endif %}" href="/epa_shop/units/phones/">
-                                            <i class="fas fa-mobile-alt"></i> <span>Mobiles</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/units/electronics/' in request.path %}active{% endif %}" href="/epa_shop/units/electronics/">
-                                            <i class="fas fa-laptop"></i> <span>Electronics</span>
-                                        </a>
-                                    </li>
-                                    {% endif %}
-
-                                    {% if current_role == 'company_admin' or current_role == 'company_manager' or current_role == 'company_cashier' or current_role == 'super_admin' or current_role == 'customer_care' or current_role == 'stock_controller' %}
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/sales/' in request.path and '/sales/single/' not in request.path %}active{% endif %}" href="/epa_shop/sales/">
-                                            <i class="fas fa-shopping-cart"></i> <span>Sales</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/products/' in request.path and '/restock/' not in request.path %}active{% endif %}" href="/epa_shop/products/">
-                                            <i class="fas fa-box"></i> <span>Products</span>
-                                        </a>
-                                    </li>
-
-                                    {% if company %}
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/losses/' in request.path %}active{% endif %}"
-                                           href="{% url 'losses:loss_list_entry' company.id %}?status=pending">
-                                            <i class="fas fa-exclamation-triangle"></i> <span>Returns</span>
-                                            {% if current_role == 'company_admin' or current_role == 'super_admin' %}
-                                                {% if pending_losses_count and pending_losses_count > 0 %}
-                                                    <span class="badge bg-danger">{{ pending_losses_count }}</span>
-                                                {% endif %}
-                                            {% endif %}
-                                        </a>
-                                    </li>
-                                    {% endif %}
-                                    {% endif %}
-
-                                    {% if current_role == 'company_admin' or current_role == 'super_admin' or current_role == 'stock_controller' or current_role == 'customer_care' %}
-                                    <li class="nav-label">STORE MANAGEMENT</li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if request.path == '/epa_shop/inventory/' %}active{% endif %}" href="/epa_shop/inventory/">
-                                            <i class="fas fa-warehouse"></i> <span>Inventory</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/units/' in request.path and '/phones/' not in request.path and '/electronics/' not in request.path %}active{% endif %}" href="/epa_shop/units/">
-                                            <i class="fas fa-barcode"></i> <span>All Units</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/inventory/low-stock/' in request.path %}active{% endif %}" href="/epa_shop/inventory/low-stock/">
-                                            <i class="fas fa-exclamation-triangle"></i> <span>Low Stock</span>
-                                            {% if sidebar_low_stock_count > 0 %}
-                                                <span class="badge bg-danger"
-                                                      title="{{ sidebar_low_stock_count }} item{{ sidebar_low_stock_count|pluralize }} below minimum stock">
-                                                    {{ sidebar_low_stock_count }}
-                                                </span>
-                                            {% endif %}
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/inventory/movement/' in request.path %}active{% endif %}" href="/epa_shop/inventory/movement/">
-                                            <i class="fas fa-history"></i> <span>Movements</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/inventory/stock-restock/' in request.path or '/restock/' in request.path %}active{% endif %}" href="/epa_shop/inventory/stock-restock/">
-                                            <i class="fas fa-boxes"></i> <span>Stock Restock</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/inventory/bulk-transfer/' in request.path %}active{% endif %}" href="/epa_shop/inventory/bulk-transfer/">
-                                            <i class="fas fa-exchange-alt"></i> <span>Bulk Transfer</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/categories/' in request.path %}active{% endif %}" href="/epa_shop/categories/">
-                                            <i class="fas fa-tags"></i> <span>Categories</span>
-                                        </a>
-                                    </li>
-                                    {% endif %}
-
-                                    {% if current_role == 'company_admin' or current_role == 'super_admin' %}
-                                    <li class="nav-label">USERS MANAGEMENT</li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/customers/' in request.path %}active{% endif %}" href="{% url 'epa_shop:customer-list' %}">
-                                            <i class="fas fa-users"></i> <span>Customers</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/staff/' in request.path %}active{% endif %}" href="{% url 'accounts:staff-list' %}">
-                                            <i class="fas fa-users"></i> <span>Staff</span>
-                                        </a>
-                                    </li>
-                                    {% if company %}
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if request.resolver_match.url_name == 'company-join-requests' %}active{% endif %}"
-                                           href="{% url 'companies:company-join-requests' company.id %}">
-                                            <i class="fas fa-user-plus"></i> <span>Staff Join</span>
-                                            {% if pending_join_requests_count and pending_join_requests_count > 0 %}
-                                                <span class="badge bg-danger">{{ pending_join_requests_count }}</span>
-                                            {% endif %}
-                                        </a>
-                                    </li>
-                                    {% endif %}
-
-                                    <li class="nav-label">COMPANY SETTINGS</li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if 'company-branch' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'companies:company-branches' %}">
-                                            <i class="fas fa-building"></i> <span>Branches</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/epa_shop/finance/' in request.path %}active{% endif %}" href="/epa_shop/finance/">
-                                            <i class="fas fa-coins"></i> <span>Finance</span>
-                                        </a>
-                                    </li>
-                                    <li class="nav-item">
-                                        <a class="nav-link {% if '/companies/settings/' in request.path %}active{% endif %}" href="/companies/settings/">
-                                            <i class="fas fa-gear"></i> <span>Settings</span>
-                                        </a>
-                                    </li>
-                                    {% endif %}
-                                    {% endif %}
+                        {% else %}
+                            {% if current_subscription and current_subscription.is_active_subscription and current_subscription.plan.has_treasury %}
+                                <li class="nav-label">M-PESA SHOP</li>
+                                <li class="nav-item"><a class="nav-link {% if '/treasury/' in request.path and '/daily-record/' not in request.path %}active{% endif %}" href="{% url 'treasury:dashboard' current_company.id %}"><i class="fas fa-money-bill"></i> <span>Mpesa Shop</span>{% if current_role == 'company_admin' %}{% if unverified_daily_records_count and unverified_daily_records_count > 0 %}<span class="badge bg-danger">{{ unverified_daily_records_count }}</span>{% endif %}{% endif %}</a></li>
+                                {% if current_role == 'mpesa_agent' or current_role == 'customer_care' %}
+                                <li class="nav-item"><a class="nav-link {% if '/treasury/daily-record/create/' in request.path %}active{% endif %}" href="{% url 'treasury:daily_record_create' current_company.id request.user.branch_id|default:1 %}"><i class="fas fa-plus-circle"></i> <span>New Record</span></a></li>
+                                <li class="nav-item"><a class="nav-link {% if '/treasury/daily-record/list/' in request.path %}active{% endif %}" href="{% url 'treasury:daily_records_list' current_company.id request.user.branch_id|default:1 %}"><i class="fas fa-list"></i> <span>All Records</span></a></li>
                                 {% endif %}
                             {% endif %}
                         {% endif %}
-
                     {% endif %}
 
-                    {# ============================================================ #}
-                    {# SUPER ADMIN — SYSTEM MANAGEMENT LINKS (hidden in support mode) #}
-                    {# ============================================================ #}
+                    {# ============================================ #}
+                    {# 3. WORKSHOP                                  #}
+                    {# ============================================ #}
+                    {% if current_role in "company_admin company_technician customer_care stock_controller" or is_support_mode %}
+                        {% if is_support_mode %}
+                            {% if support_company_subscription and support_company_subscription.is_active_subscription and support_company_subscription.plan.has_workshop %}
+                                <li class="nav-label">WORKSHOP</li>
+                                <li class="nav-item"><a class="nav-link {% if '/workshop/' in request.path and '/my-work/' not in request.path and '/jobs/new/' not in request.path %}active{% endif %}" href="{% url 'workshop:dashboard' %}"><i class="fas fa-tools"></i> <span>Workshop</span></a></li>
+                                <li class="nav-item"><a class="nav-link {% if '/workshop/my-work/' in request.path %}active{% endif %}" href="{% url 'workshop:my-work' %}"><i class="fas fa-clipboard-list"></i> <span>My Work</span></a></li>
+                                <li class="nav-item"><a class="nav-link {% if '/workshop/jobs/new/' in request.path %}active{% endif %}" href="{% url 'workshop:job-create' %}"><i class="fas fa-plus-circle"></i> <span>New Job</span></a></li>
+                            {% endif %}
+                        {% else %}
+                            {% if current_subscription and current_subscription.is_active_subscription and current_subscription.plan.has_workshop %}
+                                <li class="nav-label">WORKSHOP</li>
+                                <li class="nav-item"><a class="nav-link {% if '/workshop/' in request.path and '/my-work/' not in request.path and '/jobs/new/' not in request.path %}active{% endif %}" href="{% url 'workshop:dashboard' %}"><i class="fas fa-tools"></i> <span>Workshop</span></a></li>
+                                {% if current_role == 'company_technician' or current_role == 'customer_care' %}
+                                <li class="nav-item"><a class="nav-link {% if '/workshop/my-work/' in request.path %}active{% endif %}" href="{% url 'workshop:my-work' %}"><i class="fas fa-clipboard-list"></i> <span>My Work</span>{% if my_open_jobs_count and my_open_jobs_count > 0 %}<span class="badge">{{ my_open_jobs_count }}</span>{% endif %}</a></li>
+                                <li class="nav-item"><a class="nav-link {% if '/workshop/jobs/new/' in request.path %}active{% endif %}" href="{% url 'workshop:job-create' %}"><i class="fas fa-plus-circle"></i> <span>New Job</span></a></li>
+                                {% endif %}
+                            {% endif %}
+                        {% endif %}
+                    {% endif %}
+
+                    {# ============================================ #}
+                    {# 4. SHOP MANAGEMENT (POS, Sales, Orders, etc) #}
+                    {# ============================================ #}
+                    {% if current_company and current_company.business_type %}
+                        {% if 'epa' in current_company.business_type.name.lower or 'electronics' in current_company.business_type.name.lower %}
+                            
+                            {% if current_role in "company_admin company_manager customer_care company_cashier company_agent stock_controller super_admin" or is_support_mode %}
+                            <li class="nav-label">SHOP MANAGEMENT</li>
+                            
+                            {# POS & New Order / Sale #}
+                            {% if current_role in "company_cashier company_admin super_admin" or is_support_mode %}
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/pos/' in request.path %}active{% endif %}" href="/epa_shop/pos/"><i class="fas fa-cash-register"></i> <span>Shop POS</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/orders/create/' in request.path %}active{% endif %}" href="/epa_shop/orders/create/"><i class="fas fa-cart-plus"></i> <span>New Order</span></a></li>
+                            {% endif %}
+                            {% if current_role in "company_agent company_admin super_admin" or is_support_mode %}
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/sales/single/' in request.path %}active{% endif %}" href="/epa_shop/sales/single/"><i class="fas fa-plus"></i> <span>New Sale</span></a></li>
+                            {% endif %}
+
+                            {# Mobiles & Electronics #}
+                            {% if current_role in "company_manager super_admin company_agent stock_controller customer_care" or is_support_mode %}
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/units/phones/' in request.path %}active{% endif %}" href="/epa_shop/units/phones/"><i class="fas fa-mobile-alt"></i> <span>Mobiles</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/units/electronics/' in request.path %}active{% endif %}" href="/epa_shop/units/electronics/"><i class="fas fa-laptop"></i> <span>Electronics</span></a></li>
+                            {% endif %}
+
+                            {# Sales & Staff Orders & Customers & Products #}
+                            {% if current_role in "company_admin company_manager company_cashier customer_care stock_controller super_admin" or is_support_mode %}
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/sales/' in request.path and '/single/' not in request.path and '/orders/' not in request.path %}active{% endif %}" href="/epa_shop/sales/"><i class="fas fa-shopping-cart"></i> <span>Shop Sales</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/orders/' in request.path and '/create/' not in request.path %}active{% endif %}" href="/epa_shop/orders/"><i class="fas fa-clipboard-list"></i> <span>Staff Orders</span>{% if orders_pending_count and orders_pending_count > 0 %}<span class="badge bg-warning text-dark">{{ orders_pending_count }}</span>{% endif %}</a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/products/' in request.path and '/restock/' not in request.path %}active{% endif %}" href="/epa_shop/products/"><i class="fas fa-box"></i> <span>Products</span></a></li>
+                            
+                            {% if company or support_company %}
+                            <li class="nav-item"><a class="nav-link {% if '/losses/' in request.path %}active{% endif %}" href="{% url 'losses:loss_list_entry' support_company.id|default:company.id %}?status=pending"><i class="fas fa-exclamation-triangle"></i> <span>Returns</span>{% if pending_losses_count and pending_losses_count > 0 %}<span class="badge bg-danger">{{ pending_losses_count }}</span>{% endif %}</a></li>
+                            {% endif %}
+                            {% endif %}
+                            
+                            {# Client Orders & Set Website #}
+                            {% if current_role in "company_admin company_manager company_cashier customer_care" or is_support_mode %}
+                                {% if orders_url_name %}
+                                <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'order-list' %}active{% endif %}" href="{% url orders_url_name %}"><i class="fas fa-globe"></i> <span> Self Orders</span>{% if pending_orders_count > 0 %}<span class="badge bg-danger">{{ pending_orders_count }}</span>{% endif %}</a></li>
+                                {% endif %}
+                            {% endif %}
+                            {% endif %}
+
+                            {# STORE MANAGEMENT #}
+                            {% if current_role in "company_admin super_admin stock_controller customer_care" or is_support_mode %}
+                            <li class="nav-label">STORE MANAGEMENT</li>
+                            <li class="nav-item"><a class="nav-link {% if request.path == '/epa_shop/inventory/' %}active{% endif %}" href="/epa_shop/inventory/"><i class="fas fa-warehouse"></i> <span>Inventory</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/categories/' in request.path %}active{% endif %}" href="/epa_shop/categories/"><i class="fas fa-tags"></i> <span>Categories</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/units/' in request.path and '/phones/' not in request.path and '/electronics/' not in request.path %}active{% endif %}" href="/epa_shop/units/"><i class="fas fa-barcode"></i> <span>All Units</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/inventory/low-stock/' in request.path %}active{% endif %}" href="/epa_shop/inventory/low-stock/"><i class="fas fa-exclamation-triangle"></i> <span>Low Stock</span>{% if sidebar_low_stock_count > 0 %}<span class="badge bg-danger" title="{{ sidebar_low_stock_count }} item{{ sidebar_low_stock_count|pluralize }} below minimum stock">{{ sidebar_low_stock_count }}</span>{% endif %}</a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/inventory/movement/' in request.path %}active{% endif %}" href="/epa_shop/inventory/movement/"><i class="fas fa-history"></i> <span>Movements</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/inventory/stock-restock/' in request.path or '/restock/' in request.path %}active{% endif %}" href="/epa_shop/inventory/stock-restock/"><i class="fas fa-boxes"></i> <span>Stock Restock</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/inventory/bulk-transfer/' in request.path %}active{% endif %}" href="/epa_shop/inventory/bulk-transfer/"><i class="fas fa-exchange-alt"></i> <span>Bulk Transfer</span></a></li>
+                            {% endif %}
+
+                            {# MANAGEMENTS #}
+                            {% if current_role in "company_admin super_admin stock_controller customer_care" or is_support_mode %}
+                            <li class="nav-label">MANAGEMENTS</li>
+                            <li class="nav-item"><a class="nav-link {% if 'company-branch' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'companies:company-branches' %}"><i class="fas fa-building"></i> <span>Branches</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/customers/' in request.path %}active{% endif %}" href="{% url 'epa_shop:customer-list' %}"><i class="fas fa-users"></i> <span>Customers</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/staff/' in request.path %}active{% endif %}" href="{% url 'accounts:staff-list' %}"><i class="fas fa-users"></i> <span>Employees</span></a></li>
+                            {% if company or support_company %}
+                            <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'company-join-requests' %}active{% endif %}" href="{% url 'companies:company-join-requests' support_company.id|default:company.id %}"><i class="fas fa-user-plus"></i> <span>Staff Join</span>{% if pending_join_requests_count and pending_join_requests_count > 0 %}<span class="badge bg-danger">{{ pending_join_requests_count }}</span>{% endif %}</a></li>
+                            {% endif %}
+                            {% if manage_homepage_url_name %}
+                            <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'manage-homepage' %}active{% endif %}" href="{% url manage_homepage_url_name %}"><i class="fas fa-desktop"></i> <span>Set Website</span></a></li>
+                            {% endif %}
+                            {% endif %}
+
+                            {# FINANCE & SETTINGS #}
+                            {% if current_role in "company_admin super_admin" or is_support_mode %}
+                            <li class="nav-label">FINANCE & SETTINGS</li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/finance/' in request.path %}active{% endif %}" href="/epa_shop/finance/"><i class="fas fa-coins"></i> <span>Finance</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/companies/settings/' in request.path %}active{% endif %}" href="/companies/settings/"><i class="fas fa-gear"></i> <span>Settings</span></a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/payments/' in request.path %}active{% endif %}" href="{% url 'companies:company-payments' support_company.id|default:current_company.id %}"><i class="fas fa-credit-card"></i> <span>Subscription</span></a></li>
+                            {% endif %}
+
+                        {% endif %}
+                    {% endif %}
+
+                    {# ============================================ #}
+                    {# 5. SUPER ADMIN SYSTEM LINKS                  #}
+                    {# ============================================ #}
                     {% if user.is_authenticated and current_role == 'super_admin' and not is_support_mode %}
-                    <li class="nav-item">
-                        <a class="nav-link {% if '/support/' in request.path %}active{% endif %}" href="{% url 'support-selector' %}">
-                            <i class="fas fa-headset"></i> <span>Support</span>
-                        </a>
-                    </li>
-
-                    <li class="nav-item">
-                        <a class="nav-link {% if '/hub/feedback/' in request.path %}active{% endif %}" href="{% url 'admin_contact_messages' %}">
-                            <i class="fas fa-inbox"></i> <span>Notifications</span>
-                            {% if unread_messages_count and unread_messages_count > 0 %}
-                                <span class="badge bg-danger">{{ unread_messages_count }}</span>
-                            {% endif %}
-                        </a>
-                    </li>
-
-                    <li class="nav-item">
-                        <a class="nav-link {% if '/companies/applications/' in request.path %}active{% endif %}" href="{% url 'companies:company-application-list' %}">
-                            <i class="fas fa-file-signature"></i>
-                            <span>Applications</span>
-                            {% if pending_applications_count and pending_applications_count > 0 %}
-                                <span class="badge bg-danger">{{ pending_applications_count }}</span>
-                            {% endif %}
-                        </a>
-                    </li>
+                    <li class="nav-item"><a class="nav-link {% if '/support/' in request.path %}active{% endif %}" href="{% url 'support-selector' %}"><i class="fas fa-headset"></i> <span>Support</span></a></li>
+                    <li class="nav-item"><a class="nav-link {% if '/hub/feedback/' in request.path %}active{% endif %}" href="{% url 'admin_contact_messages' %}"><i class="fas fa-inbox"></i> <span>Notifications</span>{% if unread_messages_count and unread_messages_count > 0 %}<span class="badge bg-danger">{{ unread_messages_count }}</span>{% endif %}</a></li>
+                    <li class="nav-item"><a class="nav-link {% if '/companies/applications/' in request.path %}active{% endif %}" href="{% url 'companies:company-application-list' %}"><i class="fas fa-file-signature"></i> <span>Applications</span>{% if pending_applications_count and pending_applications_count > 0 %}<span class="badge bg-danger">{{ pending_applications_count }}</span>{% endif %}</a></li>
 
                     <li class="nav-label">Site Management</li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if '/business_types/' in request.path %}active{% endif %}" href="/business-types/">
-                            <i class="fas fa-tags"></i> <span>Business</span>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if '/plans/' in request.path %}active{% endif %}" href="/plans/">
-                            <i class="fas fa-dollar-sign"></i> <span>Plans</span>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if request.path == '/companies/' or request.path == '/companies' %}active{% endif %}" href="/companies/">
-                            <i class="fas fa-building"></i> <span>Vendors</span>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if '/manage/users/' in request.path %}active{% endif %}" href="{% url 'accounts:user-list' %}">
-                            <i class="fas fa-users"></i> <span>Users</span>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if '/reports/' in request.path %}active{% endif %}" href="/reports/">
-                            <i class="fas fa-file-alt"></i> <span>Reports</span>
-                        </a>
-                    </li>
+                    <li class="nav-item"><a class="nav-link {% if '/business_types/' in request.path %}active{% endif %}" href="/business-types/"><i class="fas fa-tags"></i> <span>Business</span></a></li>
+                    <li class="nav-item"><a class="nav-link {% if '/plans/' in request.path %}active{% endif %}" href="/plans/"><i class="fas fa-dollar-sign"></i> <span>Plans</span></a></li>
+                    <li class="nav-item"><a class="nav-link {% if request.path == '/companies/' or request.path == '/companies' %}active{% endif %}" href="/companies/"><i class="fas fa-building"></i> <span>Vendors</span></a></li>
+                    <li class="nav-item"><a class="nav-link {% if '/manage/users/' in request.path %}active{% endif %}" href="{% url 'accounts:user-list' %}"><i class="fas fa-users"></i> <span>Users</span></a></li>
+                    <li class="nav-item"><a class="nav-link {% if '/reports/' in request.path %}active{% endif %}" href="/reports/"><i class="fas fa-file-alt"></i> <span>Reports</span></a></li>
 
                     <li class="nav-label">Site Administration</li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="/admin/">
-                            <i class="fas fa-tag"></i> <span>Admin Panel</span>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if request.path == '/settings/' %}active{% endif %}" href="/settings/">
-                            <i class="fas fa-cog"></i> <span>Site Settings</span>
-                            {% if pending_payments_count %}
-                            <span class="notif-badge"
-                                  title="{{ pending_payments_count }} pending payment{{ pending_payments_count|pluralize }} to verify">
-                                {{ pending_payments_count }}
-                            </span>
-                            {% endif %}
-                        </a>
-                    </li>
+                    <li class="nav-item"><a class="nav-link" href="/admin/"><i class="fas fa-tag"></i> <span>Admin Panel</span></a></li>
+                    <li class="nav-item"><a class="nav-link {% if request.path == '/settings/' %}active{% endif %}" href="/settings/"><i class="fas fa-cog"></i> <span>Site Settings</span>{% if pending_payments_count %}<span class="notif-badge" title="{{ pending_payments_count }} pending payment{{ pending_payments_count|pluralize }} to verify">{{ pending_payments_count }}</span>{% endif %}</a></li>
                     {% endif %}
-
-                    {# ============================================================ #}
-                    {# COMPANY SUBSCRIPTION — for company_admin in normal mode only #}
-                    {# ============================================================ #}
-                    {% if not is_support_mode %}
-                        {% if current_company and current_role == 'company_admin' %}
-                        <li class="nav-item">
-                            <a class="nav-link {% if '/payments/' in request.path %}active{% endif %}"
-                               href="{% url 'companies:company-payments' current_company.id %}">
-                                <i class="fas fa-credit-card"></i> <span>Subscriptions</span>
-                            </a>
-                        </li>
-                        {% endif %}
-                    {% endif %}
-
-                    {% if current_role == 'guest' %}
-                    <li class="nav-label">Home</li>
-                    <li class="nav-item">
-                        <a class="nav-link {% if '/no-access/' in request.path %}active{% endif %}" href="/no-access/">
-                            <i class="fas fa-question-circle"></i> <span>Support</span>
-                        </a>
-                    </li>
-                    {% endif %}
-
+                    
                 </ul>
             </nav>
         </div>
@@ -1585,10 +706,9 @@
     </aside>
     {% endif %}
 
-
-    <!-- ============================================
-    MAIN CONTENT
-    ============================================ -->
+    <!-- ============================================ -->
+    <!-- MAIN CONTENT                                 -->
+    <!-- ============================================ -->
     <div class="main-content{% if is_embed %} no-sidebar{% endif %}" id="mainContent">
 
         {% if is_support_mode and support_company %}
@@ -1597,14 +717,11 @@
                 <div class="support-mode-left">
                     <i class="fas fa-headset"></i>
                     <span class="support-mode-title">SUPPORT MODE</span>
-                    <span class="support-mode-company">
-                        Viewing as: <strong>{{ support_company.display_name|default:support_company.name }}</strong>
-                    </span>
+                    <span class="support-mode-company">Viewing as: <strong>{{ support_company.display_name|default:support_company.name }}</strong></span>
                 </div>
                 <div class="support-mode-right">
                     <span class="support-mode-timer" id="supportTimer">
-                        <i class="fas fa-clock"></i>
-                        <span id="supportElapsed">00:00</span>
+                        <i class="fas fa-clock"></i> <span id="supportElapsed">00:00</span>
                     </span>
                     <a href="{% url 'support-exit' %}" class="support-exit-btn">
                         <i class="fas fa-sign-out-alt"></i> Exit Support Mode
@@ -1615,14 +732,10 @@
         {% endif %}
 
         {% if not is_embed %}
-        <!-- ============================================
-        TOP NAVBAR
-        ============================================ -->
+        <!-- TOP NAVBAR -->
         <nav class="top-navbar">
             <div class="d-flex align-items-center gap-3">
-                <button class="sidebar-toggle-mobile" id="sidebarToggleMobile">
-                    <i class="fas fa-bars"></i>
-                </button>
+                <button class="sidebar-toggle-mobile" id="sidebarToggleMobile"><i class="fas fa-bars"></i></button>
                 <div class="page-title">
                     {% block page_title %}{% endblock %}
                     <small>{% block page_subtitle %}{% endblock %}</small>
@@ -1631,49 +744,33 @@
 
             <div class="navbar-actions">
                 {% if user.is_authenticated and current_role == 'super_admin' and not is_support_mode %}
-                <a href="{{ system_website_url|default:'/' }}"
-                   class="user-profile text-decoration-none me-2"
-                   title="Go to system website"
-                   rel="noopener">
+                <a href="{{ system_website_url|default:'/' }}" class="user-profile text-decoration-none me-2" title="Go to system website" rel="noopener">
                     <i class="fas fa-globe" style="font-size: 1.1rem; color: #ffffff;"></i>
                     <div class="d-none d-sm-block fw-bold" style="font-size: 0.9rem; color: #ffffff;">Website</div>
                 </a>
                 {% endif %}
 
                 {% if current_company %}
-                <a href="/"
-                   class="user-profile text-decoration-none me-2"
-                   title="Go to {{ current_company.display_name }} website"
-                   rel="noopener">
+                <a href="/" class="user-profile text-decoration-none me-2" title="Go to {{ current_company.display_name }} website" rel="noopener">
                     <i class="fas fa-globe" style="font-size: 1.1rem; color: #fff;"></i>
                     <div class="d-none d-sm-block fw-bold" style="font-size: 0.9rem; color: #fff;">Website</div>
                 </a>
 
-                {% if user.is_authenticated and current_role == 'company_admin' or current_role == 'company_manager' or current_role == 'customer_care' %}
-                <a href="{% url 'notification_center' %}"
-                   class="user-profile text-decoration-none position-relative me-2"
-                   title="View Notifications">
+                {% if user.is_authenticated and current_role in "company_admin company_manager customer_care" %}
+                <a href="{% url 'notification_center' %}" class="user-profile text-decoration-none position-relative me-2" title="View Notifications">
                     <i class="fas fa-bell" style="font-size: 1.1rem; color: #fff;"></i>
                     {% if total_notifications_count and total_notifications_count > 0 %}
-                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger"
-                              style="border: 2px solid #000; font-size: 10px; padding: 3px 6px; transform: translate(-50%, -50%) !important;">
-                            {{ total_notifications_count }}
-                        </span>
+                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="border: 2px solid #000; font-size: 10px; padding: 3px 6px; transform: translate(-50%, -50%) !important;">{{ total_notifications_count }}</span>
                     {% endif %}
                 </a>
                 {% endif %}
                 {% endif %}
 
                 {% if not is_custom_domain and user.is_authenticated and current_role == 'super_admin' and not is_support_mode %}
-                <a href="{% url 'notification_center' %}"
-                   class="user-profile text-decoration-none position-relative me-2"
-                   title="View System Notifications">
+                <a href="{% url 'notification_center' %}" class="user-profile text-decoration-none position-relative me-2" title="View System Notifications">
                     <i class="fas fa-bell" style="font-size: 1.1rem; color: #fff;"></i>
                     {% if total_notifications_count and total_notifications_count > 0 %}
-                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger"
-                              style="border: 2px solid #000; font-size: 10px; padding: 3px 6px; transform: translate(-50%, -50%) !important;">
-                            {{ total_notifications_count }}
-                        </span>
+                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger" style="border: 2px solid #000; font-size: 10px; padding: 3px 6px; transform: translate(-50%, -50%) !important;">{{ total_notifications_count }}</span>
                     {% endif %}
                 </a>
                 {% endif %}
@@ -1694,20 +791,14 @@
                 </a>
 
                 <ul class="dropdown-menu dropdown-menu-end" style="border: 2px solid #000000; border-radius: 4px;">
-                    <li><span class="dropdown-item-text">
-                        <strong style="color: #000000;">{{ user.first_name|default:user.username }}</strong>
-                    </span></li>
+                    <li><span class="dropdown-item-text"><strong style="color: #000000;">{{ user.first_name|default:user.username }}</strong></span></li>
                     <li><hr class="dropdown-divider" style="border-top: 2px solid #000000;"></li>
-                    <li><a class="dropdown-item" href="/profile/" style="color: #000000; font-weight: 500;">
-                        <i class="fas fa-user-circle"></i> Profile
-                    </a></li>
+                    <li><a class="dropdown-item" href="/profile/" style="color: #000000; font-weight: 500;"><i class="fas fa-user-circle"></i> Profile</a></li>
                     <li><hr class="dropdown-divider" style="border-top: 2px solid #000000;"></li>
                     <li>
                         <form method="post" action="{% url 'web_accounts:logout' %}" class="m-0 p-0">
                             {% csrf_token %}
-                            <button type="submit" class="dropdown-item text-danger" style="font-weight: 600; background: none; border: none; width: 100%; text-align: left; padding: 0.25rem 1rem;">
-                                <i class="fas fa-sign-out-alt"></i> Logout
-                            </button>
+                            <button type="submit" class="dropdown-item text-danger" style="font-weight: 600; background: none; border: none; width: 100%; text-align: left; padding: 0.25rem 1rem;"><i class="fas fa-sign-out-alt"></i> Logout</button>
                         </form>
                     </li>
                 </ul>
@@ -1715,9 +806,7 @@
         </nav>
         {% endif %}
 
-        <!-- ============================================
-        CONTENT AREA
-        ============================================ -->
+        <!-- CONTENT AREA -->
         <div class="content-area{% if is_embed %} embed-area{% endif %}">
             {% if not is_embed and messages %}
             <script id="django-messages-data" type="application/json">
@@ -1734,15 +823,11 @@
 
             <div id="appMessageModal" class="app-msg-overlay" aria-hidden="true">
                 <div class="app-msg-dialog" role="alertdialog" aria-modal="true" aria-labelledby="appMessageTitle">
-                    <div class="app-msg-icon" id="appMessageIcon">
-                        <i class="fas fa-info-circle"></i>
-                    </div>
+                    <div class="app-msg-icon" id="appMessageIcon"><i class="fas fa-info-circle"></i></div>
                     <h4 class="app-msg-title" id="appMessageTitle">Notice</h4>
                     <div class="app-msg-body" id="appMessageBody"></div>
                     <div class="app-msg-actions">
-                        <button type="button" class="app-msg-close" onclick="closeAppMessage()">
-                            <i class="fas fa-check"></i> OK
-                        </button>
+                        <button type="button" class="app-msg-close" onclick="closeAppMessage()"><i class="fas fa-check"></i> OK</button>
                     </div>
                 </div>
             </div>
@@ -1750,9 +835,7 @@
             {% block content %}{% endblock %}
         </div>
 
-        <!-- ============================================
-        FOOTER
-        ============================================ -->
+        <!-- FOOTER -->
         {% if not is_embed %}
         <footer class="footer">
             <div class="copyright">
@@ -1764,20 +847,15 @@
                 {% endif %}
             </div>
             <div class="powered-by">
-                Powered by
-                <a href="{{ system_website_url|default:'/' }}"
-                   target="_blank" rel="noopener">
-                    {{ system_name|default:"RonoSystems" }}
-                </a>
+                Powered by <a href="{{ system_website_url|default:'/' }}" target="_blank" rel="noopener">{{ system_name|default:"RonoSystems" }}</a>
             </div>
         </footer>
         {% endif %}
     </div>
 
     <!-- ============================================ -->
-    <!-- JAVASCRIPT                                    -->
+    <!-- JAVASCRIPT                                   -->
     <!-- ============================================ -->
-
     <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
     <script src="{% static 'vendor/chartjs/chart.umd.min.js' %}"></script>
 
@@ -1792,18 +870,9 @@
                 backing = window.localStorage;
             } catch (e) { backing = null; }
             return {
-                get(key) {
-                    try { return backing ? backing.getItem(key) : (memory[key] ?? null); }
-                    catch (e) { return memory[key] ?? null; }
-                },
-                set(key, value) {
-                    try { if (backing) backing.setItem(key, value); else memory[key] = value; }
-                    catch (e) { memory[key] = value; }
-                },
-                remove(key) {
-                    try { if (backing) backing.removeItem(key); else delete memory[key]; }
-                    catch (e) { delete memory[key]; }
-                }
+                get(key) { try { return backing ? backing.getItem(key) : (memory[key] ?? null); } catch (e) { return memory[key] ?? null; } },
+                set(key, value) { try { if (backing) backing.setItem(key, value); else memory[key] = value; } catch (e) { memory[key] = value; } },
+                remove(key) { try { if (backing) backing.removeItem(key); else delete memory[key]; } catch (e) { delete memory[key]; } }
             };
         })();
 
@@ -1845,9 +914,7 @@
                 if (savedScroll !== null) wrapper.scrollTop = parseInt(savedScroll, 10) || 0;
                 var activeLink = wrapper.querySelector('.nav-link.active');
                 if (activeLink) {
-                    setTimeout(function () {
-                        activeLink.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                    }, 50);
+                    setTimeout(function () { activeLink.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 50);
                 }
                 var saveTimer = null;
                 wrapper.addEventListener('scroll', function () {

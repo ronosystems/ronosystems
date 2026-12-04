@@ -8,6 +8,7 @@ from . import category_views
 from . import inventory_views
 from . import finance_views
 from . import customer_views
+from . import orders_views
 
 
 
@@ -148,4 +149,15 @@ urlpatterns = [
     path('customers/<int:pk>/edit/', customer_views.customer_update, name='customer-update'),
     path('customers/<int:pk>/delete/', customer_views.customer_delete, name='customer-delete'),
     path('customers/<int:pk>/', customer_views.customer_detail, name='customer-detail'),
+
+    path('orders/', orders_views.order_list, name='epa-orders'),
+    path('orders/create/', orders_views.order_create, name='epa-order-create'),
+    path('orders/process/', orders_views.order_process, name='epa-order-process'),
+    path('orders/search-products/', orders_views.order_search_products, name='epa-order-search-products'),
+    path('orders/lookup/', orders_views.order_lookup_by_code, name='epa-order-lookup'),
+    path('orders/drafts/save/', orders_views.order_save_draft, name='epa-order-draft-save'),
+    path('orders/drafts/', orders_views.order_list_drafts, name='epa-order-drafts'),
+    path('orders/drafts/', orders_views.order_list_drafts, name='epa-order-draft-list'),
+    path('orders/drafts/save/', orders_views.order_save_draft, name='epa-order-draft-save'),
+    path('orders/drafts/<int:draft_id>/delete/', orders_views.order_delete_draft, name='epa-order-draft-delete'),
 ]

@@ -23,8 +23,6 @@ from .models import DiscontinuedProduct, BranchStock
 User = get_user_model()
 
 
-
-
 # ============================================
 # LIVE STOCK HELPERS
 # ============================================
@@ -54,9 +52,13 @@ def _live_stock_for(product, product_type):
     return product.total_quantity_in_stock
 
 
-LOW_STOCK_MAX = 5      # 1 to 5 is Low
-MEDIUM_STOCK_MAX = 19  # 6 to 19 is Medium
-GOOD_STOCK_MAX = 50    # 20 to 50 is Good (we cap at 50 so the page doesn't load 10,000 items)
+# ============================================
+# THRESHOLDS (Fixed: Added LOW_STOCK_THRESHOLD)
+# ============================================
+LOW_STOCK_THRESHOLD = 2  # Default minimum stock level fallback
+LOW_STOCK_MAX = 5        # 1 to 5 is Low
+MEDIUM_STOCK_MAX = 19    # 6 to 19 is Medium
+GOOD_STOCK_MAX = 50      # 20 to 50 is Good (we cap at 50 so the page doesn't load 10,000 items)
 
 
 # ============================================

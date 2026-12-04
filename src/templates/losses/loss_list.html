@@ -149,7 +149,7 @@
     .stat-count.green-bg { background: #d4edda; color: #155724; }
 
     /* ============================================
-       SCANNER BAR
+       SCANNER & ACTION BAR
     ============================================ */
     .scanner-bar {
         border: 2px dashed #87CEEB;
@@ -166,9 +166,10 @@
         color: #6c757d;
         margin-bottom: 6px;
     }
+    /* Adjusted grid to hold input, Open button, and NEW Record button */
     .scanner-bar .scanner-row {
         display: grid;
-        grid-template-columns: 1fr auto;
+        grid-template-columns: 1fr auto auto;
         gap: 8px;
     }
     .scanner-bar .form-control {
@@ -192,6 +193,10 @@
         height: 40px;
         white-space: nowrap;
         padding: 0 16px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
     }
     .scanner-status {
         font-size: 0.78rem;
@@ -407,7 +412,6 @@
        RESPONSIVE — MOBILE (≤768px)
     ============================================ */
     @media (max-width: 768px) {
-        /* Stats — still 3 in one row */
         .stats-grid {
             grid-template-columns: repeat(3, 1fr);
             gap: 6px;
@@ -428,25 +432,24 @@
         .stat-line-total,
         .stat-line-count { padding-top: 3px; margin-top: 1px; }
 
-        /* Scanner */
         .scanner-bar {
             padding: 8px 10px;
             margin-bottom: 12px;
         }
         .scanner-bar .scanner-label { font-size: 0.6rem; margin-bottom: 4px; }
+        /* Stack scanner buttons on mobile if they get too tight, or keep them small */
         .scanner-bar .scanner-row {
-            grid-template-columns: 1fr auto;
+            grid-template-columns: 1fr auto auto;
             gap: 5px;
         }
         .scanner-bar .form-control { font-size: 12px; height: 34px; padding: 4px 8px; }
         .scanner-bar .btn {
             font-size: 11px;
             height: 34px;
-            padding: 0 12px;
+            padding: 0 10px;
         }
         .scanner-status { font-size: 0.7rem; }
 
-        /* Filter bar — 6:2:2:2 one row */
         .filter-bar {
             grid-template-columns: 6fr 2fr 2fr 2fr;
             gap: 4px;
@@ -472,7 +475,6 @@
         }
         .filter-bar .btn-filter i { font-size: 10px; }
 
-        /* Table */
         .table-excel th,
         .table-excel td {
             padding: 5px 6px;
@@ -487,7 +489,6 @@
         .btn-sm i { font-size: 10px; }
         .badge { font-size: 9px; padding: 2px 6px; }
 
-        /* Pagination — one row */
         .pagination-container {
             padding: 8px 10px;
             gap: 6px;
@@ -499,7 +500,6 @@
             font-size: 10px;
         }
 
-        /* Card header */
         .card-header { padding: 10px 12px; }
         .card-header h5 { font-size: 0.9rem; }
     }
@@ -508,7 +508,6 @@
        RESPONSIVE — SMALL MOBILE (≤480px)
     ============================================ */
     @media (max-width: 480px) {
-        /* Stats — 3 cols, tighter */
         .stats-grid { gap: 4px; }
         .stat-box { padding: 6px 4px; border-width: 1.5px; }
         .stat-title { font-size: 0.5rem; letter-spacing: 0; }
@@ -517,14 +516,12 @@
         .stat-num { font-size: 0.65rem; }
         .stat-count { font-size: 0.62rem; padding: 1px 5px; }
 
-        /* Scanner */
         .scanner-bar { padding: 6px 8px; }
         .scanner-bar .scanner-label { font-size: 0.55rem; }
-        .scanner-bar .scanner-row { gap: 4px; }
-        .scanner-bar .form-control { font-size: 11px; height: 30px; padding: 3px 6px; }
-        .scanner-bar .btn { font-size: 10px; height: 30px; padding: 0 8px; }
-
-        /* Filter bar */
+        .scanner-bar .scanner-row { gap: 3px; }
+        .scanner-bar .form-control { font-size: 10px; height: 28px; padding: 2px 4px; }
+        .scanner-bar .btn { font-size: 9px; height: 28px; padding: 0 6px; }
+        
         .filter-bar {
             gap: 3px;
             padding: 5px 6px;
@@ -548,7 +545,6 @@
         }
         .filter-bar .btn-filter i { font-size: 9px; }
 
-        /* Table */
         .table-excel th,
         .table-excel td {
             padding: 4px 5px;
@@ -559,7 +555,6 @@
         .btn-sm i { font-size: 8px; }
         .badge { font-size: 8px; padding: 1px 4px; }
 
-        /* Pagination — one row */
         .pagination-container {
             padding: 6px 8px;
             gap: 4px;
@@ -577,7 +572,7 @@
 <div class="container-fluid">
 
     <!-- ============================================
-         SCANNER BAR
+         SCANNER & ACTIONS BAR
     ============================================ -->
     {% if is_admin %}
     <div class="scanner-bar">
@@ -585,23 +580,35 @@
             <i class="fas fa-barcode"></i> Scan Sale Receipt Barcode to Record a Return
         </div>
         <div class="scanner-row">
+            <!-- 1. Scan Input -->
             <input type="text"
                    id="scannerInput"
                    class="form-control"
                    placeholder="Scan or type barcode (e.g. BAR-20261010-000001) and press Enter"
                    autocomplete="off"
                    autofocus>
+            
+            <!-- 2. Open Return Form Button -->
             <button type="button"
                     id="scannerGo"
                     class="btn btn-success">
                 <i class="fas fa-arrow-right"></i>
                 <span class="d-none d-md-inline">Open Return Form</span>
             </button>
+
+            <!-- 3. NEW: Record Loss Button -->
+            <a href="{% url 'losses:loss_create' company.id branch.id %}" 
+               class="btn btn-primary">
+                <i class="fas fa-plus"></i>
+                <span class="d-none d-md-inline">Record Loss</span>
+            </a>
         </div>
         <div id="scannerStatus" class="scanner-status"></div>
     </div>
     {% endif %}
 
+
+    {% if user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'company_manager' or user.role == 'stock_controller' %}
     <!-- ============================================
          STATS — 3 IN ONE ROW
     ============================================ -->
@@ -686,6 +693,7 @@
         </div>
 
     </div>
+    
 
     <!-- ============================================
          FILTER BAR — CATEGORY · STATUS · FROM · TO · SEARCH
@@ -730,6 +738,7 @@
             </div>
         </div>
     </div>
+    {% endif %}
 
     <!-- ============================================
          TABLE
