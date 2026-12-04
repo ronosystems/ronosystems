@@ -18,6 +18,7 @@ from apps.companies.support_utils import get_active_company
 from apps.companies.models import Branch
 from .models import User, Membership
 
+
 # ============================================
 # DOMAIN / RESET LINK HELPERS
 # ============================================
@@ -50,6 +51,7 @@ def _get_reset_link(request, company, uid, token):
         kwargs={'uidb64': uid, 'token': token},
     )
     return f"{protocol}://{host}{reset_path}"
+
 
 def _send_invite_email(request, company, membership, user, first_name, email, is_new_user):
     """
@@ -84,6 +86,7 @@ def _send_invite_email(request, company, membership, user, first_name, email, is
         return True, None
     except Exception as e:
         return False, str(e)
+
 
 # ============================================
 # STAFF LIST
@@ -135,6 +138,7 @@ def staff_list(request):
         'page_title': f'Staff - {company.name}',
     }
     return render(request, 'accounts/staff_list.html', context)
+
 
 # ============================================
 # STAFF CREATE
@@ -214,6 +218,13 @@ def staff_create(request):
                     role=role,
                     is_active=True,
                 )
+
+                # 👇 CRITICAL FIX: Sync branch + role to the User model
+                #    so filters like request.user.branch work in sale_views etc.
+                user.branch = branch
+                user.role = role
+                user.save(update_fields=['branch', 'role'])
+
                 if not user.memberships.exclude(pk=membership.pk).exists():
                     membership.is_primary = True
                     membership.save(update_fields=['is_primary'])
@@ -244,6 +255,7 @@ def staff_create(request):
             return _render_form(request.POST)
 
     return _render_form()
+
 
 # ============================================
 # STAFF RESEND INVITE
@@ -286,6 +298,7 @@ def staff_resend_invite(request, membership_id):
 
     return redirect('accounts:staff-list')
 
+
 # ============================================
 # STAFF EDIT
 # ============================================
@@ -318,20 +331,28 @@ def staff_edit(request, membership_id):
 
         try:
             with transaction.atomic():
-                # Update User details
+                # --- Update User details ---
                 user.first_name = request.POST.get('first_name', user.first_name).strip()
                 user.last_name = request.POST.get('last_name', user.last_name).strip()
-                user.phone = request.POST.get('phone', user.phone).strip()
-                user.save()
+                user.phone = (request.POST.get('phone') or user.phone or '').strip()
 
-                # Update Membership details
+                # --- Update Membership details ---
                 membership.role = role
                 branch_id = request.POST.get('branch')
+
                 if branch_id:
-                    membership.branch = Branch.objects.filter(id=branch_id, company=company).first()
+                    new_branch = Branch.objects.filter(id=branch_id, company=company).first()
+                    membership.branch = new_branch
+                    # 👇 CRITICAL FIX: Sync the User model's branch
+                    user.branch = new_branch
                 else:
                     membership.branch = None
+                    user.branch = None
 
+                # 👇 CRITICAL FIX: Sync role too
+                user.role = role
+
+                user.save()
                 membership.save()
 
                 messages.success(request, f"Successfully updated {user.full_name}.")
@@ -348,6 +369,7 @@ def staff_edit(request, membership_id):
         'role_choices': allowed_roles,
         'is_edit': True
     })
+
 
 # ============================================
 # STAFF DETAIL
@@ -366,6 +388,7 @@ def staff_detail(request, membership_id):
         'membership': membership,
         'staff_user': membership.user,
     })
+
 
 # ============================================
 # STAFF DELETE
@@ -399,6 +422,7 @@ def staff_delete(request, membership_id):
         'company': company,
         'membership': membership,
     })
+
 
 # ============================================
 # STAFF TOGGLE STATUS
