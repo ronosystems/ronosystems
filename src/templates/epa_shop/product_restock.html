@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}{{ product.name }}{% endblock %}
+{% block title %}Restock - {{ product.name }}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -253,7 +253,8 @@
         <div class="col-lg-8">
             <div class="card shadow-sm border-0">
                 <div class="card-body p-4">
-                    <form method="post" id="restockForm">
+                    <!-- IMPORTANT: Added enctype="multipart/form-data" for file upload -->
+                    <form method="post" id="restockForm" enctype="multipart/form-data">
                         {% csrf_token %}
 
                         <!-- Product Info (Divided into 3 columns) -->
@@ -316,16 +317,40 @@
                                     <i class="fas fa-plus"></i> Add
                                 </button>
                                 <button type="button" class="btn btn-secondary" onclick="toggleBulk()">
-                                    <i class="fas fa-list"></i> Bulk
+                                    <i class="fas fa-list"></i> Bulk / Excel
                                 </button>
                             </div>
 
-                            <!-- Bulk Add -->
+                            <!-- Bulk & Excel Add -->
                             <div class="bulk-add-section" id="bulkAdd">
-                                <textarea id="bulkInput" rows="3" placeholder="Enter one {% if product_type == 'Phone' %}IMEI{% else %}Serial{% endif %} per line..."></textarea>
-                                <div class="mt-2">
+                                <!-- Textarea Option -->
+                                <label class="form-label fw-bold text-muted small">Option 1: Paste Manually</label>
+                                <textarea id="bulkInput" name="bulk_text" rows="3" placeholder="Enter one IMEI/Serial per line..."></textarea>
+                                
+                                <hr class="my-2">
+                                
+                                <!-- Excel Upload Option -->
+                                <div class="mt-4 p-3 bg-light rounded border border-dark border-2">
+                                    <div class="d-flex justify-content-between align-items-center mb-3">
+                                        <h6 class="mb-0 fw-bold text-dark"><i class="fas fa-file-excel text-success"></i> Option 2: Upload Excel/CSV</h6>
+                                        <a href="data:text/csv;charset=utf-8,IMEI%2FSerial%0A354678901234567%0A354678901234568%0A" 
+                                           download="imei_upload_template.csv" 
+                                           class="btn btn-outline-dark btn-sm fw-bold">
+                                           <i class="fas fa-download"></i> Download Template
+                                        </a>
+                                    </div>
+                                    
+                                    <div class="input-group">
+                                        <input type="file" name="excel_file" class="form-control border-dark border-2" accept=".xlsx, .xls, .csv">
+                                    </div>
+                                    <small class="text-muted d-block mt-2">
+                                        <i class="fas fa-info-circle"></i> The file must have one IMEI/Serial per row in the first column.
+                                    </small>
+                                </div>
+                                
+                                <div class="mt-3">
                                     <button type="button" class="btn btn-success btn-sm" onclick="bulkAdd()">
-                                        <i class="fas fa-check"></i> Add All
+                                        <i class="fas fa-check"></i> Add Parsed to Preview
                                     </button>
                                     <button type="button" class="btn btn-secondary btn-sm" onclick="toggleBulk()">
                                         Cancel
@@ -682,7 +707,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 cancelBtn.style.opacity = '0.5';
             }
             
-            // 👇 CRITICAL FIX: Use readOnly instead of disabled so data is sent to Django
+            // Use readOnly instead of disabled so data is sent to Django
             form.querySelectorAll('input, select, textarea').forEach(function(el) {
                 const isHidden = el.type === 'hidden';
                 const isCheckbox = el.type === 'checkbox';
@@ -722,7 +747,5 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 </script>
-
-
 
 {% endblock %}

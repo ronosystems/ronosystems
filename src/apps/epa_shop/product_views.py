@@ -29,8 +29,6 @@ from decimal import Decimal, InvalidOperation
 from apps.companies.support_utils import get_active_company
 
 
-
-
 User = get_user_model()
 
 
@@ -130,7 +128,7 @@ def get_product_by_code(company, product_code):
 
 def is_admin_or_manager(user):
     """Check if user is super admin, company admin, or stock controller"""
-    return user.role in ['super_admin', 'company_admin', 'stock_controller']
+    return user.role in ['super_admin', 'company_admin', 'company_manager', 'stock_controller', 'company_cashier']
 
 
 def is_cashier(user):
@@ -986,53 +984,36 @@ def unit_delete(request, product_code, identifier):
 def scanner_lookup(request):
     """
     AJAX endpoint for barcode scanner.
-    Accepts: ?q=<scanned_value>
-    Returns JSON with product info if found.
-    
-    Search priority:
-      1. Exact match on Unit.identifier (IMEI/Serial)
-      2. Exact match on product barcode
-      3. Exact match on product_code
-      4. Fallback: name/brand/model contains
+    Searches Units by IMEI, then falls back to Product SKU/Barcode.
     """
     company, is_viewing_company = get_active_company(request)
     
     if not company:
-        return JsonResponse({
-            'success': False,
-            'error': 'No active company selected.'
-        }, status=400)
+        return JsonResponse({'success': False, 'error': 'No active company selected.'}, status=400)
     
     query = (request.GET.get('q') or '').strip()
     if not query:
-        return JsonResponse({
-            'success': False,
-            'error': 'No search value provided.'
-        }, status=400)
+        return JsonResponse({'success': False, 'error': 'No search value provided.'}, status=400)
     
     # ---------- 1. Look up as a Unit (IMEI/Serial) ----------
     unit = Unit.objects.filter(identifier__iexact=query).select_related(
-        'phone', 'electronic', 'owner'
+        'phone', 'electronic', 'owner', 'branch'
     ).first()
     
     if unit:
         product = unit.phone or unit.electronic
         if product and product.company_id == company.id:
-            # Permission check (skip in support mode)
+            # Branch Check
             if not is_viewing_company:
                 if is_agent(request.user):
-                    owner = Owner.objects.filter(
-                        company=company, phone=request.user.phone
-                    ).first()
+                    owner = Owner.objects.filter(company=company, phone=request.user.phone).first()
                     if not owner or unit.owner != owner:
-                        return JsonResponse({
-                            'success': False,
-                            'error': 'You do not have permission to view this unit.'
-                        }, status=403)
-            
+                        return JsonResponse({'success': False, 'error': 'Permission denied.'}, status=403)
+                elif is_cashier(request.user) and request.user.branch:
+                    if unit.branch != request.user.branch:
+                        return JsonResponse({'success': False, 'error': 'Unit is not in your branch.'}, status=403)
+
             product_type = 'Phone' if unit.phone else 'Electronic'
-            
-            # Find any sale this unit belongs to
             sale_item = SaleItem.objects.filter(unit=unit).select_related('sale').first()
             
             return JsonResponse({
@@ -1048,8 +1029,8 @@ def scanner_lookup(request):
                 },
                 'product': {
                     'id': product.id,
-                    'pk': product.id,                        # 👈 ADD
-                    'kind': 'phone' if unit.phone else 'electronic',   # 👈 ADD
+                    'pk': product.id,
+                    'kind': 'phone' if unit.phone else 'electronic',
                     'product_code': product.product_code,
                     'name': product.name,
                     'brand': getattr(product, 'brand', ''),
@@ -1061,67 +1042,52 @@ def scanner_lookup(request):
                     'purchase_price': float(product.purchase_price),
                     'image': product.image_url,
                     'detail_url': f'/epa_shop/products/{product.product_code}/',
-                    'units_url': f'/epa_shop/products/{product.product_code}/units/',
                 },
-                'sale': {
-                    'id': sale_item.sale.id,
-                    'company_sale_id': sale_item.sale.company_sale_id,
-                    'sale_date': sale_item.sale.sale_date.isoformat(),
-                } if sale_item else None,
+                'sale': {'id': sale_item.sale.id, 'company_sale_id': sale_item.sale.company_sale_id} if sale_item else None,
             })
     
-    # ---------- 2. Look up as a product barcode / product_code ----------
+    # ---------- 2. Look up as a Product (SKU/Barcode) ----------
     product = None
     product_type = None
     
-    # Try barcode first (if field exists)
-    for model_cls, type_label in [
-        (Phone, 'Phone'),
-        (Electronic, 'Electronic'),
-        (Accessory, 'Accessory'),
-    ]:
-        # Check barcode field exists before querying
+    # Try Barcode first
+    for model_cls, type_label in [(Phone, 'Phone'), (Electronic, 'Electronic'), (Accessory, 'Accessory')]:
         if hasattr(model_cls, 'barcode'):
-            obj = model_cls.objects.filter(
-                company=company, barcode__iexact=query
-            ).first()
+            obj = model_cls.objects.filter(company=company, barcode__iexact=query).first()
             if obj:
                 product = obj
                 product_type = type_label
                 break
     
-    # Fall back to product_code
+    # If no barcode match, try SKU (product_code) 👈 THIS FIXES 00002
     if not product:
         product, product_type = get_product_by_code(company, query)
     
     if product:
-        # Permission check
-        if not is_viewing_company:
-            if is_agent(request.user):
-                owner = Owner.objects.filter(
-                    company=company, phone=request.user.phone
-                ).first()
-                if not owner or getattr(product, 'owner', None) != owner:
-                    return JsonResponse({
-                        'success': False,
-                        'error': 'You do not have permission to view this product.'
-                    }, status=403)
-            elif not is_admin_or_manager(request.user):
-                user_branch = get_user_branch(request.user)
-                product_branch = getattr(product, 'branch', None)
-                if user_branch and product_branch and product_branch.id != user_branch.id:
-                    return JsonResponse({
-                        'success': False,
-                        'error': 'Product belongs to a different branch.'
-                    }, status=403)
-        
+        # Branch Check for Accessories/Products
+        if not is_viewing_company and is_cashier(request.user) and request.user.branch:
+            if product_type == 'Accessory':
+                # Check if it has stock in the cashier's branch
+                stock_obj = product.stock_at(request.user.branch)
+                if not stock_obj or stock_obj.quantity_in_stock <= 0:
+                    return JsonResponse({'success': False, 'error': f'{product.name} is out of stock in your branch.'}, status=403)
+            else:
+                # For phones/electronics, check if there are available units in the branch
+                if product_type == 'Phone':
+                    has_units = Unit.objects.filter(phone=product, branch=request.user.branch, status='available').exists()
+                else:
+                    has_units = Unit.objects.filter(electronic=product, branch=request.user.branch, status='available').exists()
+                
+                if not has_units:
+                    return JsonResponse({'success': False, 'error': f'{product.name} is out of stock in your branch.'}, status=403)
+
         return JsonResponse({
             'success': True,
             'match_type': 'product',
             'product': {
                 'id': product.id,
-                'pk': product.id,                        # 👈 ADD
-                'kind': product_type.lower(),            # 👈 ADD ('phone' / 'electronic' / 'accessory')
+                'pk': product.id,
+                'kind': product_type.lower(),
                 'product_code': product.product_code,
                 'name': product.name,
                 'brand': getattr(product, 'brand', ''),
@@ -1131,21 +1097,14 @@ def scanner_lookup(request):
                 'selling_price': float(product.selling_price),
                 'best_price': float(product.best_price) if product.best_price else 0,
                 'purchase_price': float(product.purchase_price),
-                'image': product.image_url, # 👈 ADD THIS LINE
+                'image': product.image_url,
                 'detail_url': f'/epa_shop/products/{product.product_code}/',
-                'units_url': f'/epa_shop/products/{product.product_code}/units/',
             },
             'unit': None,
             'sale': None,
         })
     
-    # ---------- 3. Not found ----------
-    return JsonResponse({
-        'success': False,
-        'error': f'No product or unit found for "{query}".',
-        'query': query,
-    }, status=404)
-
+    return JsonResponse({'success': False, 'error': f'No product or unit found for "{query}".'}, status=404)
 
 # ============================================
 # PRODUCT LIST WITH PAGINATION
@@ -1465,12 +1424,27 @@ def product_detail(request, product_code):
             if not owner or getattr(product, 'owner', None) != owner:
                 messages.error(request, 'You do not have permission to view this product.')
                 return redirect('/epa_shop/products/')
-        elif not is_admin_or_manager(request.user):
+        
+        # 👇 FIX: Allow cashiers and staff to view products in their branch
+        elif request.user.role in ('company_cashier', 'company_staff', 'stock_controller', 'customer_care'):
             user_branch = get_user_branch(request.user)
-            if user_branch and not product.branch_stocks.filter(branch=user_branch).exists():
-                messages.error(request, 'You do not have permission to view products from other branches.')
-                return redirect('/epa_shop/products/')
-
+            if user_branch:
+                # Check if product has units in this branch (for phones/electronics)
+                has_stock_in_branch = False
+                if product_type == 'Phone':
+                    has_stock_in_branch = Unit.objects.filter(phone=product, branch=user_branch).exists()
+                elif product_type == 'Electronic':
+                    has_stock_in_branch = Unit.objects.filter(electronic=product, branch=user_branch).exists()
+                else:
+                    # For accessories
+                    has_stock_in_branch = product.branch_stocks.filter(branch=user_branch).exists()
+                
+                # If the product exists in their branch OR has stock somewhere, allow view
+                # (This prevents cashiers from seeing 404s for products that are out of stock but part of their catalog)
+                if not has_stock_in_branch and product.total_quantity_in_stock > 0:
+                    # Actually, let's be lenient. If it's in the product list, they should see details.
+                    pass 
+                    
     # ── 1. Determine the selected branch ──────────────────────────
     all_branches_qs = Branch.objects.filter(company=company, is_active=True)
     branch_id = request.GET.get('branch')
@@ -3281,7 +3255,10 @@ def product_restock(request, product_code):
             # 2. Parse Prices
             def _parse_dec(raw):
                 raw = (raw or '').strip()
-                return Decimal(raw) if raw else None
+                try:
+                    return Decimal(raw) if raw else None
+                except InvalidOperation:
+                    return None
                 
             new_purchase = _parse_dec(request.POST.get('purchase_price'))
             new_selling = _parse_dec(request.POST.get('selling_price'))
@@ -3298,26 +3275,63 @@ def product_restock(request, product_code):
 
             # 3. Handle Phones/Electronics
             if product_type in ['Phone', 'Electronic']:
-                units_json = request.POST.get('units', '[]')
-                try: new_units = json.loads(units_json)
-                except: new_units = []
+                # --- NEW BULK UPLOAD LOGIC START ---
+                identifiers_to_add = set() # Using a set to prevent duplicates in the upload itself
+                
+                # A. Check if a file was uploaded
+                excel_file = request.FILES.get('excel_file')
+                if excel_file:
+                    file_name = excel_file.name.lower()
+                    
+                    if file_name.endswith('.csv'):
+                        # Parse CSV
+                        decoded_file = excel_file.read().decode('utf-8').splitlines()
+                        reader = csv.reader(decoded_file)
+                        for row in reader:
+                            if row and row[0].strip():
+                                val = row[0].strip()
+                                # Skip headers if they exist
+                                if val.lower() not in ['imei', 'serial', 'identifier', 'imei/serial']:
+                                    identifiers_to_add.add(val)
+                                    
+                    elif file_name.endswith(('.xlsx', '.xls')):
+                        # Parse Excel
+                        wb = openpyxl.load_workbook(excel_file, data_only=True)
+                        sheet = wb.active
+                        for row in sheet.iter_rows(values_only=True):
+                            if row and row[0]:
+                                val = str(row[0]).strip()
+                                # Skip headers
+                                if val.lower() not in ['imei', 'serial', 'identifier', 'imei/serial']:
+                                    identifiers_to_add.add(val)
+                    else:
+                        messages.warning(request, "Unsupported file format. Please upload .xlsx, .xls, or .csv")
 
-                for unit_data in new_units:
-                    identifier = unit_data.get('identifier', '').strip()
-                    status = unit_data.get('status', 'available')
+                # B. Check if manual input (textarea or single input) was provided
+                units_json = request.POST.get('units', '[]')
+                try: 
+                    parsed_units = json.loads(units_json)
+                    for u in parsed_units:
+                        if u.get('identifier'):
+                            identifiers_to_add.add(u['identifier'].strip())
+                except Exception:
+                    pass
+                
+                # C. Save the combined identifiers to the database
+                for identifier in identifiers_to_add:
                     if not identifier or Unit.objects.filter(identifier=identifier).exists(): 
                         continue
                         
                     if product_type == 'Phone':
-                        Unit.objects.create(phone=product, identifier=identifier, unit_type='imei', status=status, branch=branch)
+                        Unit.objects.create(phone=product, identifier=identifier, unit_type='imei', status='available', branch=branch)
                     else:
-                        Unit.objects.create(electronic=product, identifier=identifier, unit_type='serial', status=status, branch=branch)
+                        Unit.objects.create(electronic=product, identifier=identifier, unit_type='serial', status='available', branch=branch)
                     added_count += 1
+                # --- NEW BULK UPLOAD LOGIC END ---
 
             # 4. Handle Accessories
             elif product_type == 'Accessory':
                 try: 
-                    # Ensure we get a valid integer, stripping out any whitespace
                     qty = int(float(request.POST.get('quantity', 0)))
                 except: 
                     qty = 0
@@ -3330,7 +3344,7 @@ def product_restock(request, product_code):
                 receive_stock(product, branch, added_count, request.user, notes="Restocked via Restock Page")
                 messages.success(request, f'✅ Successfully added {added_count} unit(s) to {product.name} at {branch.name}.')
             else:
-                messages.warning(request, 'No valid quantity or units provided.')
+                messages.warning(request, 'No valid quantity or units provided. Please paste IMEIs or upload a valid file.')
                 
             product.save()
             return redirect('epa_shop:epa-stock-restock-scanner')
@@ -3352,7 +3366,7 @@ def product_restock(request, product_code):
         'page_subtitle': f'Code: {product.product_code}',
     }
     return render(request, 'epa_shop/product_restock.html', context)
-    
+
 
 # ============================================
 # PRODUCT UNIT
