@@ -1465,10 +1465,10 @@ def sale_get_unit_by_identifier(request):
 
         if unit.phone:
             unit_company = unit.phone.company
-            unit_branch = unit.phone.branch
+            unit_branch = unit.branch  # <--- FIXED
         elif unit.electronic:
             unit_company = unit.electronic.company
-            unit_branch = unit.electronic.branch
+            unit_branch = unit.branch  # <--- FIXED
         else:
             return JsonResponse({'error': 'Invalid product type'}, status=400)
 
@@ -1508,7 +1508,7 @@ def sale_get_unit_by_identifier(request):
                 'purchase_price': float(product.purchase_price),
                 'branch_id': unit.branch_id if unit else None,
                 'branch_name': unit.branch.name if getattr(unit, 'branch', None) else '',
-                'stock': product.quantity_in_stock,
+                'stock': 1,  # It's a specific serialized unit being sold
                 'image': product.image.url if product.image else None,
             }
         elif unit.electronic:
@@ -1525,7 +1525,7 @@ def sale_get_unit_by_identifier(request):
                 'purchase_price': float(product.purchase_price),
                 'branch_id': unit.branch_id if unit else None,
                 'branch_name': unit.branch.name if getattr(unit, 'branch', None) else '',
-                'stock': product.quantity_in_stock,
+                'stock': 1,  # It's a specific serialized unit being sold
                 'image': product.image.url if product.image else None,
             }
         else:
@@ -1957,6 +1957,7 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
         or request.user.is_super_admin
         or request.user.is_superuser
         or request.user.is_staff
+        or request.user.role in ('company_cashier', 'stock_controller') 
     )
 
     if not is_authorized:
