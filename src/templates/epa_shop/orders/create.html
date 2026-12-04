@@ -1,0 +1,825 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Create Order{% endblock %}
+
+{% block extra_css %}
+<style>
+    @keyframes slideIn {
+        from { transform: translateX(400px); opacity: 0; }
+        to { transform: translateX(0); opacity: 1; }
+    }
+    @keyframes slideOut {
+        from { transform: translateX(0); opacity: 1; }
+        to { transform: translateX(400px); opacity: 0; }
+    }
+    .cart-highlight {
+        box-shadow: 0 0 0 3px rgba(40, 167, 69, 0.4) !important;
+        transition: box-shadow 0.3s ease;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3" id="orderCreateApp">
+
+  <!-- ============================= -->
+  <!-- HEADER -->
+  <!-- ============================= -->
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+    <div>
+      <h4 class="mb-0">
+        <i class="bi bi-cart-plus me-2"></i> NEW ORDER
+      </h4>
+    </div>
+    <div class="d-flex gap-2">
+      
+      <!-- Drafts Dropdown -->
+      <div class="dropdown">
+        <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" id="draftsDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+          <i class="bi bi-folder me-1"></i>Drafts <span class="badge bg-secondary ms-1" id="draftCount">0</span>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end shadow" id="draftList" style="min-width: 320px; max-height: 300px; overflow-y: auto;">
+          <li><span class="dropdown-item-text text-muted small">No drafts saved.</span></li>
+        </ul>
+      </div>
+
+      <a href="{% url 'epa_shop:epa-orders' %}" class="btn btn-outline-secondary btn-sm">
+        <i class="bi bi-list-ul me-1"></i>Orders
+      </a>
+      <button type="button" class="btn btn-outline-primary btn-sm" id="btnSaveDraft">
+        <i class="bi bi-save me-1"></i>Save Draft
+      </button>
+    </div>
+  </div>
+
+  <div class="row g-3">
+
+    <!-- ============================= -->
+    <!-- LEFT: ITEM BUILDER -->
+    <!-- ============================= -->
+    <div class="col-lg-8">
+
+      <!-- Add Items / Search Card -->
+      <div class="card shadow-sm mb-3">
+        <div class="card-header bg-light d-flex justify-content-between align-items-center">
+          <strong><i class="bi bi-search me-1"></i>Search Items</strong>
+          <small class="text-muted">Scan IMEI/serial or search name / code</small>
+        </div>
+        <div class="card-body">
+
+          <div class="input-group mb-2">
+            <span class="input-group-text"><i class="bi bi-upc-scan"></i></span>
+            <input type="text"
+                   id="productSearch"
+                   class="form-control"
+                   placeholder="Scan barcode / type IMEI, serial, product name or code…"
+                   autocomplete="off"
+                   autofocus>
+            <button class="btn btn-outline-secondary" type="button" id="btnClearSearch">
+              <i class="bi bi-x-lg"></i>
+            </button>
+          </div>
+
+          <!-- Live search results -->
+          <div id="searchResults" class="list-group mb-2" style="max-height: 260px; overflow-y:auto;"></div>
+
+        </div>
+      </div>
+
+      <!-- Cart Table Card (moved above notes) -->
+      <div class="card shadow-sm mb-3" id="cartCard">
+        <div class="card-header bg-light d-flex justify-content-between align-items-center">
+          <strong><i class="bi bi-cart me-1"></i>Cart Items</strong>
+          <small class="text-muted" id="cartItemCount">0 items</small>
+        </div>
+        <div class="card-body p-0">
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0" id="cartTable">
+              <thead class="table-light">
+                <tr>
+                  <th style="width:38%">Item</th>
+                  <th style="width:12%" class="text-center">Qty</th>
+                  <th style="width:18%" class="text-end">Unit Price</th>
+                  <th style="width:18%" class="text-end">Line Total</th>
+                  <th style="width:14%"></th>
+                </tr>
+              </thead>
+              <tbody id="cartBody">
+                <tr id="emptyCartRow">
+                  <td colspan="5" class="text-center text-muted py-4">
+                    <i class="bi bi-inbox fs-4 d-block mb-1"></i>
+                    No items yet — scan or search above.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Notes Card (moved below cart) -->
+      <div class="card shadow-sm">
+        <div class="card-body">
+          <label class="form-label fw-semibold">
+            <i class="bi bi-journal-text me-1"></i>
+            Order Notes <span class="text-muted fw-normal">(optional)</span>
+          </label>
+          <textarea id="orderNotes" class="form-control" rows="3"
+                    placeholder="e.g. Delivery on Friday, customer will pick up…"></textarea>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- ============================= -->
+    <!-- RIGHT: CUSTOMER + PAYMENT -->
+    <!-- ============================= -->
+    <div class="col-lg-4">
+
+      <!-- Customer -->
+      <div class="card shadow-sm mb-3">
+        <div class="card-header bg-light"><strong><i class="bi bi-person me-1"></i>Customer</strong></div>
+        <div class="card-body">
+
+          <div class="mb-2">
+            <label class="form-label small mb-1">Branch <span class="text-danger">*</span></label>
+            <select id="branchId" class="form-select form-select-sm">
+              <option value="">— Select branch —</option>
+              {% for b in branches %}
+                <option value="{{ b.id }}">{{ b.name }}{% if b.code %} ({{ b.code }}){% endif %}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label small mb-1">Customer Name</label>
+            <input type="text" id="customerName" class="form-control form-control-sm"
+                   placeholder="Walk-in Customer" value="Walk-in Customer">
+          </div>
+
+          <div class="mb-2">
+            <label class="form-label small mb-1">Phone</label>
+            <input type="tel" id="customerPhone" class="form-control form-control-sm"
+                   placeholder="07XX XXX XXX">
+          </div>
+
+          <div class="mb-0">
+            <label class="form-label small mb-1">Email <span class="text-muted">(optional)</span></label>
+            <input type="email" id="customerEmail" class="form-control form-control-sm"
+                   placeholder="customer@example.com">
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Payment mode -->
+      <div class="card shadow-sm mb-3">
+        <div class="card-header bg-light"><strong><i class="bi bi-credit-card me-1"></i>Payment</strong></div>
+        <div class="card-body">
+
+          <!-- Toggle -->
+          <div class="btn-group w-100 mb-3" role="group" aria-label="Payment mode">
+            <input type="radio" class="btn-check" name="paymentMode" id="modeNow" value="now" checked>
+            <label class="btn btn-outline-success" for="modeNow">
+              <i class="bi bi-cash-coin me-1"></i>Pay Now
+            </label>
+
+            <input type="radio" class="btn-check" name="paymentMode" id="modeLater" value="later">
+            <label class="btn btn-outline-warning" for="modeLater">
+              <i class="bi bi-hourglass-split me-1"></i>Pay Later
+            </label>
+          </div>
+
+          <!-- Pay Now fields -->
+          <div id="payNowFields">
+            <div class="mb-2">
+              <label class="form-label small mb-1">Payment Method <span class="text-danger">*</span></label>
+              <select id="paymentMethod" class="form-select form-select-sm">
+                <option value="cash">Cash</option>
+                <option value="m-pesa">M-Pesa</option>
+                <option value="card">Card</option>
+                <option value="bank_transfer">Bank Transfer</option>
+              </select>
+            </div>
+            <div class="mb-0" id="referenceWrap" style="display:none;">
+              <label class="form-label small mb-1">M-Pesa / Transaction Code</label>
+              <input type="text" id="paymentReference" class="form-control form-control-sm"
+                     placeholder="e.g. QWE123RTY">
+            </div>
+          </div>
+
+          <!-- Pay Later note -->
+          <div id="payLaterFields" class="alert alert-warning small mb-0" style="display:none;">
+            <i class="bi bi-info-circle me-1"></i>
+            This order will be saved as <strong>PENDING</strong>. You can complete payment
+            from <em>POS → Pending Payments</em> or <em>Sales → Pending</em>.
+          </div>
+
+        </div>
+      </div>
+
+      <!-- Totals + submit -->
+      <div class="card shadow-sm">
+        <div class="card-body">
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Subtotal</span>
+            <span id="subtotalDisplay">KSh 0.00</span>
+          </div>
+          <div class="d-flex justify-content-between mb-1">
+            <span class="text-muted">Tax (inclusive)</span>
+            <span id="taxDisplay">KSh 0.00</span>
+          </div>
+          <hr class="my-2">
+          <div class="d-flex justify-content-between mb-3">
+            <strong>Total</strong>
+            <strong class="text-primary" id="totalDisplay">KSh 0.00</strong>
+          </div>
+
+          <button class="btn btn-success w-100" id="btnSubmitOrder" disabled>
+            <i class="bi bi-check2-circle me-1"></i>
+            <span id="submitLabel">Submit Order</span>
+          </button>
+
+          <div id="orderError" class="alert alert-danger mt-2 mb-0 small" style="display:none;"></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+
+{% block extra_js %}
+<script>
+(function () {
+  "use strict";
+
+  // -------------------------------------------------------------------
+  // CONFIG
+  // -------------------------------------------------------------------
+  const URLS = {
+    search:    "{% url 'epa_shop:epa-order-search-products' %}",
+    lookup:    "{% url 'epa_shop:epa-order-lookup' %}",
+    process:   "{% url 'epa_shop:epa-order-process' %}",
+    draftSave: "{% url 'epa_shop:epa-order-draft-save' %}",
+    draftList: "{% url 'epa_shop:epa-order-draft-list' %}",
+    draftDelete:"{% url 'epa_shop:epa-order-draft-delete' 0 %}"
+  };
+
+  const TAX_RATE = {{ receipt_settings.default_tax_rate|default:0|floatformat:2 }};
+  const TAX_ENABLED = {% if receipt_settings.enable_tax %}true{% else %}false{% endif %};
+
+  // -------------------------------------------------------------------
+  // STATE
+  // -------------------------------------------------------------------
+  let cart = [];
+
+  // -------------------------------------------------------------------
+  // DOM
+  // -------------------------------------------------------------------
+  const $search       = document.getElementById("productSearch");
+  const $results      = document.getElementById("searchResults");
+  const $cartBody     = document.getElementById("cartBody");
+  const $emptyRow     = document.getElementById("emptyCartRow");
+  const $subtotal     = document.getElementById("subtotalDisplay");
+  const $tax          = document.getElementById("taxDisplay");
+  const $total        = document.getElementById("totalDisplay");
+  const $btnSubmit    = document.getElementById("btnSubmitOrder");
+  const $btnSaveDraft = document.getElementById("btnSaveDraft");
+  const $err          = document.getElementById("orderError");
+  const $payNow       = document.getElementById("payNowFields");
+  const $payLater     = document.getElementById("payLaterFields");
+  const $refWrap      = document.getElementById("referenceWrap");
+  const $paymentMethod= document.getElementById("paymentMethod");
+  const $submitLabel  = document.getElementById("submitLabel");
+  const $cartCount    = document.getElementById("cartItemCount");
+  const $cartCard     = document.getElementById("cartCard");
+
+  // -------------------------------------------------------------------
+  // HELPERS
+  // -------------------------------------------------------------------
+  const fmt = n => "KSh " + Number(n).toLocaleString("en-KE", {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+  function showError(msg) {
+    $err.textContent = msg;
+    $err.className = "alert alert-danger mt-2 mb-0 small";
+    $err.style.display = "block";
+    $err.scrollIntoView({behavior:"smooth", block:"nearest"});
+  }
+  function clearError() {
+    $err.style.display = "none";
+    $err.className = "alert alert-danger mt-2 mb-0 small";
+  }
+
+  function currentPaymentMode() {
+    const checked = document.querySelector('input[name="paymentMode"]:checked');
+    return checked ? checked.value : "now";
+  }
+
+  // -------------------------------------------------------------------
+  // TOAST NOTIFICATION
+  // -------------------------------------------------------------------
+  function showToast(message, type = 'success') {
+    const toast = document.createElement('div');
+    toast.textContent = message;
+    toast.style.cssText = `
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        padding: 12px 20px;
+        border-radius: 6px;
+        font-weight: 600;
+        font-size: 14px;
+        color: #fff;
+        background: ${type === 'success' ? '#28a745' : '#dc3545'};
+        border: 2px solid #000;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+        z-index: 9999;
+        animation: slideIn 0.3s ease;
+    `;
+    document.body.appendChild(toast);
+    setTimeout(() => {
+        toast.style.animation = 'slideOut 0.3s ease';
+        setTimeout(() => toast.remove(), 300);
+    }, 3000);
+  }
+
+  // -------------------------------------------------------------------
+  // TOTALS
+  // -------------------------------------------------------------------
+  function recalc() {
+    let subtotal = 0;
+    cart.forEach(r => { subtotal += Number(r.price) * Number(r.qty); });
+
+    let tax = 0;
+    if (TAX_ENABLED && TAX_RATE > 0) {
+      tax = subtotal * TAX_RATE / (100 + TAX_RATE);
+    }
+
+    $subtotal.textContent = fmt(subtotal);
+    $tax.textContent      = fmt(tax);
+    $total.textContent    = fmt(subtotal);
+    $btnSubmit.disabled   = cart.length === 0;
+
+    if ($cartCount) {
+      const totalQty = cart.reduce((sum, r) => sum + Number(r.qty), 0);
+      $cartCount.textContent = `${cart.length} item${cart.length !== 1 ? 's' : ''} · ${totalQty} unit${totalQty !== 1 ? 's' : ''}`;
+    }
+  }
+
+  // -------------------------------------------------------------------
+  // CART RENDER
+  // -------------------------------------------------------------------
+  function cartKey(r) {
+    return r.kind === "unit"
+      ? "u:" + r.unit_identifier
+      : "a:" + r.product_code;
+  }
+
+  function renderCart() {
+    $cartBody.innerHTML = "";
+    if (cart.length === 0) {
+      $cartBody.appendChild($emptyRow);
+      recalc();
+      return;
+    }
+
+    cart.forEach((row, idx) => {
+      const tr = document.createElement("tr");
+      const idLabel = row.kind === "unit"
+        ? `<div class="small text-muted"><i class="bi bi-upc me-1"></i>${esc(row.unit_identifier)}</div>`
+        : `<div class="small text-muted">Stock: ${row.stock ?? "—"}</div>`;
+
+      tr.innerHTML = `
+        <td>
+          <div class="fw-semibold">${esc(row.name)}</div>
+          <div class="small text-muted">${esc(row.category)} · ${esc(row.product_code)}</div>
+          ${idLabel}
+        </td>
+        <td class="text-center">
+          ${row.kind === "unit"
+            ? `<span class="badge bg-secondary">1</span>`
+            : `<input type="number" min="1" class="form-control form-control-sm text-center qty-input"
+                      style="width:70px;margin:auto;" data-idx="${idx}" value="${row.qty}">`}
+        </td>
+        <td class="text-end">
+          <input type="number" min="0" step="0.01" class="form-control form-control-sm text-end price-input"
+                 style="width:110px;margin-left:auto;" data-idx="${idx}" value="${row.price}">
+        </td>
+        <td class="text-end fw-semibold">${fmt(Number(row.price) * Number(row.qty))}</td>
+        <td class="text-end">
+          <button type="button" class="btn btn-sm btn-outline-danger remove-btn" data-idx="${idx}">
+            <i class="bi bi-trash"></i>Remove
+        </td>
+      `;
+      $cartBody.appendChild(tr);
+    });
+
+    $cartBody.querySelectorAll(".qty-input").forEach(inp => {
+      inp.addEventListener("input", e => {
+        const i = Number(e.target.dataset.idx);
+        const v = Math.max(1, parseInt(e.target.value || "1", 10));
+        cart[i].qty = v;
+        renderCart();
+      });
+    });
+    $cartBody.querySelectorAll(".price-input").forEach(inp => {
+      inp.addEventListener("input", e => {
+        const i = Number(e.target.dataset.idx);
+        const v = Math.max(0, parseFloat(e.target.value || "0"));
+        cart[i].price = v;
+        renderCart();
+      });
+    });
+    $cartBody.querySelectorAll(".remove-btn").forEach(btn => {
+      btn.addEventListener("click", e => {
+        const i = Number(e.currentTarget.dataset.idx);
+        cart.splice(i, 1);
+        renderCart();
+      });
+    });
+
+    recalc();
+  }
+
+  function addToCart(item) {
+    if (item.kind === "unit") {
+      if (cart.some(r => r.kind === "unit" && r.unit_identifier === item.unit_identifier)) {
+        showError(`Unit ${item.unit_identifier} is already in the cart.`);
+        return;
+      }
+    }
+    cart.push({
+      key:             cartKey(item),
+      kind:            item.kind,
+      product_code:    item.product_code,
+      unit_id:         item.unit_id || null,
+      unit_identifier: item.unit_identifier || null,
+      category:        item.category,
+      name:            item.name,
+      price:           Number(item.price) || 0,
+      qty:             1,
+      stock:           item.stock ?? null,
+    });
+    clearError();
+    renderCart();
+  }
+
+  // -------------------------------------------------------------------
+  // SEARCH
+  // -------------------------------------------------------------------
+  let searchTimer = null;
+  let lastSearch = "";
+
+  $search.addEventListener("input", () => {
+    const q = $search.value.trim();
+    clearTimeout(searchTimer);
+    if (q.length < 1) { $results.innerHTML = ""; return; }
+    searchTimer = setTimeout(() => doSearch(q), 250);
+  });
+
+  $search.addEventListener("keydown", e => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const q = $search.value.trim();
+      if (!q) return;
+      doLookup(q);
+    }
+  });
+
+  function doSearch(q) {
+    lastSearch = q;
+    fetch(`${URLS.search}?q=${encodeURIComponent(q)}`, {headers: {"X-Requested-With": "XMLHttpRequest"}})
+      .then(r => r.json())
+      .then(data => {
+        if (q !== lastSearch) return;
+        renderResults(data.results || []);
+      })
+      .catch(() => { $results.innerHTML = ""; });
+  }
+
+  function doLookup(code) {
+    fetch(`${URLS.lookup}?code=${encodeURIComponent(code)}`, {headers: {"X-Requested-With": "XMLHttpRequest"}})
+      .then(r => r.json())
+      .then(data => {
+        if (data.success) {
+          addToCart(data);
+          $search.value = "";
+          $results.innerHTML = "";
+          $search.focus();
+        } else {
+          doSearch(code);
+        }
+      })
+      .catch(() => doSearch(code));
+  }
+
+  function renderResults(results) {
+    $results.innerHTML = "";
+    if (!results.length) {
+      $results.innerHTML = `<div class="list-group-item text-muted small">No matches.</div>`;
+      return;
+    }
+    results.forEach(r => {
+      const a = document.createElement("button");
+      a.type = "button";
+      a.className = "list-group-item list-group-item-action d-flex justify-content-between align-items-center";
+      a.innerHTML = `
+        <div class="text-start">
+          <div class="fw-semibold">${esc(r.name)}</div>
+          <div class="small text-muted">
+            ${esc(r.category)} · ${esc(r.product_code)}
+            ${r.unit_identifier ? ` · <i class="bi bi-upc"></i> ${esc(r.unit_identifier)}` : ""}
+            ${r.kind === "accessory" ? ` · Stock: ${r.stock}` : ""}
+          </div>
+        </div>
+        <div class="text-end">
+          <div class="fw-semibold">${fmt(r.price)}</div>
+          <span class="badge ${r.kind === "unit" ? "bg-primary" : "bg-secondary"}">
+            ${r.kind === "unit" ? "Scan unit" : "Add"}
+          </span>
+        </div>
+      `;
+      a.addEventListener("click", () => {
+        addToCart(r);
+        $search.value = "";
+        $results.innerHTML = "";
+        $search.focus();
+      });
+      $results.appendChild(a);
+    });
+  }
+
+  // -------------------------------------------------------------------
+  // PAYMENT MODE
+  // -------------------------------------------------------------------
+  document.querySelectorAll('input[name="paymentMode"]').forEach(r => {
+    r.addEventListener("change", () => {
+      const mode = currentPaymentMode();
+      $payNow.style.display   = mode === "now" ? "" : "none";
+      $payLater.style.display = mode === "later" ? "" : "none";
+      $submitLabel.textContent = mode === "now" ? "Submit & Mark Paid" : "Submit Order (Pay Later)";
+      $btnSubmit.className = mode === "now" ? "btn btn-success w-100" : "btn btn-warning w-100";
+    });
+  });
+
+  $paymentMethod.addEventListener("change", () => {
+    $refWrap.style.display = $paymentMethod.value === "m-pesa" ? "" : "none";
+  });
+
+  // -------------------------------------------------------------------
+  // BUILD PAYLOAD
+  // -------------------------------------------------------------------
+  function buildPayload() {
+    return {
+      branch_id:      document.getElementById("branchId").value,
+      customer_name:  document.getElementById("customerName").value.trim() || "Walk-in Customer",
+      customer_phone: document.getElementById("customerPhone").value.trim(),
+      customer_email: document.getElementById("customerEmail").value.trim(),
+      payment_mode:   currentPaymentMode(),
+      payment_method: $paymentMethod.value,
+      payment_reference: document.getElementById("paymentReference").value.trim(),
+      notes:          document.getElementById("orderNotes").value.trim(),
+      items: cart.map(r => ({
+        product_code:    r.product_code,
+        quantity:        Number(r.qty),
+        price:           Number(r.price),
+        unit_identifier: r.unit_identifier || null,
+      })),
+    };
+  }
+
+  // -------------------------------------------------------------------
+  // SUBMIT ORDER
+  // -------------------------------------------------------------------
+  $btnSubmit.addEventListener("click", () => {
+    clearError();
+
+    if (cart.length === 0) { showError("Add at least one item."); return; }
+    const branchId = document.getElementById("branchId").value;
+    if (!branchId) { showError("Please select a branch."); return; }
+
+    const mode = currentPaymentMode();
+    if (mode === "now") {
+      if ($paymentMethod.value === "m-pesa" &&
+          !document.getElementById("paymentReference").value.trim()) {
+        showError("Enter the M-Pesa transaction code.");
+        return;
+      }
+    }
+
+    $btnSubmit.disabled = true;
+    $submitLabel.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Submitting…';
+
+    const payload = buildPayload();
+
+    fetch(URLS.process, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCookie("csrftoken"),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: JSON.stringify(payload),
+    })
+      .then(r => r.json().then(d => ({ok: r.ok, data: d})))
+      .then(({ok, data}) => {
+        if (!ok || !data.success) {
+          showError(data.error || "Could not submit order.");
+          $btnSubmit.disabled = false;
+          $submitLabel.innerHTML = mode === "now"
+            ? '<i class="bi bi-check2-circle me-1"></i>Submit & Mark Paid'
+            : '<i class="bi bi-hourglass-split me-1"></i>Submit Order (Pay Later)';
+          return;
+        }
+        cart = [];
+        renderCart();
+        window.location.href = data.redirect_url || "{% url 'epa_shop:epa-orders' %}";
+      })
+      .catch(err => {
+        showError("Network error: " + err);
+        $btnSubmit.disabled = false;
+        $submitLabel.textContent = "Submit Order";
+      });
+  });
+
+  // -------------------------------------------------------------------
+  // SAVE DRAFT
+  // -------------------------------------------------------------------
+  $btnSaveDraft.addEventListener("click", () => {
+    if (cart.length === 0) { showError("Add items before saving a draft."); return; }
+    clearError();
+    fetch(URLS.draftSave, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRFToken": getCookie("csrftoken"),
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      body: JSON.stringify(buildPayload()),
+    })
+      .then(r => r.json())
+      .then(data => {
+        if (data.success) {
+          showToast(`💾 Draft saved with ${cart.length} item(s)!`, 'success');
+          loadDrafts();
+        } else {
+          showError(data.error || "Could not save draft.");
+        }
+      })
+      .catch(err => showError("Network error: " + err));
+  });
+
+  // -------------------------------------------------------------------
+  // DRAFTS
+  // -------------------------------------------------------------------
+  function loadDrafts() {
+    fetch(URLS.draftList, { headers: { "X-Requested-With": "XMLHttpRequest" } })
+      .then(r => r.json())
+      .then(data => {
+        const drafts = data.drafts || [];
+        const $list = document.getElementById("draftList");
+        const $count = document.getElementById("draftCount");
+        
+        $count.textContent = drafts.length;
+        $list.innerHTML = "";
+
+        if (drafts.length === 0) {
+          $list.innerHTML = '<li><span class="dropdown-item-text text-muted small">No drafts saved.</span></li>';
+          return;
+        }
+
+        drafts.forEach(d => {
+          const li = document.createElement("li");
+          const dateStr = new Date(d.created_at).toLocaleString();
+          
+          li.innerHTML = `
+            <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
+              <div class="text-truncate" style="max-width: 300px;">
+                <div class="fw-semibold text-truncate">${esc(d.customer_name || "Walk-in Customer")}</div>
+                <div class="small text-muted">${d.items.length} item(s) · ${dateStr}</div>
+              </div>
+              <div class="btn-group btn-group-sm">
+                <button class="btn btn-outline-primary btn-load" data-id="${d.id}" title="Load Draft">
+                  <i class="bi bi-box-arrow-in-down"></i>Load
+                </button>
+                <button class="btn btn-outline-danger btn-delete" data-id="${d.id}" title="Delete Draft">
+                  <i class="bi bi-trash"></i>Delete
+                </button>
+              </div>
+            </div>
+          `;
+          $list.appendChild(li);
+        });
+
+        $list.querySelectorAll(".btn-load").forEach(btn => {
+          btn.addEventListener("click", () => loadDraftIntoCart(drafts.find(x => x.id == btn.dataset.id)));
+        });
+        $list.querySelectorAll(".btn-delete").forEach(btn => {
+          btn.addEventListener("click", () => deleteDraft(btn.dataset.id));
+        });
+      })
+      .catch(err => console.error("Error loading drafts:", err));
+  }
+
+  function loadDraftIntoCart(draft) {
+    if (!draft) return;
+    
+    // Reset cart
+    cart = [];
+    
+    // Fill customer fields
+    document.getElementById("branchId").value = draft.branch_id || "";
+    document.getElementById("customerName").value = draft.customer_name || "";
+    document.getElementById("customerPhone").value = draft.customer_phone || "";
+    document.getElementById("customerEmail").value = draft.customer_email || "";
+    document.getElementById("orderNotes").value = draft.notes || "";
+    
+    // Set payment mode
+    const mode = draft.payment_mode === "later" ? "modeLater" : "modeNow";
+    document.getElementById(mode).checked = true;
+    document.getElementById(mode).dispatchEvent(new Event("change"));
+
+    // Fill cart items
+    draft.items.forEach(item => {
+      cart.push({
+        key: item.unit_identifier ? "u:" + item.unit_identifier : "a:" + item.product_code,
+        kind: item.unit_identifier ? "unit" : "accessory",
+        product_code: item.product_code,
+        unit_identifier: item.unit_identifier || null,
+        category: "Draft Item",
+        name: item.product_code,
+        price: Number(item.price),
+        qty: Number(item.quantity),
+        stock: null
+      });
+    });
+
+    // Re-render the cart table (this is what makes the preview appear)
+    renderCart();
+    
+    // Close the drafts dropdown
+    document.getElementById("draftsDropdown").click();
+    
+    // Clear any existing error
+    clearError();
+
+    // ============================================================
+    // NEW: Scroll to cart and highlight it, then show a success toast
+    // ============================================================
+    if ($cartCard) {
+        $cartCard.classList.add('cart-highlight');
+        $cartCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        
+        setTimeout(() => {
+            $cartCard.classList.remove('cart-highlight');
+        }, 2000);
+    }
+
+    showToast(`✅ Draft loaded — ${draft.items.length} item(s) in cart. Review before submitting.`, 'success');
+  }
+
+  function deleteDraft(id) {
+    if (!confirm("Delete this draft?")) return;
+    
+    const url = URLS.draftDelete.replace("0", id);
+    
+    fetch(url, {
+      method: "POST",
+      headers: {
+        "X-CSRFToken": getCookie("csrftoken"),
+        "X-Requested-With": "XMLHttpRequest"
+      }
+    })
+    .then(r => r.json())
+    .then(data => {
+      if (data.success) {
+        showToast("🗑️ Draft deleted.", 'success');
+        loadDrafts();
+      } else {
+        alert("Error deleting draft.");
+      }
+    })
+    .catch(err => alert("Network error: " + err));
+  }
+
+  // -------------------------------------------------------------------
+  // CSRF HELPER
+  // -------------------------------------------------------------------
+  function getCookie(name) {
+    const v = document.cookie.match("(^|;)\\s*" + name + "\\s*=\\s*([^;]+)");
+    return v ? v.pop() : "";
+  }
+
+  // -------------------------------------------------------------------
+  // INIT
+  // -------------------------------------------------------------------
+  renderCart();
+  loadDrafts();
+  
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,760 @@
+{% extends 'base.html' %}
+
+{% block title %}Orders{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* ============================================
+       EXCEL-LIKE TABLE STYLING
+    ============================================ */
+    .table-excel {
+        border-collapse: collapse;
+        width: 100%;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        table-layout: auto;
+    }
+
+    .table-excel th,
+    .table-excel td {
+        border: 1px solid #000000 !important;
+        padding: 8px 12px;
+        vertical-align: middle;
+        white-space: nowrap;
+    }
+
+    .table-excel thead th {
+        background-color: #87CEEB !important;
+        color: #000000 !important;
+        font-weight: 600;
+        border-bottom: 2px solid #000000 !important;
+        position: relative;
+        z-index: 1;
+    }
+
+    .table-excel tbody td {
+        background-color: #ffffff;
+        color: #000000;
+    }
+
+    .table-excel tbody tr:hover td { background-color: #f5f5f5; }
+    .table-excel tbody tr:nth-child(even) td { background-color: #f9f9f9; }
+    .table-excel tbody tr:nth-child(even):hover td { background-color: #f0f0f0; }
+
+    .sortable-header {
+        cursor: pointer;
+        user-select: none;
+        position: relative;
+        padding-right: 20px !important;
+    }
+    .sortable-header:hover { background-color: #7bb8d8 !important; }
+    .sortable-header .sort-icon {
+        position: absolute;
+        right: 6px;
+        top: 50%;
+        transform: translateY(-50%);
+        font-size: 10px;
+        opacity: 0.6;
+        transition: opacity 0.2s;
+        color: #000000;
+    }
+    .sortable-header:hover .sort-icon { opacity: 1; }
+    .sortable-header.active .sort-icon { opacity: 1; }
+    .sortable-header.asc .sort-icon::after { content: '▲'; }
+    .sortable-header.desc .sort-icon::after { content: '▼'; }
+
+    /* ============================================
+       CARDS
+    ============================================ */
+    .card {
+        border: 2px solid #000000;
+        border-radius: 4px;
+        box-shadow: none;
+    }
+
+    .card-header {
+        background-color: #87CEEB !important;
+        border-bottom: 2px solid #000000 !important;
+        padding: 12px 16px;
+        color: #000000 !important;
+        border-radius: 0 !important;
+    }
+
+    .card-header-flex {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .card-header-flex h5 {
+        color: #000000 !important;
+        font-weight: 700;
+        margin: 0;
+        font-size: 1rem;
+        white-space: nowrap;
+    }
+
+    .card-header-actions {
+        display: flex;
+        gap: 6px;
+        flex-shrink: 0;
+        flex-wrap: nowrap;
+    }
+
+    .card-header-actions .btn {
+        white-space: nowrap;
+        font-size: 12px;
+        padding: 5px 12px;
+    }
+
+    /* ============================================
+       STATS GRID — 4 IN ONE ROW
+    ============================================ */
+    .stats-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 14px;
+        margin-bottom: 20px;
+    }
+
+    .stats-grid .stat-card {
+        padding: 18px 12px;
+        border-radius: 4px;
+        border: 2px solid #000000;
+        height: 100%;
+        position: relative;
+    }
+
+    .stats-grid .stat-card .card-body {
+        padding: 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .stats-grid .stat-card h2 {
+        font-size: 1.35rem;
+        font-weight: 800;
+        margin: 0 0 4px;
+        line-height: 1.15;
+        word-break: break-word;
+    }
+
+    .stats-grid .stat-card small {
+        font-size: 0.7rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        opacity: 0.9;
+    }
+
+    .stats-grid .stat-card .stat-icon {
+        font-size: 1.8rem;
+        opacity: 0.55;
+        flex-shrink: 0;
+    }
+
+    .stat-card.bg-primary   { background: #87CEEB !important; color: #000000 !important; }
+    .stat-card.bg-info      { background: #cce5ff !important; color: #004085 !important; }
+    .stat-card.bg-secondary { background: #f8f9fa !important; color: #000000 !important; }
+    .stat-card.bg-success   { background: #d4edda !important; color: #155724 !important; }
+    .stat-card.bg-warning   { background: #fff3cd !important; color: #856404 !important; }
+
+    .stat-card.bg-primary h2, .stat-card.bg-primary small { color: #000000 !important; }
+    .stat-card.bg-info h2, .stat-card.bg-info small { color: #004085 !important; }
+    .stat-card.bg-secondary h2, .stat-card.bg-secondary small { color: #000000 !important; }
+    .stat-card.bg-success h2, .stat-card.bg-success small { color: #155724 !important; }
+    .stat-card.bg-warning h2, .stat-card.bg-warning small { color: #856404 !important; }
+
+    /* ============================================
+       FILTER BAR
+    ============================================ */
+    .filter-bar {
+        display: grid;
+        grid-template-columns: 1.5fr 1fr 1fr 1fr 1fr auto;
+        gap: 10px;
+        align-items: end;
+        margin-bottom: 20px;
+        background: #f8f9fa;
+        border: 2px solid #000000;
+        border-radius: 4px;
+        padding: 10px 14px;
+    }
+
+    .filter-bar .filter-field {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    .filter-bar .filter-field label {
+        font-size: 10px;
+        font-weight: 700;
+        color: #000000;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: 3px;
+        white-space: nowrap;
+    }
+
+    .search-input, .filter-select, .filter-input {
+        padding: 6px 10px;
+        border: 2px solid #000000;
+        border-radius: 4px;
+        font-size: 13px;
+        width: 100%;
+        min-width: 0;
+        background: #ffffff;
+        color: #000000;
+    }
+    .search-input:focus, .filter-select:focus, .filter-input:focus {
+        outline: none;
+        border-color: #87CEEB;
+        box-shadow: 0 0 0 3px rgba(135,206,235,0.3);
+    }
+
+    .btn-filter {
+        padding: 6px 16px;
+        border: 2px solid #000000;
+        border-radius: 4px;
+        background: #87CEEB;
+        color: #000000;
+        font-weight: 700;
+        font-size: 13px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: all 0.3s;
+    }
+    .btn-filter:hover { background: #7bb8d8; }
+
+    /* ============================================
+       BUTTONS
+    ============================================ */
+    .btn-primary {
+        background-color: #87CEEB;
+        border: 2px solid #000000;
+        color: #000000;
+        border-radius: 4px;
+        font-weight: 600;
+    }
+    .btn-primary:hover { background-color: #7bb8d8; border-color: #000000; color: #000000; }
+
+    .btn-success {
+        background-color: #28a745;
+        border: 2px solid #000000;
+        color: #ffffff;
+        border-radius: 4px;
+        font-weight: 600;
+    }
+    .btn-success:hover { background-color: #218838; border-color: #000000; color: #ffffff; }
+
+    .btn-outline-info {
+        border: 2px solid #000000;
+        color: #000000;
+        background-color: #ffffff;
+        border-radius: 4px;
+        font-weight: 600;
+    }
+    .btn-outline-info:hover { background-color: #87CEEB; color: #000000; border-color: #000000; }
+
+    /* ============================================
+       BADGES
+    ============================================ */
+    .badge {
+        border: 1px solid #000000;
+        padding: 4px 10px;
+        font-weight: 600;
+        border-radius: 50px;
+        white-space: nowrap;
+    }
+    .badge.bg-success   { background-color: #d4edda !important; color: #155724; }
+    .badge.bg-warning   { background-color: #fff3cd !important; color: #856404; }
+    .badge.bg-danger    { background-color: #f8d7da !important; color: #721c24; }
+    .badge.bg-secondary { background-color: #e9ecef !important; color: #000000; }
+
+    .company-sale-id {
+        font-family: 'Courier New', monospace;
+        font-weight: 600;
+        font-size: 13px;
+        color: #000000;
+        background: #f8f9fa;
+        padding: 2px 8px;
+        border-radius: 4px;
+        border: 1px solid #000000;
+        display: inline-block;
+        white-space: nowrap;
+    }
+
+    /* ============================================
+       PAGINATION FOOTER
+    ============================================ */
+    .pagination-container {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 16px;
+        background: #f8f9fa;
+        border-top: 2px solid #000000;
+        flex-wrap: wrap;
+    }
+
+    .entries-left {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+    }
+
+    .entries-left .pagination-label {
+        font-size: 12px;
+        color: #000000;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+
+    .entries-left .per-page-select {
+        padding: 4px 6px;
+        border: 2px solid #000000;
+        border-radius: 4px;
+        font-size: 12px;
+        background: white;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .entries-info {
+        font-size: 12px;
+        color: #000000;
+        text-align: center;
+        white-space: nowrap;
+    }
+
+    .pagination-container .pagination {
+        display: flex;
+        gap: 4px;
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        flex-shrink: 0;
+    }
+
+    .pagination-container .pagination .page-link {
+        padding: 4px 10px;
+        border-radius: 4px;
+        border: 2px solid #000000;
+        color: #000000;
+        font-size: 12px;
+        background: white;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-block;
+        transition: all 0.3s;
+    }
+    .pagination-container .pagination .page-link:hover { background: #87CEEB; color: #000000; }
+    .pagination-container .pagination .page-item.active .page-link { background: #87CEEB; border-color: #000000; }
+    .pagination-container .pagination .page-item.disabled .page-link { color: #adb5bd; cursor: not-allowed; opacity: 0.5; }
+
+    /* ============================================
+       TABLE CONTAINER
+    ============================================ */
+    .table-responsive {
+        overflow-x: auto;
+        border-top: 2px solid #000000;
+    }
+    .table-responsive::-webkit-scrollbar { height: 6px; }
+    .table-responsive::-webkit-scrollbar-thumb { background: #888; border-radius: 3px; }
+
+    /* ============================================
+       RESPONSIVE
+    ============================================ */
+    @media (max-width: 1200px) {
+        .stats-grid { grid-template-columns: repeat(2, 1fr); }
+        .filter-bar { grid-template-columns: 1fr 1fr 1fr; }
+        .filter-bar .filter-field:nth-child(1) { grid-column: 1 / -1; }
+    }
+
+    @media (max-width: 768px) {
+        .table-excel th, .table-excel td { padding: 6px 8px; font-size: 11px; }
+        .table-excel th { font-size: 10px; }
+        .badge { font-size: 9px; padding: 2px 6px; }
+        .company-sale-id { font-size: 11px; padding: 2px 6px; }
+        .stats-grid { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+        .stats-grid .stat-card { padding: 10px 8px; }
+        .stats-grid .stat-card h2 { font-size: 0.9rem; }
+        .stats-grid .stat-card small { font-size: 0.55rem; }
+        .filter-bar { grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px 10px; }
+        .filter-bar .filter-field:nth-child(1) { grid-column: 1 / -1; }
+        .card-header { padding: 10px 12px; }
+        .card-header-flex h5 { font-size: 0.9rem; }
+        .card-header-actions .btn { font-size: 10px; padding: 4px 8px; }
+    }
+
+    @media (max-width: 480px) {
+        .stats-grid { grid-template-columns: repeat(2, 1fr); }
+        .table-excel th, .table-excel td { padding: 4px 6px; font-size: 10px; }
+        .filter-bar { grid-template-columns: 1fr; }
+        .filter-bar .filter-field { grid-column: 1 / -1; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+
+        {# ============================================ #}
+        {# STATS CARDS — 4 IN ONE ROW                   #}
+        {# ============================================ #}
+        {% if user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'company_manager' or user.role == 'stock_controller' %}
+        <div class="stats-grid">
+            <div class="stat-card bg-primary">
+                <div class="card-body">
+                    <div>
+                        <h2>{{ stats.count }}</h2>
+                        <small>Total Orders</small>
+                    </div>
+                    <div class="stat-icon"><i class="fas fa-receipt"></i></div>
+                </div>
+            </div>
+            <div class="stat-card bg-info">
+                <div class="card-body">
+                    <div>
+                        <h2>KSh {{ stats.total_value|floatformat:0 }}</h2>
+                        <small>Total Value</small>
+                    </div>
+                    <div class="stat-icon"><i class="fas fa-money-bill-wave"></i></div>
+                </div>
+            </div>
+            <div class="stat-card bg-warning">
+                <div class="card-body">
+                    <div>
+                        <h2>{{ stats.pending_count }}</h2>
+                        <small>Pending · KSh {{ stats.pending_value|floatformat:0 }}</small>
+                    </div>
+                    <div class="stat-icon"><i class="fas fa-clock"></i></div>
+                </div>
+            </div>
+            <div class="stat-card bg-success">
+                <div class="card-body">
+                    <div>
+                        <h2>{{ stats.paid_count }}</h2>
+                        <small>Paid · KSh {{ stats.paid_value|floatformat:0 }}</small>
+                    </div>
+                    <div class="stat-icon"><i class="fas fa-check-circle"></i></div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <!-- ============================================ -->
+        <!-- FILTER BAR                                    -->
+        <!-- ============================================ -->
+        <div class="filter-bar">
+            <div class="filter-field">
+                <label>Search</label>
+                <input type="text" name="search" class="search-input" form="filterForm"
+                       value="{{ search_query }}" placeholder="Customer, phone or order #">
+            </div>
+            <div class="filter-field">
+                <label>Status</label>
+                <select name="status" class="filter-select" form="filterForm">
+                    <option value="">All</option>
+                    <option value="pending"  {% if status == 'pending' %}selected{% endif %}>Pending</option>
+                    <option value="paid"     {% if status == 'paid' %}selected{% endif %}>Paid</option>
+                    <option value="refunded" {% if status == 'refunded' %}selected{% endif %}>Refunded</option>
+                </select>
+            </div>
+            <div class="filter-field">
+                <label>Branch</label>
+                <select name="branch" class="filter-select" form="filterForm">
+                    <option value="">All branches</option>
+                    {% for b in branches %}
+                        <option value="{{ b.id }}" {% if branch_id == b.id|stringformat:"s" %}selected{% endif %}>
+                            {{ b.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="filter-field">
+                <label>From</label>
+                <input type="date" name="from" class="filter-input" form="filterForm" value="{{ date_from }}">
+            </div>
+            <div class="filter-field">
+                <label>To</label>
+                <input type="date" name="to" class="filter-input" form="filterForm" value="{{ date_to }}">
+            </div>
+            <div class="filter-field">
+                <label>&nbsp;</label>
+                <button type="submit" form="filterForm" class="btn-filter">
+                    <i class="fas fa-filter"></i> Filter
+                </button>
+            </div>
+        </div>
+
+        <form id="filterForm" method="get" style="display:none;"></form>
+
+        <!-- ============================================ -->
+        <!-- ORDERS TABLE                                  -->
+        <!-- ============================================ -->
+        <div class="card">
+            <div class="card-header">
+                <div class="card-header-flex">
+                    <h5><i class="fas fa-clipboard-list"></i> Orders ({{ stats.count }})</h5>
+                    <div class="card-header-actions">
+                        {% if user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'company_manager' or user.role == 'company_cashier' or user.role == 'company_agent' %}
+                        <a href="{% url 'epa_shop:epa-order-create' %}" class="btn btn-primary">
+                            <i class="fas fa-plus"></i>
+                            <span class="d-none d-sm-inline">NEW ORDER</span>
+                        </a>
+                        {% endif %}
+                        {% if user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'company_manager' or user.role == 'company_cashier' %}
+                        <a href="/epa_shop/pos/" class="btn btn-outline-info">
+                            <i class="fas fa-cash-register"></i>
+                            <span class="d-none d-sm-inline">BACK TO POS</span>
+                        </a>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table-excel table-hover mb-0" id="ordersTable">
+                        <thead>
+                            <tr>
+                                <th class="sortable-header" data-sort="order" onclick="sortTable('order')">
+                                    Order # <span class="sort-icon"></span>
+                                </th>
+                                <th class="sortable-header" data-sort="date" onclick="sortTable('date')">
+                                    Date <span class="sort-icon"></span>
+                                </th>
+                                <th class="sortable-header" data-sort="customer" onclick="sortTable('customer')">
+                                    Customer <span class="sort-icon"></span>
+                                </th>
+                                <th class="sortable-header" data-sort="branch" onclick="sortTable('branch')">
+                                    Branch <span class="sort-icon"></span>
+                                </th>
+                                <th class="sortable-header text-end" data-sort="total" onclick="sortTable('total')">
+                                    Total <span class="sort-icon"></span>
+                                </th>
+                                <th class="sortable-header text-center" data-sort="status" onclick="sortTable('status')">
+                                    Status <span class="sort-icon"></span>
+                                </th>
+                                <th class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for s in orders %}
+                            <tr data-sale-id="{{ s.id }}"
+                                data-order="{{ s.company_sale_id }}"
+                                data-date="{{ s.sale_date|date:'Y-m-d H:i' }}"
+                                data-customer="{{ s.customer_name }}"
+                                data-branch="{{ s.branch.name|default:'' }}"
+                                data-total="{{ s.net_amount }}"
+                                data-status="{{ s.payment_status }}">
+                                <td>
+                                    <a href="{% url 'epa_shop:epa-sale-receipt' s.id %}" class="company-sale-id text-decoration-none">
+                                        #{{ s.company_sale_id }}
+                                    </a>
+                                </td>
+                                <td class="small">{{ s.sale_date|date:"d M Y H:i" }}</td>
+                                <td>
+                                    <div>{{ s.customer_name }}</div>
+                                    {% if s.customer_phone %}
+                                        <div class="small" style="color: #666;">{{ s.customer_phone }}</div>
+                                    {% endif %}
+                                </td>
+                                <td class="small">{{ s.branch.name|default:"—" }}</td>
+                                <td class="text-end fw-semibold">KSh {{ s.net_amount|floatformat:0 }}</td>
+                                <td class="text-center">
+                                    {% if s.payment_status == 'paid' %}
+                                        <span class="badge bg-success">Paid</span>
+                                    {% elif s.payment_status == 'pending' %}
+                                        <span class="badge bg-warning">Pending</span>
+                                    {% elif s.payment_status == 'refunded' %}
+                                        <span class="badge bg-secondary">Refunded</span>
+                                    {% else %}
+                                        <span class="badge bg-light">{{ s.payment_status|title }}</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    <div class="d-flex gap-1 justify-content-end">
+                                        <a href="{% url 'epa_shop:epa-sale-receipt' s.id %}" 
+                                           class="btn btn-outline-info btn-sm" title="View Receipt">
+                                            <i class="fas fa-receipt"></i>  Receipt
+                                        </a>
+                                        {% if s.payment_status == 'pending' %}
+                                            <a href="{% url 'epa_shop:epa-sale-complete' s.id %}" 
+                                               class="btn btn-success btn-sm" title="Collect payment">
+                                                <i class="fas fa-cash-coin"></i> Collect
+                                            </a>
+                                        {% endif %}
+                                    </div>
+                                </td>
+                            </tr>
+                            {% empty %}
+                            <tr>
+                                <td colspan="7" class="text-center py-5">
+                                    <i class="fas fa-inbox fa-3x d-block mb-3" style="color: #000000;"></i>
+                                    <h5 style="color: #000000;">No Orders Yet</h5>
+                                    <p style="color: #000000;">Start by creating your first order.</p>
+                                    <a href="{% url 'epa_shop:epa-order-create' %}" class="btn btn-primary btn-sm">
+                                        <i class="fas fa-plus"></i> Create First Order
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ============================================ -->
+            <!-- PAGINATION                                    -->
+            <!-- ============================================ -->
+            <div class="pagination-container">
+                <div class="entries-left">
+                    <span class="pagination-label">Show</span>
+                    <select class="per-page-select" onchange="changePerPage(this.value)">
+                        <option value="10" {% if per_page == 10 %}selected{% endif %}>10</option>
+                        <option value="25" {% if per_page == 25 %}selected{% endif %}>25</option>
+                        <option value="50" {% if per_page == 50 %}selected{% endif %}>50</option>
+                        <option value="100" {% if per_page == 100 %}selected{% endif %}>100</option>
+                    </select>
+                </div>
+
+                <div class="entries-info">
+                    <strong>{{ orders|length }}</strong> / <strong>{{ stats.count }}</strong> orders
+                </div>
+
+                {% if is_paginated %}
+                <nav>
+                    <ul class="pagination">
+                        {% if page_obj.has_previous %}
+                            <li class="page-item">
+                                <a class="page-link" href="?page={{ page_obj.previous_page_number }}&{{ querystring }}">&laquo;</a>
+                            </li>
+                        {% else %}
+                            <li class="page-item disabled"><span class="page-link">&laquo;</span></li>
+                        {% endif %}
+                        
+                        {% for num in page_obj.paginator.page_range %}
+                            {% if num == page_obj.number %}
+                                <li class="page-item active"><span class="page-link">{{ num }}</span></li>
+                            {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
+                                <li class="page-item">
+                                    <a class="page-link" href="?page={{ num }}&{{ querystring }}">{{ num }}</a>
+                                </li>
+                            {% endif %}
+                        {% endfor %}
+                        
+                        {% if page_obj.has_next %}
+                            <li class="page-item">
+                                <a class="page-link" href="?page={{ page_obj.next_page_number }}&{{ querystring }}">&raquo;</a>
+                            </li>
+                        {% else %}
+                            <li class="page-item disabled"><span class="page-link">&raquo;</span></li>
+                        {% endif %}
+                    </ul>
+                </nav>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// ============================================================
+// SORTING
+// ============================================================
+let sortState = { column: 'date', direction: 'desc' };
+
+function sortTable(column) {
+    const tbody = document.querySelector('#ordersTable tbody');
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    if (rows.length === 0 || rows[0].cells.length === 1) return;
+
+    let direction = 'asc';
+    if (sortState.column === column) {
+        direction = sortState.direction === 'asc' ? 'desc' : 'asc';
+    }
+    sortState.column = column;
+    sortState.direction = direction;
+
+    document.querySelectorAll('.sortable-header').forEach(header => {
+        header.classList.remove('active', 'asc', 'desc');
+        if (header.dataset.sort === column) {
+            header.classList.add('active', direction);
+        }
+    });
+
+    rows.sort((a, b) => {
+        let va, vb;
+        switch (column) {
+            case 'order':
+                va = a.dataset.order || '';
+                vb = b.dataset.order || '';
+                break;
+            case 'date':
+                va = new Date(a.dataset.date) || new Date(0);
+                vb = new Date(b.dataset.date) || new Date(0);
+                break;
+            case 'customer':
+                va = a.dataset.customer || '';
+                vb = b.dataset.customer || '';
+                break;
+            case 'branch':
+                va = a.dataset.branch || '';
+                vb = b.dataset.branch || '';
+                break;
+            case 'total':
+                va = parseFloat(a.dataset.total) || 0;
+                vb = parseFloat(b.dataset.total) || 0;
+                break;
+            case 'status':
+                va = a.dataset.status || '';
+                vb = b.dataset.status || '';
+                break;
+            default:
+                return 0;
+        }
+
+        let cmp = 0;
+        if (typeof va === 'number' && typeof vb === 'number') cmp = va - vb;
+        else if (va instanceof Date && vb instanceof Date) cmp = va.getTime() - vb.getTime();
+        else cmp = String(va).localeCompare(String(vb), undefined, { sensitivity: 'base' });
+
+        return direction === 'asc' ? cmp : -cmp;
+    });
+
+    rows.forEach(row => tbody.appendChild(row));
+}
+
+// ============================================================
+// FILTERS
+// ============================================================
+function changePerPage(value) {
+    const url = new URL(window.location.href);
+    url.searchParams.set('per_page', value);
+    url.searchParams.set('page', 1);
+    window.location.href = url.toString();
+}
+
+// ============================================================
+// INIT
+// ============================================================
+document.addEventListener('DOMContentLoaded', function () {
+    const dateHeader = document.querySelector('[data-sort="date"]');
+    if (dateHeader) {
+        dateHeader.classList.add('active', 'desc');
+        const icon = dateHeader.querySelector('.sort-icon');
+        if (icon) icon.textContent = '▼';
+    }
+    sortTable('date');
+});
+</script>
+{% endblock %}
