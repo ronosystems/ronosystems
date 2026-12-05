@@ -110,6 +110,9 @@ def notification_center(request):
 
     return render(request, 'companies/notification_center.html', context)
 
+
+
+
 # Add this helper
 def no_session(view_func):
     """
@@ -129,8 +132,15 @@ def no_session(view_func):
 
 def home(request):
     """Homepage for RonoSystems (or company subdomain)"""
-    company = getattr(request, 'company', None) 
-    
+    company = getattr(request, 'company', None)
+
+    # ==========================================
+    # HERO FALLBACK = LOGIN BACKGROUND (shared)
+    # ==========================================
+    hero_image = SystemSetting.get_image_url('SYSTEM_HERO_IMAGE')
+    login_bg = SystemSetting.get_image_url('LOGIN_BACKGROUND')
+    hero_fallback_image = hero_image or login_bg
+
     if company:
         bt_slug = ""
         if company.business_type:
@@ -151,9 +161,10 @@ def home(request):
             'company': company,
             'business_type_slug': bt_slug,
             'cart_count': cart_count,
-            'gallery_images': gallery_images, 
+            'gallery_images': gallery_images,
             'system_hero_video': SystemSetting.get_video_url('SYSTEM_HERO_VIDEO'),
-            'system_hero_image': SystemSetting.get_image_url('SYSTEM_HERO_IMAGE'),
+            'system_hero_image': hero_fallback_image,
+            'login_background': login_bg,
             'system_hero_title': SystemSetting.get_setting('SYSTEM_HERO_TITLE', ''),
             'system_hero_subtitle': SystemSetting.get_setting('SYSTEM_HERO_SUBTITLE', ''),
             # Added missing global variables for company views if needed
@@ -165,19 +176,18 @@ def home(request):
         if bt_slug == 'epa-shop':
             from apps.epa_shop.storefront import get_epa_products
             context.update(get_epa_products(company))
-                
+
         return render(request, 'website/company_home.html', context)
-        
+
     # ==========================================
     # SYSTEM DOMAIN (No company)
     # ==========================================
-    
+
     # 1. Fetch System Hero Settings (using get_setting for text)
     system_hero_video = SystemSetting.get_video_url('SYSTEM_HERO_VIDEO')
-    system_hero_image = SystemSetting.get_image_url('SYSTEM_HERO_IMAGE')
     system_hero_title = SystemSetting.get_setting('SYSTEM_HERO_TITLE', '')
     system_hero_subtitle = SystemSetting.get_setting('SYSTEM_HERO_SUBTITLE', '')
-    
+
     # 2. Fetch Global Branding/Text Settings
     site_tagline = SystemSetting.get_setting('SITE_TAGLINE', '')
     site_logo_url = SystemSetting.get_image_url('SITE_LOGO')
@@ -186,7 +196,8 @@ def home(request):
     # 3. Build context
     context = {
         'system_hero_video': system_hero_video,
-        'system_hero_image': system_hero_image,
+        'system_hero_image': hero_fallback_image,
+        'login_background': login_bg,
         'system_hero_title': system_hero_title,
         'system_hero_subtitle': system_hero_subtitle,
         'site_tagline': site_tagline,
@@ -195,7 +206,7 @@ def home(request):
     }
 
     return render(request, 'website/home.html', context)
-    
+
 
 def api_root(request):
     """API Root endpoint"""
@@ -238,15 +249,17 @@ def api_root(request):
     })
 
 
+
 def contact(request):
     """
     Handle GET (show form) and POST (send message).
     - Company domains: Uses company-specific hero settings and branches.
     - System domain: Uses system-wide hero settings.
+      Hero fallback = Login Background
     """
     company = getattr(request, 'company', None)
     is_company_domain = bool(company)
-    
+
     # Determine which template to use
     template_name = 'website/company_contact.html' if is_company_domain else 'website/contact.html'
 
@@ -271,8 +284,13 @@ def contact(request):
         pass
     else:
         # SYSTEM DOMAIN: Fetch system hero settings
+        # Hero fallback = Login Background
+        hero_image = SystemSetting.get_image_url('SYSTEM_HERO_IMAGE')
+        login_bg = SystemSetting.get_image_url('LOGIN_BACKGROUND')
+
         context['system_hero_video'] = SystemSetting.get_video_url('SYSTEM_HERO_VIDEO')
-        context['system_hero_image'] = SystemSetting.get_image_url('SYSTEM_HERO_IMAGE')
+        context['system_hero_image'] = hero_image or login_bg
+        context['login_background'] = login_bg
         context['system_hero_title'] = SystemSetting.get_setting('SYSTEM_HERO_TITLE', '')
         context['system_hero_subtitle'] = SystemSetting.get_setting('SYSTEM_HERO_SUBTITLE', '')
 
