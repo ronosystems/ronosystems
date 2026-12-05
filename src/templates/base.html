@@ -562,7 +562,7 @@
                             {% if current_subscription and current_subscription.is_active_subscription and current_subscription.plan.has_treasury %}
                                 <li class="nav-label">M-PESA SHOP</li>
                                 <li class="nav-item"><a class="nav-link {% if '/treasury/' in request.path and '/daily-record/' not in request.path %}active{% endif %}" href="{% url 'treasury:dashboard' current_company.id %}"><i class="fas fa-money-bill"></i> <span>Mpesa Shop</span>{% if current_role == 'company_admin' %}{% if unverified_daily_records_count and unverified_daily_records_count > 0 %}<span class="badge bg-danger">{{ unverified_daily_records_count }}</span>{% endif %}{% endif %}</a></li>
-                                {% if current_role == 'mpesa_agent' or current_role == 'customer_care' %}
+                                {% if current_role == 'mpesa_agent' or current_role == 'customer_care' or current_role == 'company_admin'%}
                                 <li class="nav-item"><a class="nav-link {% if '/treasury/daily-record/create/' in request.path %}active{% endif %}" href="{% url 'treasury:daily_record_create' current_company.id request.user.branch_id|default:1 %}"><i class="fas fa-plus-circle"></i> <span>New Record</span></a></li>
                                 <li class="nav-item"><a class="nav-link {% if '/treasury/daily-record/list/' in request.path %}active{% endif %}" href="{% url 'treasury:daily_records_list' current_company.id request.user.branch_id|default:1 %}"><i class="fas fa-list"></i> <span>All Records</span></a></li>
                                 {% endif %}
@@ -585,7 +585,7 @@
                             {% if current_subscription and current_subscription.is_active_subscription and current_subscription.plan.has_workshop %}
                                 <li class="nav-label">WORKSHOP</li>
                                 <li class="nav-item"><a class="nav-link {% if '/workshop/' in request.path and '/my-work/' not in request.path and '/jobs/new/' not in request.path %}active{% endif %}" href="{% url 'workshop:dashboard' %}"><i class="fas fa-tools"></i> <span>Workshop</span></a></li>
-                                {% if current_role == 'company_technician' or current_role == 'customer_care' %}
+                                {% if current_role == 'company_technician' or current_role == 'customer_care' or  current_role == 'company_admin' %}
                                 <li class="nav-item"><a class="nav-link {% if '/workshop/my-work/' in request.path %}active{% endif %}" href="{% url 'workshop:my-work' %}"><i class="fas fa-clipboard-list"></i> <span>My Work</span>{% if my_open_jobs_count and my_open_jobs_count > 0 %}<span class="badge">{{ my_open_jobs_count }}</span>{% endif %}</a></li>
                                 <li class="nav-item"><a class="nav-link {% if '/workshop/jobs/new/' in request.path %}active{% endif %}" href="{% url 'workshop:job-create' %}"><i class="fas fa-plus-circle"></i> <span>New Job</span></a></li>
                                 {% endif %}
