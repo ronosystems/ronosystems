@@ -379,7 +379,7 @@
             <div class="col-md-3 col-lg-3 mb-4">
                 <div class="card plan-card h-100 {% if plan.is_featured %}featured{% endif %} position-relative">
                     <!-- Status Badge -->
-                    <div class="plan-status-badge">
+                    <div class="card-body text-center">
                         {% if plan.is_featured %}
                         <span class="badge bg-warning text-dark">⭐ Featured</span>
                         {% endif %}
@@ -390,15 +390,12 @@
 
                     <!-- Plan Body -->
                     <div class="card-body text-center">
-                        <h4 class="card-title mt-2" style="color: #000000;">{{ plan.display_name }}</h4>
-                        <p class="text-muted small">{{ plan.get_name_display }}</p>
+                        <h4 class="card-title mt-2" style="color: #000000;">{{ plan.display_name }}    {{ plan.billing_cycle }}</h4>
+                        <p class="text-muted small">{{ plan.get_name_display }} </p>
 
                         <div class="plan-price">
                             {{ plan.currency }} {{ plan.price|floatformat:0 }}
-                            <small>/ {{ plan.billing_cycle }}</small>
                         </div>
-
-                        <p class="text-muted small mt-2">{{ plan.description|default:"No description" }}</p>
 
                         <hr style="border-top: 2px solid #000000; opacity: 1;">
 
@@ -482,19 +479,6 @@
                             </li>
                             {% endif %}
                         </ul>
-
-                        <!-- Allowed Business Types -->
-                        {% if plan.allowed_business_types.all %}
-                        <div class="mt-2">
-                            <small class="text-muted">Allowed for:</small>
-                            {% for bt in plan.allowed_business_types.all|slice:":3" %}
-                            <span class="badge bg-light text-dark">{{ bt.name }}</span>
-                            {% endfor %}
-                            {% if plan.allowed_business_types.count > 3 %}
-                            <span class="badge bg-light text-dark">+{{ plan.allowed_business_types.count|add:"-3" }} more</span>
-                            {% endif %}
-                        </div>
-                        {% endif %}
                     </div>
 
                     <!-- Plan Footer -->
