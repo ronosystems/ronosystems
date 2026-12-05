@@ -6,23 +6,219 @@
 {% block breadcrumb %}Dashboard{% endblock %}
 
 {% block content %}
-<div class="dashboard-panel" id="home">
+<style>
+    /* ============================================
+       HOME PAGE HERO STYLES (Matched to Contact Page)
+    ============================================ */
+    .contact-hero {
+        position: relative;
+        border-radius: 8px;
+        overflow: hidden;
+        margin-bottom: 25px;
+        box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        height: 350px; /* Slightly taller for the home page */
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        background-color: #1e4e6d; /* Fallback color */
+    }
+
+    /* Hero Video */
+    .contact-hero video {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        min-width: 100%;
+        min-height: 100%;
+        width: auto;
+        height: auto;
+        transform: translate(-50%, -50%);
+        z-index: 0;
+        object-fit: cover;
+    }
+
+    /* Hero Image Fallback */
+    .contact-hero .fallback-image {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        min-width: 100%;
+        min-height: 100%;
+        width: auto;
+        height: auto;
+        transform: translate(-50%, -50%);
+        z-index: 0;
+        object-fit: cover;
+    }
+
+    /* Dark overlay so white text is readable */
+    .contact-hero::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(135deg, rgba(30, 78, 109, 0.75) 0%, rgba(15, 23, 42, 0.55) 100%);
+        z-index: 1;
+    }
+
+    /* Hero Content */
+    .contact-hero-content {
+        position: relative;
+        z-index: 2;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .contact-hero-logo {
+        width: 80px;
+        height: 80px;
+        background: #fff;
+        border-radius: 12px;
+        padding: 8px;
+        margin: 0 auto 15px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+    }
+    .contact-hero-logo img {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+    }
+    .contact-hero-logo .fallback-text {
+        font-size: 32px;
+        font-weight: 800;
+        color: #1e4e6d;
+    }
+    .contact-hero h1 {
+        color: #fff;
+        font-size: 2.2rem;
+        font-weight: 800;
+        margin: 0 0 8px 0;
+        text-shadow: 0 2px 6px rgba(0,0,0,0.5);
+        text-transform: uppercase;
+        letter-spacing: 1px;
+    }
+    .contact-hero p {
+        color: #e2e8f0;
+        font-size: 1rem;
+        margin: 0;
+        font-weight: 500;
+        text-shadow: 0 1px 3px rgba(0,0,0,0.5);
+        max-width: 600px;
+    }
+
+    /* ── Home page video box styles (moved below hero) ── */
+    .video-box {
+        background: #000;
+        border: 1px solid #ccc;
+        padding: 5px;
+        border-radius: 4px;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+    }
+    .video-box video,
+    .video-box img {
+        width: 100%;
+        display: block;
+        height: auto;
+        max-height: 220px;
+        object-fit: cover;
+    }
+    .hero-video-box {
+        position: relative;
+        min-height: 150px;
+    }
+    .hero-video-placeholder {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        color: #cbe6f5;
+        width: 100%;
+        min-height: 150px;
+        background: linear-gradient(135deg, var(--nav-bg-bottom) 0%, var(--nav-bg-top) 100%);
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        text-align: center;
+        padding: 15px;
+    }
+    .hero-video-placeholder i {
+        font-size: 34px;
+        color: #7bc043;
+        opacity: 0.9;
+    }
+
+    @media (max-width: 992px) {
+        .contact-hero { height: 280px; }
+        .video-box video,
+        .video-box img { max-height: 200px; }
+        .hero-video-placeholder { min-height: 140px; }
+        .hero-video-placeholder i { font-size: 28px; }
+        .hero-video-placeholder span { font-size: 10px; }
+    }
+    @media (max-width: 576px) {
+        .contact-hero { height: 250px; }
+        .contact-hero h1 { font-size: 1.6rem; }
+        .contact-hero p { font-size: 0.9rem; }
+        .video-box video,
+        .video-box img { max-height: 180px; }
+    }
+</style>
+
+<div class="dashboard-panel" id="home" style="margin-bottom: 0;">
     <div class="panel-header">
         <i class="fas fa-bolt me-1"></i> Next-Gen Enterprise Platform
     </div>
-    <div class="panel-body">
-        <div class="row">
-            <div class="col-lg-4">
-                <h2 class="hero-title">
-                    Manage Your Business<br>
-                    <span class="highlight">Smarter &amp; Faster</span>
-                </h2>
-                <p class="hero-subtitle">
-                    {{ site_tagline|default:"A powerful multi-tenant platform for managing businesses, employees, products, and sales. Built for modern enterprises with real-time analytics and AI-powered insights." }}
-                </p>
-            </div>
+    <div class="panel-body" style="padding: 15px;">
 
-            <div class="col-lg-4 col-md-6 mb-3 mb-lg-0">
+        {# ============================================================ #}
+        {# ROW 1: DYNAMIC HERO (Matched to Contact Page)                #}
+        {# ============================================================ #}
+        <div class="contact-hero">
+            {% if system_hero_video %}
+                <!-- 1. System Video -->
+                <video autoplay loop muted playsinline poster="{% if system_hero_image %}{{ system_hero_image }}{% else %}https://images.unsplash.com/photo-1551434678-e076c223a692?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80{% endif %}">
+                    <source src="{{ system_hero_video }}" type="video/mp4">
+                    <img src="{% if system_hero_image %}{{ system_hero_image }}{% else %}https://images.unsplash.com/photo-1551434678-e076c223a692?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80{% endif %}" class="fallback-image" alt="Hero Background">
+                </video>
+            {% elif system_hero_image %}
+                <!-- 2. System Image -->
+                <img src="{{ system_hero_image }}" class="fallback-image" alt="Hero Background">
+            {% else %}
+                <!-- 3. Default Fallback (Unsplash) -->
+                <img src="https://images.unsplash.com/photo-1551434678-e076c223a692?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80" class="fallback-image" alt="Hero Background">
+            {% endif %}
+
+            <div class="contact-hero-content">
+                <div class="contact-hero-logo">
+                    {% if site_logo_url %}
+                        <img src="{{ site_logo_url }}" alt="{{ system_name }} logo">
+                    {% else %}
+                        <span class="fallback-text">{{ system_name|default:"R"|slice:":1"|upper }}</span>
+                    {% endif %}
+                </div>
+                <h1>{{ system_hero_title|default:system_name|default:"RonoSystems" }}</h1>
+                <p>{{ system_hero_subtitle|default:site_tagline|default:"Manage Your Business Smarter & Faster" }}</p>
+            </div>
+        </div>
+
+        {# ============================================================ #}
+        {# ROW 2: VIDEO BOXES (Landing & Hero Video)                    #}
+        {# ============================================================ #}
+        <div class="row mb-4">
+            <div class="col-lg-6 col-md-6 mb-3 mb-lg-0">
                 <div class="video-box">
                     {% if landing_video_url %}
                         <video controls>
@@ -35,7 +231,7 @@
                 </div>
             </div>
 
-            <div class="col-lg-4 col-md-6">
+            <div class="col-lg-6 col-md-6">
                 <div class="video-box hero-video-box">
                     {% if hero_video_url %}
                         <video autoplay muted loop playsinline controls
@@ -53,6 +249,9 @@
             </div>
         </div>
 
+        {# ============================================================ #}
+        {# ROW 3: STATS                                                #}
+        {# ============================================================ #}
         <div class="stats-bar">
             <div class="stat-item">
                 <span class="number">10K+</span>
@@ -67,6 +266,7 @@
                 <span class="label">Uptime</span>
             </div>
         </div>
+
     </div>
 </div>
 
@@ -128,70 +328,4 @@
     </div>
     <a href="{% url 'account_signup' %}" class="btn-cta">Get Started Today</a>
 </div>
-{% endblock %}
-
-{% block extra_css %}
-/* ── Home page video box styles ── */
-.video-box {
-    background: #000;
-    border: 1px solid #ccc;
-    padding: 5px;
-    border-radius: 2px;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-}
-.video-box video,
-.video-box img {
-    width: 100%;
-    display: block;
-    height: auto;
-    max-height: 220px;
-    object-fit: cover;
-}
-.hero-video-box {
-    position: relative;
-    min-height: 150px;
-}
-.hero-video-placeholder {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    color: #cbe6f5;
-    width: 100%;
-    min-height: 150px;
-    background: linear-gradient(135deg, var(--nav-bg-bottom) 0%, var(--nav-bg-top) 100%);
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    text-align: center;
-    padding: 15px;
-}
-.hero-video-placeholder i {
-    font-size: 34px;
-    color: #7bc043;
-    opacity: 0.9;
-}
-
-/* ── Responsive tweaks for the video boxes ── */
-@media (max-width: 992px) {
-    .video-box video,
-    .video-box img {
-        max-height: 200px;
-    }
-    .hero-video-placeholder { min-height: 140px; }
-    .hero-video-placeholder i { font-size: 28px; }
-    .hero-video-placeholder span { font-size: 10px; }
-}
-@media (max-width: 576px) {
-    .video-box video,
-    .video-box img {
-        max-height: 180px;
-    }
-}
 {% endblock %}

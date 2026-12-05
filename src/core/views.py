@@ -127,7 +127,6 @@ def no_session(view_func):
 # PUBLIC PAGES
 # ============================================
 
-
 def home(request):
     """Homepage for RonoSystems (or company subdomain)"""
     company = getattr(request, 'company', None) 
@@ -151,8 +150,16 @@ def home(request):
         context = {
             'company': company,
             'business_type_slug': bt_slug,
-            'cart_count': cart_count, # Pass this to the template
+            'cart_count': cart_count,
             'gallery_images': gallery_images, 
+            'system_hero_video': SystemSetting.get_video_url('SYSTEM_HERO_VIDEO'),
+            'system_hero_image': SystemSetting.get_image_url('SYSTEM_HERO_IMAGE'),
+            'system_hero_title': SystemSetting.get_setting('SYSTEM_HERO_TITLE', ''),
+            'system_hero_subtitle': SystemSetting.get_setting('SYSTEM_HERO_SUBTITLE', ''),
+            # Added missing global variables for company views if needed
+            'site_tagline': SystemSetting.get_setting('SITE_TAGLINE', ''),
+            'site_logo_url': SystemSetting.get_image_url('SITE_LOGO'),
+            'system_name': SystemSetting.get_setting('SYSTEM_NAME', 'RonoSystems'),
         }
 
         if bt_slug == 'epa-shop':
@@ -161,8 +168,34 @@ def home(request):
                 
         return render(request, 'website/company_home.html', context)
         
-    return render(request, 'website/home.html')
+    # ==========================================
+    # SYSTEM DOMAIN (No company)
+    # ==========================================
+    
+    # 1. Fetch System Hero Settings (using get_setting for text)
+    system_hero_video = SystemSetting.get_video_url('SYSTEM_HERO_VIDEO')
+    system_hero_image = SystemSetting.get_image_url('SYSTEM_HERO_IMAGE')
+    system_hero_title = SystemSetting.get_setting('SYSTEM_HERO_TITLE', '')
+    system_hero_subtitle = SystemSetting.get_setting('SYSTEM_HERO_SUBTITLE', '')
+    
+    # 2. Fetch Global Branding/Text Settings
+    site_tagline = SystemSetting.get_setting('SITE_TAGLINE', '')
+    site_logo_url = SystemSetting.get_image_url('SITE_LOGO')
+    system_name = SystemSetting.get_setting('SYSTEM_NAME', 'RonoSystems')
 
+    # 3. Build context
+    context = {
+        'system_hero_video': system_hero_video,
+        'system_hero_image': system_hero_image,
+        'system_hero_title': system_hero_title,
+        'system_hero_subtitle': system_hero_subtitle,
+        'site_tagline': site_tagline,
+        'site_logo_url': site_logo_url,
+        'system_name': system_name,
+    }
+
+    return render(request, 'website/home.html', context)
+    
 
 def api_root(request):
     """API Root endpoint"""
