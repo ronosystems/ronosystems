@@ -8,7 +8,10 @@
 {% block content %}
 <style>
     /* ============================================
-       HOME PAGE HERO STYLES (Matched to Contact Page)
+       HOME PAGE HERO STYLES - FIXED
+       - Image fills hero fully, no cropping
+       - Text left, people right visible
+       - No logo box covering image
     ============================================ */
     .contact-hero {
         position: relative;
@@ -16,93 +19,59 @@
         overflow: hidden;
         margin-bottom: 25px;
         box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-        height: 350px; /* Slightly taller for the home page */
+        height: 350px;
         width: 100%;
         display: flex;
         align-items: center;
-        justify-content: center;
-        text-align: center;
-        background-color: #1e4e6d; /* Fallback color */
+        justify-content: flex-start;
+        text-align: left;
+        background-color: #1e4e6d;
     }
 
-    /* Hero Video */
-    .contact-hero video {
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        min-width: 100%;
-        min-height: 100%;
-        width: auto;
-        height: auto;
-        transform: translate(-50%, -50%);
-        z-index: 0;
-        object-fit: cover;
-    }
-
-    /* Hero Image Fallback */
+    /* Hero Video + Image - Fill 100% */
+    .contact-hero video,
     .contact-hero .fallback-image {
         position: absolute;
-        top: 50%;
-        left: 50%;
-        min-width: 100%;
-        min-height: 100%;
-        width: auto;
-        height: auto;
-        transform: translate(-50%, -50%);
-        z-index: 0;
+        inset: 0;
+        width: 100%;
+        height: 100%;
         object-fit: cover;
+        object-position: center right;
+        z-index: 0;
     }
 
-    /* Dark overlay so white text is readable */
+    /* Overlay: Left dark for text, right clear for people */
     .contact-hero::before {
         content: '';
         position: absolute;
         inset: 0;
-        background: linear-gradient(135deg, rgba(30, 78, 109, 0.75) 0%, rgba(15, 23, 42, 0.55) 100%);
+        background: linear-gradient(to right, rgba(10,30,60,0.88) 0%, rgba(10,30,60,0.45) 45%, rgba(10,30,60,0.05) 75%);
         z-index: 1;
     }
 
-    /* Hero Content */
+    /* Hero Content - Left aligned */
     .contact-hero-content {
         position: relative;
         z-index: 2;
-        padding: 20px;
+        padding: 20px 30px;
         display: flex;
         flex-direction: column;
-        align-items: center;
+        align-items: flex-start;
         justify-content: center;
+        text-align: left;
+        width: 100%;
+        max-width: 620px;
     }
 
-    .contact-hero-logo {
-        width: 80px;
-        height: 80px;
-        background: #fff;
-        border-radius: 12px;
-        padding: 8px;
-        margin: 0 auto 15px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        box-shadow: 0 4px 10px rgba(0,0,0,0.3);
-    }
-    .contact-hero-logo img {
-        max-width: 100%;
-        max-height: 100%;
-        object-fit: contain;
-    }
-    .contact-hero-logo .fallback-text {
-        font-size: 32px;
-        font-weight: 800;
-        color: #1e4e6d;
-    }
     .contact-hero h1 {
         color: #fff;
         font-size: 2.2rem;
         font-weight: 800;
-        margin: 0 0 8px 0;
+        margin: 0 0 10px 0;
         text-shadow: 0 2px 6px rgba(0,0,0,0.5);
         text-transform: uppercase;
         letter-spacing: 1px;
+        line-height: 1.2;
     }
     .contact-hero p {
         color: #e2e8f0;
@@ -110,10 +79,25 @@
         margin: 0;
         font-weight: 500;
         text-shadow: 0 1px 3px rgba(0,0,0,0.5);
-        max-width: 600px;
+        max-width: 520px;
+        line-height: 1.5;
+    }
+    .contact-hero .hero-btn {
+        margin-top: 18px;
+        background: #7bc043;
+        color: #fff;
+        padding: 11px 22px;
+        border-radius: 6px;
+        font-weight: 700;
+        text-decoration: none;
+        display: inline-block;
+    }
+    .contact-hero .hero-btn:hover {
+        background: #6aae38;
+        color: #fff;
     }
 
-    /* ── Home page video box styles (moved below hero) ── */
+    /* Video box styles */
     .video-box {
         background: #000;
         border: 1px solid #ccc;
@@ -161,7 +145,8 @@
     }
 
     @media (max-width: 992px) {
-        .contact-hero { height: 280px; }
+        .contact-hero { height: 300px; }
+        .contact-hero h1 { font-size: 1.8rem; }
         .video-box video,
         .video-box img { max-height: 200px; }
         .hero-video-placeholder { min-height: 140px; }
@@ -169,9 +154,14 @@
         .hero-video-placeholder span { font-size: 10px; }
     }
     @media (max-width: 576px) {
-        .contact-hero { height: 250px; }
-        .contact-hero h1 { font-size: 1.6rem; }
+        .contact-hero { height: 280px; }
+        .contact-hero-content { padding: 15px 20px; max-width: 100%; }
+        .contact-hero h1 { font-size: 1.5rem; }
         .contact-hero p { font-size: 0.9rem; }
+        /* On mobile, darken more so text reads over people */
+        .contact-hero::before {
+            background: linear-gradient(to right, rgba(10,30,60,0.92) 0%, rgba(10,30,60,0.65) 60%, rgba(10,30,60,0.4) 100%);
+        }
         .video-box video,
         .video-box img { max-height: 180px; }
     }
@@ -184,39 +174,31 @@
     <div class="panel-body" style="padding: 15px;">
 
         {# ============================================================ #}
-        {# ROW 1: DYNAMIC HERO (Matched to Contact Page)                #}
+        {# ROW 1: DYNAMIC HERO - FIXED                                #}
         {# ============================================================ #}
         <div class="contact-hero">
             {% if system_hero_video %}
                 <!-- 1. System Video -->
-                <video autoplay loop muted playsinline poster="{% if system_hero_image %}{{ system_hero_image }}{% else %}https://images.unsplash.com/photo-1551434678-e076c223a692?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80{% endif %}">
+                <video autoplay loop muted playsinline poster="{% if system_hero_image %}{{ system_hero_image }}{% elif login_background %}{{ login_background }}{% else %}{% static 'images/login-bg.jpg' %}{% endif %}">
                     <source src="{{ system_hero_video }}" type="video/mp4">
-                    <img src="{% if system_hero_image %}{{ system_hero_image }}{% else %}https://images.unsplash.com/photo-1551434678-e076c223a692?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80{% endif %}" class="fallback-image" alt="Hero Background">
                 </video>
             {% elif system_hero_image %}
                 <!-- 2. System Image -->
                 <img src="{{ system_hero_image }}" class="fallback-image" alt="Hero Background">
             {% else %}
-                <!-- 3. Default Fallback (Unsplash) -->
-                <img src="{% if login_background %}{{ login_background }}{% else %}{% static 'images/login-bg.jpg' %}{% endif %}" class="fallback-image">
+                <!-- 3. Default Fallback -->
+                <img src="{% if login_background %}{{ login_background }}{% else %}{% static 'images/login-bg.jpg' %}{% endif %}" class="fallback-image" alt="Hero Background">
             {% endif %}
 
             <div class="contact-hero-content">
-                <div class="contact-hero-logo">
-                    {% if site_logo_url %}
-                        <img src="{{ site_logo_url }}" alt="{{ system_name }} logo">
-                    {% else %}
-                        <span class="fallback-text">{{ system_name|default:"R"|slice:":1"|upper }}</span>
-                    {% endif %}
-                </div>
                 <h1>{{ system_hero_title|default:system_name|default:"RonoSystems" }}</h1>
                 <p>{{ system_hero_subtitle|default:site_tagline|default:"Manage Your Business Smarter & Faster" }}</p>
+                <a href="{% url 'account_signup' %}" class="hero-btn">Get Started Today</a>
             </div>
         </div>
 
-
         {# ============================================================ #}
-        {# ROW 3: STATS                                                #}
+        {# ROW 2: STATS                                                #}
         {# ============================================================ #}
         <div class="stats-bar">
             <div class="stat-item">
