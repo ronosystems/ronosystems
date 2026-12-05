@@ -368,17 +368,25 @@ def build_tool_schemas(whitelist):
 
 
 def dispatch_tool(name, args, *, company, user):
-    """Execute a tool, injecting tenant + user automatically."""
+    """
+    Execute a tool, injecting tenant + user automatically.
+    Safely filters out unexpected arguments from the AI.
+    """
     fn = TOOL_IMPLEMENTATIONS.get(name)
     if not fn:
         return {'error': f'Unknown tool: {name}'}
 
-    # Inject company/user when the signature requires it
+    # Get the expected arguments for this function
     sig = inspect.signature(fn)
-    kwargs = dict(args)
-    if 'company' in sig.parameters:
+    valid_params = sig.parameters.keys()
+    
+    # Filter out any args the AI hallucinated that aren't in the function signature
+    kwargs = {k: v for k, v in args.items() if k in valid_params}
+
+    # Inject company/user when the signature requires it
+    if 'company' in valid_params:
         kwargs['company'] = company
-    if 'user' in sig.parameters:
+    if 'user' in valid_params:
         kwargs['user'] = user
 
     try:

@@ -1,15 +1,11 @@
 import logging
 from django.conf import settings
+# Import the schemas from your tools file
+from apps.ai_chatbot.services.tools import build_tool_schemas, TOOL_SCHEMAS
 
 logger = logging.getLogger(__name__)
 
-
 class LLMClient:
-    """
-    Thin wrapper over your configured provider (Groq by default).
-    Returns a dict: {'content': str, 'tool_calls': list, 'tokens': int}
-    """
-
     def __init__(self):
         self.provider = settings.AI_PROVIDER
         if self.provider == 'groq':
@@ -24,13 +20,23 @@ class LLMClient:
             raise ValueError(f"Unsupported AI_PROVIDER: {self.provider}")
 
     def chat(self, messages, tools=None, temperature=0.4):
+        # If tools is None or empty, we should still include get_system_url
+        # because the system prompt explicitly commands the AI to use it.
+        final_tools = tools or []
+        
+        # Check if get_system_url is already in the list to avoid duplicates
+        tool_names = [t.get('function', {}).get('name') for t in final_tools]
+        if 'get_system_url' not in tool_names:
+            # Append the schema for get_system_url
+            final_tools.append(TOOL_SCHEMAS['get_system_url'])
+
         kwargs = dict(
             model=self.model,
             messages=messages,
             temperature=temperature,
         )
-        if tools:
-            kwargs['tools'] = tools
+        if final_tools:
+            kwargs['tools'] = final_tools
             kwargs['tool_choice'] = 'auto'
 
         try:
