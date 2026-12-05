@@ -88,6 +88,28 @@ SETTINGS_SCHEMA = [
      'label': 'System Hero Subtitle', 'default': '', 'order': 13,
      'help_text': 'Text shown below the title on the contact page.'},
 
+    # --- Sidebar Slideshow ---
+    {'key': 'SIDEBAR_SLIDESHOW_1_MEDIA', 'type': 'image', 'category': 'branding',
+     'label': 'Sidebar Slideshow 1 (Image/Video)', 'default': '', 'order': 14,
+     'help_text': 'Portrait image or video (9:16). Upload to Cloudinary.'},
+    {'key': 'SIDEBAR_SLIDESHOW_1_TEXT', 'type': 'text', 'category': 'branding',
+     'label': 'Sidebar Slideshow 1 Animated Text', 'default': 'Welcome to RonoSystems', 'order': 15,
+     'help_text': 'Animated text shown over the media.'},
+
+    {'key': 'SIDEBAR_SLIDESHOW_2_MEDIA', 'type': 'image', 'category': 'branding',
+     'label': 'Sidebar Slideshow 2 (Image/Video)', 'default': '', 'order': 16,
+     'help_text': 'Portrait image or video (9:16). Upload to Cloudinary.'},
+    {'key': 'SIDEBAR_SLIDESHOW_2_TEXT', 'type': 'text', 'category': 'branding',
+     'label': 'Sidebar Slideshow 2 Animated Text', 'default': 'Streamline Your Operations', 'order': 17,
+     'help_text': 'Animated text shown over the media.'},
+
+    {'key': 'SIDEBAR_SLIDESHOW_3_MEDIA', 'type': 'image', 'category': 'branding',
+     'label': 'Sidebar Slideshow 3 (Image/Video)', 'default': '', 'order': 18,
+     'help_text': 'Portrait image or video (9:16). Upload to Cloudinary.'},
+    {'key': 'SIDEBAR_SLIDESHOW_3_TEXT', 'type': 'text', 'category': 'branding',
+     'label': 'Sidebar Slideshow 3 Animated Text', 'default': 'Manage Everything in One Place', 'order': 19,
+     'help_text': 'Animated text shown over the media.'},
+
     # --- Email ---
     {'key': 'EMAIL_HOST', 'type': 'text', 'category': 'email',
      'label': 'SMTP Host', 'default': 'smtp.gmail.com', 'order': 1},
@@ -335,10 +357,46 @@ def _pending_manual_payments_count():
         return 0
 
 
+def _get_sidebar_slideshow_context():
+    context = {}
+    for i in (1, 2, 3):
+        media_key = f'SIDEBAR_SLIDESHOW_{i}_MEDIA'
+        text_key = f'SIDEBAR_SLIDESHOW_{i}_TEXT'
+        try:
+            media_obj = SystemSetting.objects.get(key=media_key)
+            media_url = media_obj.get_url() or ''
+            # Determine if it's a video based on setting type or file extension
+            is_video = media_obj.setting_type == 'video' or (
+                media_url.lower().endswith(('.mp4', '.webm', '.ogg'))
+            )
+            context[f'sidebar_slideshow_{i}_media_url'] = media_url
+            context[f'sidebar_slideshow_{i}_is_video'] = is_video
+            # Optional poster
+            try:
+                poster_obj = SystemSetting.objects.get(key=f'SIDEBAR_SLIDESHOW_{i}_POSTER')
+                context[f'sidebar_slideshow_{i}_poster_url'] = poster_obj.get_url() or ''
+            except SystemSetting.DoesNotExist:
+                context[f'sidebar_slideshow_{i}_poster_url'] = ''
+        except SystemSetting.DoesNotExist:
+            context[f'sidebar_slideshow_{i}_media_url'] = ''
+            context[f'sidebar_slideshow_{i}_is_video'] = False
+            context[f'sidebar_slideshow_{i}_poster_url'] = ''
+
+        try:
+            text_obj = SystemSetting.objects.get(key=text_key)
+            context[f'sidebar_slideshow_{i}_text'] = text_obj.value
+        except SystemSetting.DoesNotExist:
+            context[f'sidebar_slideshow_{i}_text'] = ''
+
+    return context
+
+
+
+
+
 # ======================================================================
 # Views
 # ======================================================================
-
 
 @login_required
 @user_passes_test(_is_admin)

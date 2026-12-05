@@ -202,6 +202,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
 
                 # Settings / AI / Cart
+                'apps.settings.context_processors.sidebar_slideshow',
                 'apps.settings.context_processors.pending_payments_count',
                 'apps.settings.context_processors.pending_ai_chats_count',
                 'apps.settings.context_processors.system_settings',

@@ -1171,43 +1171,88 @@
                                         {% endfor %}
                                     </div>
 
+                                    <!-- MAIN MEDIA UPLOAD GRID (Excluding Slideshow) -->
                                     <div class="upload-grid">
                                         {% for field in items %}
+                                            <!-- ADDED: 'SIDEBAR_SLIDESHOW' not in field.key to prevent duplicates -->
                                             {% if field.type == 'image' or field.type == 'video' %}
+                                                {% if 'SIDEBAR_SLIDESHOW' not in field.key %}
+                                                <div class="upload-item" data-field-key="{{ field.key }}" data-field-type="{{ field.type }}">
+                                                    <span class="label-text">
+                                                        <i class="fas fa-{% if field.key == 'SITE_FAVICON' %}star{% elif field.type == 'video' %}video{% else %}image{% endif %}"></i>
+                                                        {{ field.label }}
+                                                    </span>
+                                                    <div class="preview">
+                                                        {% if field.type == 'video' and field.url %}
+                                                            <video src="{{ field.url }}"
+                                                                   id="{{ field.key }}-preview"
+                                                                   muted
+                                                                   preload="metadata"
+                                                                   playsinline></video>
+                                                        {% elif field.url %}
+                                                            <img src="{{ field.url }}"
+                                                                 alt="{{ field.label }}"
+                                                                 id="{{ field.key }}-preview">
+                                                        {% else %}
+                                                            <div class="placeholder">
+                                                                <i class="fas fa-{% if field.type == 'video' %}video{% else %}image{% endif %}"></i>
+                                                                No {{ field.label|lower }}
+                                                            </div>
+                                                        {% endif %}
+                                                    </div>
+                                                    <div class="file-input">
+                                                        <input type="file"
+                                                               class="form-control form-control-sm"
+                                                               name="{{ field.key }}"
+                                                               accept="{% if field.type == 'video' %}video/*{% else %}image/*{% endif %}"
+                                                               id="{{ field.key }}-input">
+                                                    </div>
+                                                    {% if field.url %}
+                                                        <button type="submit"
+                                                                form="removeForm_{{ field.key }}"
+                                                                class="btn btn-danger btn-sm btn-remove">
+                                                            <i class="fas fa-trash"></i> Remove
+                                                        </button>
+                                                    {% endif %}
+                                                </div>
+                                                {% endif %}
+                                            {% endif %}
+                                        {% endfor %}
+                                    </div>
+
+                                    <!-- CUSTOM SECTION: SIDEBAR SLIDESHOW -->
+                                    <hr style="border-top: 2px dashed #ccc; margin: 20px 0;">
+                                    <h6 style="font-weight:700; color:#000; margin-bottom:14px;">
+                                        <i class="fas fa-images"></i> Sidebar Slideshow (Portrait)
+                                    </h6>
+                                    
+                                    <div class="upload-grid">
+                                        {% for field in items %}
+                                            {% if field.key == 'SIDEBAR_SLIDESHOW_1_MEDIA' or field.key == 'SIDEBAR_SLIDESHOW_2_MEDIA' or field.key == 'SIDEBAR_SLIDESHOW_3_MEDIA' %}
                                             <div class="upload-item" data-field-key="{{ field.key }}" data-field-type="{{ field.type }}">
                                                 <span class="label-text">
-                                                    <i class="fas fa-{% if field.key == 'SITE_FAVICON' %}star{% elif field.type == 'video' %}video{% else %}image{% endif %}"></i>
+                                                    <i class="fas fa-image"></i>
                                                     {{ field.label }}
                                                 </span>
                                                 <div class="preview">
-                                                    {% if field.type == 'video' and field.url %}
-                                                        <video src="{{ field.url }}"
-                                                               id="{{ field.key }}-preview"
-                                                               muted
-                                                               preload="metadata"
-                                                               playsinline></video>
-                                                    {% elif field.url %}
-                                                        <img src="{{ field.url }}"
-                                                             alt="{{ field.label }}"
-                                                             id="{{ field.key }}-preview">
+                                                    {% if field.url %}
+                                                        {% if field.type == 'video' %}
+                                                            <video src="{{ field.url }}" id="{{ field.key }}-preview" muted preload="metadata" playsinline></video>
+                                                        {% else %}
+                                                            <img src="{{ field.url }}" alt="{{ field.label }}" id="{{ field.key }}-preview">
+                                                        {% endif %}
                                                     {% else %}
                                                         <div class="placeholder">
-                                                            <i class="fas fa-{% if field.type == 'video' %}video{% else %}image{% endif %}"></i>
-                                                            No {{ field.label|lower }}
+                                                            <i class="fas fa-image"></i>
+                                                            No media
                                                         </div>
                                                     {% endif %}
                                                 </div>
                                                 <div class="file-input">
-                                                    <input type="file"
-                                                           class="form-control form-control-sm"
-                                                           name="{{ field.key }}"
-                                                           accept="{% if field.type == 'video' %}video/*{% else %}image/*{% endif %}"
-                                                           id="{{ field.key }}-input">
+                                                    <input type="file" class="form-control form-control-sm" name="{{ field.key }}" accept="image/*,video/*" id="{{ field.key }}-input">
                                                 </div>
                                                 {% if field.url %}
-                                                    <button type="submit"
-                                                            form="removeForm_{{ field.key }}"
-                                                            class="btn btn-danger btn-sm btn-remove">
+                                                    <button type="submit" form="removeForm_{{ field.key }}" class="btn btn-danger btn-sm btn-remove">
                                                         <i class="fas fa-trash"></i> Remove
                                                     </button>
                                                 {% endif %}
@@ -1216,7 +1261,20 @@
                                         {% endfor %}
                                     </div>
 
-                                    <!-- NEW: Hero Text Fields (below the upload grid) -->
+                                    <!-- Animated Text Fields for Slideshow -->
+                                    <div class="form-row mt-3">
+                                        {% for field in items %}
+                                            {% if field.key == 'SIDEBAR_SLIDESHOW_1_TEXT' or field.key == 'SIDEBAR_SLIDESHOW_2_TEXT' or field.key == 'SIDEBAR_SLIDESHOW_3_TEXT' %}
+                                            <div class="form-group">
+                                                <label for="{{ field.key }}">{{ field.label }}</label>
+                                                <input type="text" class="form-control" id="{{ field.key }}" name="{{ field.key }}" value="{{ field.value|default:'' }}">
+                                                {% if field.help_text %}<small class="help-text">{{ field.help_text }}</small>{% endif %}
+                                            </div>
+                                            {% endif %}
+                                        {% endfor %}
+                                    </div>
+
+                                    <!-- Hero Text Fields -->
                                     <hr style="border-top: 2px dashed #ccc; margin: 20px 0;">
                                     <h6 style="font-weight:700; color:#000; margin-bottom:14px;">
                                         <i class="fas fa-heading"></i> Contact Page Hero Text
@@ -1237,6 +1295,7 @@
                                             {% endif %}
                                         {% endfor %}
                                     </div>
+
 
                                 {% else %}
                                     {# --- Generic layout for other categories --- #}

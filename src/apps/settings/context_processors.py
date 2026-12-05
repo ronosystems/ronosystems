@@ -112,3 +112,31 @@ def pending_ai_chats_count(request):
         return {'pending_ai_chats_count': count}
     except Exception:
         return {'pending_ai_chats_count': 0}
+
+
+
+# apps/settings/context_processors.py
+from .models import SystemSetting
+
+def sidebar_slideshow(request):
+    context = {}
+    for i in (1, 2, 3):
+        media_key = f'SIDEBAR_SLIDESHOW_{i}_MEDIA'
+        text_key = f'SIDEBAR_SLIDESHOW_{i}_TEXT'
+        try:
+            media_obj = SystemSetting.objects.get(key=media_key)
+            url = media_obj.get_url() or ''
+            is_video = media_obj.setting_type == 'video' or url.lower().endswith(('.mp4', '.webm', '.ogg'))
+            context[f'sidebar_slideshow_{i}_media_url'] = url
+            context[f'sidebar_slideshow_{i}_is_video'] = is_video
+        except SystemSetting.DoesNotExist:
+            context[f'sidebar_slideshow_{i}_media_url'] = ''
+            context[f'sidebar_slideshow_{i}_is_video'] = False
+
+        try:
+            text_obj = SystemSetting.objects.get(key=text_key)
+            context[f'sidebar_slideshow_{i}_text'] = text_obj.value
+        except SystemSetting.DoesNotExist:
+            context[f'sidebar_slideshow_{i}_text'] = ''
+
+    return context
