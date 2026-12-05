@@ -3,6 +3,7 @@ from django.conf import settings
 from django.http import JsonResponse, HttpResponse
 from django.shortcuts import render, redirect
 from django.contrib import messages
+from django.core.cache import cache
 from django.core.mail import send_mail
 from apps.companies.business_types import BusinessTypeEnum
 from django.contrib.auth.decorators import login_required
@@ -249,13 +250,13 @@ def api_root(request):
     })
 
 
-
 def contact(request):
     """
     Handle GET (show form) and POST (send message).
     - Company domains: Uses company-specific hero settings and branches.
     - System domain: Uses system-wide hero settings.
       Hero fallback = Login Background
+    - Anti-Spam: Rate limit + Keyword block + Link block
     """
     company = getattr(request, 'company', None)
     is_company_domain = bool(company)
@@ -314,6 +315,41 @@ def contact(request):
         if not name or not email or not message:
             messages.error(request, 'Please fill in all required fields.')
             return render(request, template_name, context)
+
+        # ==========================================
+        # 3b. ANTI-SPAM BLOCK - START
+        # ==========================================
+        # A) Rate Limit: Max 2 messages per IP per 10 minutes
+        ip = request.META.get('REMOTE_ADDR', 'unknown')
+        cache_key = f'contact_limit_{ip}'
+        count = cache.get(cache_key, 0)
+        if count >= 2:
+            messages.error(request, 'Too many messages. Please try again in 10 minutes.')
+            return render(request, template_name, context)
+        cache.set(cache_key, count + 1, 600)  # 600 seconds = 10 min
+
+        # B) Keyword Block: Block known spam
+        spam_words = [
+            'read the news', '50,000,000', 'earn 50', 'samueljet',
+            'align interests', 'crypto', 'forex', 'bitcoin',
+            'earn money', 'per month majorly',
+            'http://', 'https://', 'www.', 't.me/', 'wa.me/',
+        ]
+        check_text = f"{subject} {message} {name}".lower()
+        if any(w in check_text for w in spam_words):
+            print(f"SPAM BLOCKED from {ip} - {email} - {subject}")
+            # Mpe success fake ili bot isijue imeblockiwa
+            messages.success(request, 'Thanks! Your message has been sent — we will reply shortly.')
+            return redirect('contact')
+
+        # C) Link Block: Mtu wa kweli hatumi link kwenye ujumbe mfupi
+        if 'http' in message.lower() and len(message) < 300:
+            print(f"SPAM LINK BLOCKED from {ip}")
+            messages.success(request, 'Thanks! Your message has been sent — we will reply shortly.')
+            return redirect('contact')
+        # ==========================================
+        # 3b. ANTI-SPAM BLOCK - END
+        # ==========================================
 
         # 4. Save to Database (Crucial for Dashboard Viewing)
         try:
