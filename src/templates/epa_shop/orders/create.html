@@ -17,6 +17,84 @@
         box-shadow: 0 0 0 3px rgba(40, 167, 69, 0.4) !important;
         transition: box-shadow 0.3s ease;
     }
+
+    /* ============================================
+       CARD BORDERS & HEADERS (Sky Blue)
+       ============================================ */
+    .card {
+        border: 2px solid #000000 !important;
+        border-radius: 8px !important;
+    }
+    .card-header {
+        border-bottom: 2px solid #000000 !important;
+        background-color: #87CEEB !important; /* Sky Blue */
+        color: #000000 !important;            /* Black text */
+    }
+
+    /* ============================================
+       TABLE HEADERS (Yellow Background)
+       ============================================ */
+    .table thead th {
+        background-color: #ddc886 !important; /* Yellow */
+        color: #000000 !important;            /* Black text for readability */
+        font-weight: 700;
+        border-bottom: 2px solid #000000 !important;
+        border-top: 1px solid #000000 !important;
+    }
+
+    /* ============================================
+       CART TABLE SUB-TITLES (Yellow)
+       ============================================ */
+    /* Targeting the subtitles inside the Cart Items card header */
+    .cart-subtitle {
+        color: #000000 !important; /* Yellow */
+        font-weight: 700;
+        font-size: 14px;
+    }
+
+    /* ============================================
+       INPUT STYLING (Black BG, White Placeholder, Green Text)
+       ============================================ */
+    .form-control, 
+    .form-select, 
+    textarea.form-control {
+        background-color: #000000 !important; /* Black background */
+        color: #28a745 !important;            /* Green text for typed values */
+        border: 2px solid #000000 !important; /* Black border */
+        font-weight: 600;
+    }
+
+    .form-control:focus, 
+    .form-select:focus, 
+    textarea.form-control:focus {
+        background-color: #000000 !important;
+        color: #28a745 !important;
+        border-color: #28a745 !important; /* Green border on focus */
+        box-shadow: 0 0 0 0.25rem rgba(40, 167, 69, 0.25) !important;
+    }
+
+    .form-control::placeholder, 
+    textarea.form-control::placeholder {
+        color: #ffffff !important;
+        opacity: 0.8;
+    }
+
+    .form-select option {
+        background-color: #000000;
+        color: #28a745;
+    }
+
+    /* Fix for the quantity and price inputs inside the cart table */
+    .qty-input, 
+    .price-input {
+        background-color: #000000 !important;
+        color: #28a745 !important;
+        border: 1px solid #444 !important;
+    }
+    .qty-input::placeholder, 
+    .price-input::placeholder {
+        color: #ffffff !important;
+    }
 </style>
 {% endblock %}
 
@@ -27,17 +105,11 @@
   <!-- HEADER -->
   <!-- ============================= -->
   <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
-    <div>
-      <h4 class="mb-0">
-        <i class="bi bi-cart-plus me-2"></i> NEW ORDER
-      </h4>
-    </div>
     <div class="d-flex gap-2">
-      
       <!-- Drafts Dropdown -->
       <div class="dropdown">
         <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" id="draftsDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-          <i class="bi bi-folder me-1"></i>Drafts <span class="badge bg-secondary ms-1" id="draftCount">0</span>
+          <i class="bi bi-folder me-1"></i>Open Drafts <span class="badge bg-secondary ms-1" id="draftCount">0</span>
         </button>
         <ul class="dropdown-menu dropdown-menu-end shadow" id="draftList" style="min-width: 320px; max-height: 300px; overflow-y: auto;">
           <li><span class="dropdown-item-text text-muted small">No drafts saved.</span></li>
@@ -45,10 +117,10 @@
       </div>
 
       <a href="{% url 'epa_shop:epa-orders' %}" class="btn btn-outline-secondary btn-sm">
-        <i class="bi bi-list-ul me-1"></i>Orders
+        <i class="bi bi-list-ul me-1"></i>Check All Orders
       </a>
       <button type="button" class="btn btn-outline-primary btn-sm" id="btnSaveDraft">
-        <i class="bi bi-save me-1"></i>Save Draft
+        <i class="bi bi-save me-1"></i>Save Draft Orders
       </button>
     </div>
   </div>
@@ -62,9 +134,8 @@
 
       <!-- Add Items / Search Card -->
       <div class="card shadow-sm mb-3">
-        <div class="card-header bg-light d-flex justify-content-between align-items-center">
-          <strong><i class="bi bi-search me-1"></i>Search Items</strong>
-          <small class="text-muted">Scan IMEI/serial or search name / code</small>
+        <div class="card-header d-flex justify-content-between align-items-center">
+          <strong><i class="bi bi-search me-1"></i>Scan/Search Items</strong>
         </div>
         <div class="card-body">
 
@@ -73,7 +144,7 @@
             <input type="text"
                    id="productSearch"
                    class="form-control"
-                   placeholder="Scan barcode / type IMEI, serial, product name or code…"
+                   placeholder="Scan barcode / Search…"
                    autocomplete="off"
                    autofocus>
             <button class="btn btn-outline-secondary" type="button" id="btnClearSearch">
@@ -87,49 +158,32 @@
         </div>
       </div>
 
-      <!-- Cart Table Card (moved above notes) -->
+      <!-- Cart Table Card -->
       <div class="card shadow-sm mb-3" id="cartCard">
-        <div class="card-header bg-light d-flex justify-content-between align-items-center">
+        <div class="card-header d-flex justify-content-between align-items-center">
           <strong><i class="bi bi-cart me-1"></i>Cart Items</strong>
-          <small class="text-muted" id="cartItemCount">0 items</small>
+          <small class="cart-subtitle" id="cartItemCount">0 items</small>
         </div>
         <div class="card-body p-0">
           <div class="table-responsive">
             <table class="table table-sm align-middle mb-0" id="cartTable">
-              <thead class="table-light">
+              <!-- REMOVED table-light class here -->
+              <thead>
                 <tr>
                   <th style="width:38%">Item</th>
                   <th style="width:12%" class="text-center">Qty</th>
-                  <th style="width:18%" class="text-end">Unit Price</th>
-                  <th style="width:18%" class="text-end">Line Total</th>
+                  <th style="width:18%" class="text-end">Price</th>
+                  <th style="width:18%" class="text-end">Totals</th>
                   <th style="width:14%"></th>
                 </tr>
               </thead>
               <tbody id="cartBody">
-                <tr id="emptyCartRow">
-                  <td colspan="5" class="text-center text-muted py-4">
-                    <i class="bi bi-inbox fs-4 d-block mb-1"></i>
-                    No items yet — scan or search above.
-                  </td>
-                </tr>
+                <!-- Empty state is now generated by JavaScript -->
               </tbody>
             </table>
           </div>
         </div>
       </div>
-
-      <!-- Notes Card (moved below cart) -->
-      <div class="card shadow-sm">
-        <div class="card-body">
-          <label class="form-label fw-semibold">
-            <i class="bi bi-journal-text me-1"></i>
-            Order Notes <span class="text-muted fw-normal">(optional)</span>
-          </label>
-          <textarea id="orderNotes" class="form-control" rows="3"
-                    placeholder="e.g. Delivery on Friday, customer will pick up…"></textarea>
-        </div>
-      </div>
-
     </div>
 
     <!-- ============================= -->
@@ -139,7 +193,7 @@
 
       <!-- Customer -->
       <div class="card shadow-sm mb-3">
-        <div class="card-header bg-light"><strong><i class="bi bi-person me-1"></i>Customer</strong></div>
+        <div class="card-header"><strong><i class="bi bi-person me-1"></i>Customer</strong></div>
         <div class="card-body">
 
           <div class="mb-2">
@@ -175,7 +229,7 @@
 
       <!-- Payment mode -->
       <div class="card shadow-sm mb-3">
-        <div class="card-header bg-light"><strong><i class="bi bi-credit-card me-1"></i>Payment</strong></div>
+        <div class="card-header"><strong><i class="bi bi-credit-card me-1"></i>Payment</strong></div>
         <div class="card-body">
 
           <!-- Toggle -->
@@ -212,8 +266,7 @@
           <!-- Pay Later note -->
           <div id="payLaterFields" class="alert alert-warning small mb-0" style="display:none;">
             <i class="bi bi-info-circle me-1"></i>
-            This order will be saved as <strong>PENDING</strong>. You can complete payment
-            from <em>POS → Pending Payments</em> or <em>Sales → Pending</em>.
+            This order will be saved as <strong>PENDING</strong>.
           </div>
 
         </div>
@@ -250,7 +303,6 @@
 </div>
 {% endblock %}
 
-
 {% block extra_js %}
 <script>
 (function () {
@@ -282,7 +334,6 @@
   const $search       = document.getElementById("productSearch");
   const $results      = document.getElementById("searchResults");
   const $cartBody     = document.getElementById("cartBody");
-  const $emptyRow     = document.getElementById("emptyCartRow");
   const $subtotal     = document.getElementById("subtotalDisplay");
   const $tax          = document.getElementById("taxDisplay");
   const $total        = document.getElementById("totalDisplay");
@@ -382,7 +433,15 @@
   function renderCart() {
     $cartBody.innerHTML = "";
     if (cart.length === 0) {
-      $cartBody.appendChild($emptyRow);
+      // Dynamically create the empty state row
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td colspan="5" class="text-center text-muted py-4">
+          <i class="bi bi-inbox fs-4 d-block mb-1"></i>
+          <p class="mb-0">Your cart is empty</p>
+        </td>
+      `;
+      $cartBody.appendChild(tr);
       recalc();
       return;
     }
@@ -413,6 +472,7 @@
         <td class="text-end">
           <button type="button" class="btn btn-sm btn-outline-danger remove-btn" data-idx="${idx}">
             <i class="bi bi-trash"></i>Remove
+          </button>
         </td>
       `;
       $cartBody.appendChild(tr);
@@ -582,7 +642,7 @@
       payment_mode:   currentPaymentMode(),
       payment_method: $paymentMethod.value,
       payment_reference: document.getElementById("paymentReference").value.trim(),
-      notes:          document.getElementById("orderNotes").value.trim(),
+      notes:          "",
       items: cart.map(r => ({
         product_code:    r.product_code,
         quantity:        Number(r.qty),
@@ -736,7 +796,6 @@
     document.getElementById("customerName").value = draft.customer_name || "";
     document.getElementById("customerPhone").value = draft.customer_phone || "";
     document.getElementById("customerEmail").value = draft.customer_email || "";
-    document.getElementById("orderNotes").value = draft.notes || "";
     
     // Set payment mode
     const mode = draft.payment_mode === "later" ? "modeLater" : "modeNow";

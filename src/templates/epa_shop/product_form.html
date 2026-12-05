@@ -1100,40 +1100,43 @@ JAVASCRIPT - COMPLETE REWRITE WITH FIXES & EXCEL
             var model = modelInput ? modelInput.value.trim() : '';
             var category = categorySelect ? categorySelect.value : '';
             
-            if (nameInput && nameInput.value.trim() === '') {
-                if (brand && model) {
-                    var name = brand + ' ' + model;
-                    
-                    if (category === 'smartphone') {
-                        var ram = safeGetElement('smartphoneRam');
-                        var rom = safeGetElement('smartphoneRom');
-                        if (ram && ram.value && ram.value.trim()) {
-                            name += ' ' + ram.value.trim();
-                        }
-                        if (rom && rom.value && rom.value.trim()) {
-                            name += ' ' + rom.value.trim();
-                        }
-                    } else if (category === 'feature_phone') {
-                        var network = safeQuerySelector('select[name="network_type"]');
-                        if (network && network.value && network.value !== '') {
-                            name += ' (' + network.value.toUpperCase() + ')';
-                        }
-                    } else if (category === 'electronics') {
-                        var ram = safeGetElement('electronicRam');
-                        var rom = safeGetElement('electronicRom');
-                        if (ram && ram.value && ram.value.trim()) {
-                            name += ' ' + ram.value.trim();
-                        }
-                        if (rom && rom.value && rom.value.trim()) {
-                            name += ' ' + rom.value.trim();
-                        }
+            // Only auto-generate if we have a brand and model
+            if (brand && model) {
+                var name = brand + ' ' + model;
+                
+                if (category === 'smartphone') {
+                    var ram = safeGetElement('smartphoneRam');
+                    var rom = safeGetElement('smartphoneRom');
+                    if (ram && ram.value && ram.value.trim()) {
+                        name += ' ' + ram.value.trim();
                     }
-                    
+                    if (rom && rom.value && rom.value.trim()) {
+                        name += ' ' + rom.value.trim();
+                    }
+                } else if (category === 'feature_phone') {
+                    var network = safeQuerySelector('select[name="network_type"]');
+                    if (network && network.value && network.value !== '') {
+                        name += ' (' + network.value.toUpperCase() + ')';
+                    }
+                } else if (category === 'electronics') {
+                    var ram = safeGetElement('electronicRam');
+                    var rom = safeGetElement('electronicRom');
+                    if (ram && ram.value && ram.value.trim()) {
+                        name += ' ' + ram.value.trim();
+                    }
+                    if (rom && rom.value && rom.value.trim()) {
+                        name += ' ' + rom.value.trim();
+                    }
+                }
+                
+                // Overwrite the name field
+                if (nameInput) {
                     nameInput.value = name.trim();
                 }
             }
         }
         
+        // Bind to inputs
         if (brandInput) brandInput.addEventListener('input', generateName);
         if (modelInput) modelInput.addEventListener('input', generateName);
         
@@ -1143,6 +1146,9 @@ JAVASCRIPT - COMPLETE REWRITE WITH FIXES & EXCEL
                 el.addEventListener('change', generateName);
             }
         });
+
+        // Trigger generation on page load to fix the "INFINIX H" issue
+        generateName();
     }
 
     // ============================================
