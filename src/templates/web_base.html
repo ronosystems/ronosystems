@@ -1020,9 +1020,24 @@
         </nav>
 
         <div class="ff-tools">
-            <a href="#" class="ff-tool-item" aria-label="Current time">
-                <div class="ff-tool-item-inner"><i class="far fa-clock"></i> <span id="desktop-clock">--:--</span></div>
-            </a>
+            <!-- CLOCK / TIME BATCH DROPDOWN -->
+            <div class="ff-tool-item dropdown">
+                <a href="#" class="ff-tool-item-inner dropdown-toggle" id="desktopClockDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false" style="color: var(--nav-text); text-decoration: none;">
+                    <i class="far fa-clock"></i> <span id="desktop-clock">--:--</span>
+                </a>
+                <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="desktopClockDropdown" style="min-width: 200px; text-align: center;">
+                    <li>
+                        <h6 class="dropdown-header text-uppercase fw-bold" style="color: #1e4e6d;">Current Time</h6>
+                    </li>
+                    <li>
+                        <div class="px-3 py-2">
+                            <div id="dropdown-clock-time" style="font-size: 24px; font-weight: 800; color: #1e4e6d;">--:--:--</div>
+                            <div id="dropdown-clock-date" style="font-size: 12px; color: #666;">Loading...</div>
+                        </div>
+                    </li>
+                </ul>
+            </div>
+            
             {% if user.is_authenticated %}
                 <div class="ff-tool-item dropdown">
                     <a href="#" class="ff-tool-item-inner dropdown-toggle" id="desktopUserDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false" style="color: var(--nav-text); text-decoration: none;">
@@ -1511,19 +1526,37 @@
     
     <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
     <script>
+
         /* ============================================
-           CLOCK
+           CLOCK (Header + Dropdown)
            ============================================ */
         (function () {
             function updateClock() {
                 const now = new Date();
+                
+                // 1. Format for Header (e.g., "3:40pm")
                 let hours = now.getHours();
                 const minutes = String(now.getMinutes()).padStart(2, '0');
                 const ampm = hours >= 12 ? 'pm' : 'am';
                 hours = hours % 12 || 12;
-                const clock = document.getElementById('desktop-clock');
-                if (clock) clock.textContent = hours + ':' + minutes + ampm;
+                
+                const clockHeader = document.getElementById('desktop-clock');
+                if (clockHeader) clockHeader.textContent = hours + ':' + minutes + ampm;
+
+                // 2. Format for Dropdown (e.g., "15:40:22")
+                const hours24 = String(now.getHours()).padStart(2, '0');
+                const mins24 = String(now.getMinutes()).padStart(2, '0');
+                const secs24 = String(now.getSeconds()).padStart(2, '0');
+                
+                const clockDropdownTime = document.getElementById('dropdown-clock-time');
+                if (clockDropdownTime) clockDropdownTime.textContent = `${hours24}:${mins24}:${secs24}`;
+
+                // 3. Date for Dropdown (e.g., "Saturday, 05 Dec 2026")
+                const options = { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric' };
+                const clockDropdownDate = document.getElementById('dropdown-clock-date');
+                if (clockDropdownDate) clockDropdownDate.textContent = now.toLocaleDateString('en-GB', options);
             }
+            
             updateClock();
             setInterval(updateClock, 1000);
         })();

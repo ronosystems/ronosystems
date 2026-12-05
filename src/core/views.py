@@ -112,9 +112,6 @@ def notification_center(request):
     return render(request, 'companies/notification_center.html', context)
 
 
-
-
-# Add this helper
 def no_session(view_func):
     """
     Decorator that prevents Django from touching the session for
@@ -127,9 +124,6 @@ def no_session(view_func):
         return response
     return wrapper
 
-# ============================================
-# PUBLIC PAGES
-# ============================================
 
 def home(request):
     """Homepage for RonoSystems (or company subdomain)"""
