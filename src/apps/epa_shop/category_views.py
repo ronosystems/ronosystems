@@ -230,7 +230,7 @@ def category_products(request, pk):
             stock = Unit.objects.filter(phone=item, status='available').count()
             products.append({
                 'id': item.id,
-                'name': item.name,
+                'name': item.display_name,
                 'brand': item.brand,
                 'model': item.model,
                 'stock': stock,
@@ -247,7 +247,7 @@ def category_products(request, pk):
             stock = Unit.objects.filter(electronic=item, status='available').count()
             products.append({
                 'id': item.id,
-                'name': item.name,
+                'name': item.display_name,
                 'brand': item.brand,
                 'model': item.model_number,
                 'stock': stock,
@@ -267,7 +267,7 @@ def category_products(request, pk):
 
             products.append({
                 'id': item.id,
-                'name': item.name,
+                'name': item.display_name,
                 'brand': item.brand,
                 'model': item.model,
                 'stock': total_stock,

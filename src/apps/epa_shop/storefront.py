@@ -146,7 +146,7 @@ def get_epa_products(company):
             product = item.product 
             
             if product and hasattr(product, 'name'):
-                real_product_name = product.name
+                real_product_name = product.display_name
             else:
                 real_product_name = "Featured Product"
 

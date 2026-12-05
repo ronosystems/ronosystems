@@ -211,7 +211,7 @@ def inventory_list(request):
     def _append_low(item_obj, item_type, stock, min_level, model_str, specs_str):
         low_stock_items.append({
             'id': item_obj.id,
-            'name': item_obj.name,
+            'name': item_obj.display_name,
             'brand': item_obj.brand or '-',
             'model': model_str or '-',
             'specs': specs_str or '-',
@@ -387,7 +387,7 @@ def low_stock(request):
         return {
             'id': item.id,
             'product_code': item.product_code or '-',
-            'name': item.name,
+            'name': item.display_name,
             'type': item_type,
             'brand': item.brand or '-',
             'model': model_str,

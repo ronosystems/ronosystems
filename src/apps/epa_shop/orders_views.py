@@ -174,14 +174,14 @@ def order_search_products(request):
         if unit.phone:
             product = unit.phone
             category = 'Phone'
-            name = f"{product.brand} {product.name}"
+            name = product.display_name
             sku = product.product_code
             price = float(product.selling_price or 0)
             spec = f"{product.ram} RAM, {product.storage_capacity} Storage"
         elif unit.electronic:
             product = unit.electronic
             category = 'Electronic'
-            name = f"{product.brand} {product.name}"
+            name = product.display_name
             sku = product.product_code
             price = float(product.selling_price or 0)
             spec = f"{product.ram} RAM, {product.storage} Storage"
@@ -225,7 +225,7 @@ def order_search_products(request):
             'kind': 'accessory',
             'product_code': acc.product_code,
             'category': 'Accessory',
-            'name': f"{acc.brand} {acc.name}" if acc.brand else acc.name,
+            'name': acc.display_name,
             'spec': acc.model or '',
             'price': float(acc.selling_price or 0),
             'stock': acc.total_quantity_in_stock,
@@ -276,12 +276,12 @@ def order_lookup_by_code(request):
         if unit.phone:
             product = unit.phone
             category = 'Phone'
-            name = f"{product.brand} {product.name}"
+            name = product.display_name
             price = float(product.selling_price or 0)
         elif unit.electronic:
             product = unit.electronic
             category = 'Electronic'
-            name = f"{product.brand} {product.name}"
+            name = product.display_name
             price = float(product.selling_price or 0)
         else:
             return JsonResponse({'error': 'Invalid product attached to unit.'}, status=400)
@@ -320,7 +320,7 @@ def order_lookup_by_code(request):
             'kind': 'accessory',
             'product_code': acc.product_code,
             'category': 'Accessory',
-            'name': f"{acc.brand} {acc.name}" if acc.brand else acc.name,
+            'name': acc.display_name,
             'price': float(acc.selling_price or 0),
             'stock': acc.total_quantity_in_stock,
         })

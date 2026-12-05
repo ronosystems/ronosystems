@@ -99,7 +99,7 @@ def discontinue_product(product, user, *, reason='end_of_life', notes='',
     remaining = _live_available_count(product)
     if remaining > 0:
         raise ValueError(
-            f"Cannot discontinue '{product.name}': {remaining} unit(s) still "
+            f"Cannot discontinue {product.display_name}: {remaining} unit(s) still "
             f"in stock. Sell, write off, or transfer them first."
         )
 
@@ -184,7 +184,7 @@ def adjust_stock(product, branch, delta, user, movement_type='adjustment',
     new = prev + delta
     if new < 0:
         raise ValueError(
-            f"Insufficient stock for {product} at {branch}. "
+            f"Insufficient stock for {product.display_name} at {branch}. "
             f"Have {prev}, need {-delta}."
         )
 

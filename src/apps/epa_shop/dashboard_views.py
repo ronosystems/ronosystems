@@ -314,7 +314,7 @@ def epa_dashboard(request):
 
     for item in electronics.filter(total_quantity_in_stock__lte=5)[:5]:
         low_stock_products.append({
-            'name': f"{item.brand} {item.name}",
+            'name': item.display_name,
             'quantity': item.total_quantity_in_stock,
             'type': 'Electronic',
             'branch': 'N/A'
@@ -322,7 +322,7 @@ def epa_dashboard(request):
 
     for item in phones.filter(total_quantity_in_stock__lte=5)[:5]:
         low_stock_products.append({
-            'name': f"{item.brand} {item.model}",
+            'name': item.display_name,
             'quantity': item.total_quantity_in_stock,
             'type': 'Phone',
             'branch': 'N/A'
@@ -330,7 +330,7 @@ def epa_dashboard(request):
 
     for item in accessories.filter(total_quantity_in_stock__lte=5)[:5]:
         low_stock_products.append({
-            'name': f"{item.brand} {item.name}",
+            'name': item.display_name,
             'quantity': item.total_quantity_in_stock,
             'type': 'Accessory',
             'branch': 'N/A'

@@ -1703,7 +1703,7 @@ def get_top_cogs_products(company, branch_id=None, limit=10):
     for sale in sales:
         sale_cogs = get_cogs_from_sale(sale)
         for item in sale.items.all():
-            product_name = item.item_name
+            product_name = getattr(item.item, 'display_name', item.item_name) if item.item else item.item_name
             item_share = item.total_price / sale.total_amount if sale.total_amount > 0 else 0
             cogs_for_item = sale_cogs * item_share
 

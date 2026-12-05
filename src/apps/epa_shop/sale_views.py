@@ -635,7 +635,7 @@ def sale_search_units(request):
             product = unit.phone
             product_type = 'Phone'
             product_info = {
-                'name': product.name,
+                'name': product.display_name,
                 'brand': product.brand,
                 'model': product.model,
                 'product_code': product.product_code,
@@ -647,7 +647,7 @@ def sale_search_units(request):
             product = unit.electronic
             product_type = 'Electronic'
             product_info = {
-                'name': product.name,
+                'name': product.display_name,
                 'brand': product.brand,
                 'model': product.model_number,
                 'product_code': product.product_code,
@@ -835,7 +835,7 @@ def sale_process_single(request):
                 content_type=content_type,
                 object_id=product.id,
                 item=product,
-                item_name=f"{product.brand} {product.name}",
+                item_name=product.display_name,
                 item_sku=product.product_code,
                 quantity=1,
                 unit_price=sale_price,
@@ -1499,7 +1499,7 @@ def sale_get_unit_by_identifier(request):
             product_type = 'Phone'
             product_data = {
                 'product_code': product.product_code,
-                'name': product.name,
+                'name': product.display_name,
                 'brand': product.brand,
                 'model': product.model,
                 'specs': f"{product.ram} RAM, {product.storage_capacity} Storage",
@@ -1516,7 +1516,7 @@ def sale_get_unit_by_identifier(request):
             product_type = 'Electronic'
             product_data = {
                 'product_code': product.product_code,
-                'name': product.name,
+                'name': product.display_name,
                 'brand': product.brand,
                 'model': product.model_number,
                 'specs': f"{product.ram} RAM, {product.storage} Storage",
@@ -1728,7 +1728,7 @@ def sale_create(request):
                     content_type=content_type,
                     object_id=product.id,
                     item=product,
-                    item_name=product.name,
+                    item_name=product.display_name,
                     item_sku=product.product_code,
                     quantity=1,
                     unit_price=Decimal(str(selling_price)),

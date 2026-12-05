@@ -266,6 +266,20 @@ class BaseProduct(models.Model):
     def total_stock(self):
         return self.branch_stocks.aggregate(t=__import__('django.db.models', fromlist=['Sum']).Sum('quantity_in_stock'))['t'] or 0
 
+    @property
+    def display_name(self):
+        # Ensure we don't have "None" or empty strings
+        b = (self.brand or '').strip()
+        m = (self.model or self.model_number or '').strip()
+        
+        # If both exist, combine them. If only one exists, use that.
+        if b and m:
+            return f"{b} {m}"
+        return b or m or self.name
+
+
+
+
 
 # ============================================
 # PRODUCT IMAGE (multiple images per product)
@@ -532,11 +546,22 @@ class Phone(BaseProduct):
         ]
 
     def __str__(self):
-        return f"{self.product_code} - {self.brand} {self.model}"
+        return f"{self.product_code} - {self.brand} {self.model or self.model_number}"
 
     @property
     def image_url(self):
         return _build_cloudinary_url(self.image, resource_type='image')
+
+    @property
+    def display_name(self):
+        # Ensure we don't have "None" or empty strings
+        b = (self.brand or '').strip()
+        m = (self.model or self.model_number or '').strip()
+        
+        # If both exist, combine them. If only one exists, use that.
+        if b and m:
+            return f"{b} {m}"
+        return b or m or self.name
 
 
 # ============================================
@@ -593,11 +618,29 @@ class Electronic(BaseProduct):
         ]
 
     def __str__(self):
-        return f"{self.product_code} - {self.brand} {self.name}"
+        return f"{self.product_code} - {self.brand} {self.model or self.model_number}"
 
     @property
     def image_url(self):
         return _build_cloudinary_url(self.image, resource_type='image')
+
+
+    @property
+    def display_name(self):
+        # Get brand, fallback to empty string
+        b = (getattr(self, 'brand', '') or '').strip()
+        
+        # Get model or model_number safely
+        m = ''
+        if hasattr(self, 'model'):
+            m = (self.model or '').strip()
+        elif hasattr(self, 'model_number'):
+            m = (self.model_number or '').strip()
+            
+        # Combine them
+        if b and m:
+            return f"{b} {m}"
+        return b or m or self.name
 
 
 # ============================================
@@ -644,11 +687,21 @@ class Accessory(BaseProduct):
         ]
 
     def __str__(self):
-        return f"{self.product_code} - {self.brand} {self.name}"
+        return f"{self.product_code} - {self.display_name}"
 
     @property
     def image_url(self):
         return _build_cloudinary_url(self.image, resource_type='image')
+
+
+    @property
+    def display_name(self):
+        b = (self.brand or '').strip()
+        m = (self.model or '').strip()
+        if b and m:
+            return f"{b} {m}"
+        return b or m or self.name
+
 
 
 # ============================================
