@@ -5,16 +5,15 @@
 {% block extra_css %}
 <style>
     /* ============================================
-       DASHBOARD PALETTE — matches auth pages
+       DASHBOARD PALETTE — matches user_detail.html
     ============================================ */
     :root {
-        --dash-primary:   #2d5f7c;
-        --dash-primary-2: #1e4e6d;
-        --dash-green:     #7bc043;
-        --dash-green-bd:  #66cc33;
-        --dash-link:      #2a6496;
-        --dash-soft:      #eaf2f8;
-        --dash-soft-2:    #f0f7fa;
+        --dash-red:       #ff4757;
+        --dash-red-2:     #e8414f;
+        --dash-blue:      #87CEEB;
+        --dash-blue-2:    #7bb8d8;
+        --dash-soft:      #f8f9fa;
+        --dash-soft-2:    #f0f0f0;
     }
 
     /* ============================================
@@ -29,7 +28,7 @@
         flex-direction: column;
     }
     .chart-card .chart-header {
-        background: var(--dash-primary) !important;
+        background: var(--dash-red) !important;
         border-bottom: 2px solid #000000;
         padding: 10px 18px;
         color: #ffffff;
@@ -42,7 +41,7 @@
         gap: 8px;
     }
     .chart-card .chart-header i {
-        color: var(--dash-green);
+        color: #ffffff;
     }
     .chart-card .chart-body {
         padding: 20px;
@@ -56,7 +55,7 @@
     .chart-container {
         position: relative;
         width: 100%;
-        max-width: 200px; /* Keeps donuts from getting too huge */
+        max-width: 200px;
         margin: 0 auto;
     }
     /* Center text inside the donut */
@@ -95,7 +94,7 @@
         height: 100%;
     }
     .card-header {
-        background: var(--dash-primary) !important;
+        background: var(--dash-red) !important;
         border-bottom: 2px solid #000000;
         padding: 10px 18px;
         border-radius: 0 !important;
@@ -108,11 +107,11 @@
         font-size: 12px;
         letter-spacing: 0.6px;
     }
-    .card-header h6 i { margin-right: 6px; color: var(--dash-green); }
+    .card-header h6 i { margin-right: 6px; color: #ffffff; }
     .card-body { color: #000000; padding: 16px; }
 
     /* ============================================
-       TABLE
+       TABLE (matches detail file)
     ============================================ */
     .table-excel {
         border-collapse: collapse;
@@ -126,7 +125,7 @@
         vertical-align: middle;
     }
     .table-excel thead th {
-        background: var(--dash-primary) !important;
+        background: var(--dash-red) !important;
         color: #ffffff !important;
         font-weight: 700;
         font-size: 11px;
@@ -138,56 +137,79 @@
     .table-excel tbody td {
         background: #ffffff;
         font-size: 13px;
+        color: #000000;
     }
     .table-excel tbody tr:hover td { background: var(--dash-soft-2); }
     .table-excel tbody tr:nth-child(even) td { background: #f9f9f9; }
 
     /* ============================================
-       BADGES
+       BADGES (matches detail file)
     ============================================ */
     .badge {
-        padding: 3px 9px;
+        padding: 4px 10px;
         border-radius: 50px;
-        font-size: 10px;
-        font-weight: 700;
+        font-size: 11px;
+        font-weight: 600;
         border: 1px solid #000000;
-        letter-spacing: 0.3px;
-        text-transform: uppercase;
         white-space: nowrap;
+        text-transform: none;
     }
     .badge.bg-info      { background: #cce5ff !important; color: #004085 !important; }
     .badge.bg-success   { background: #d4edda !important; color: #155724 !important; }
     .badge.bg-danger    { background: #f8d7da !important; color: #721c24 !important; }
     .badge.bg-warning   { background: #fff3cd !important; color: #856404 !important; }
-    .badge.bg-secondary { background: #e9ecef !important; color: #000000 !important; }
-    .badge.bg-primary   { background: var(--dash-primary) !important; color: #ffffff !important; }
+    .badge.bg-secondary { background: #f8f9fa !important; color: #000000 !important; }
+    .badge.bg-primary   { background: var(--dash-blue) !important; color: #000000 !important; }
 
     /* ============================================
-       BUTTONS
+       BUTTONS (matches detail file)
     ============================================ */
-    .btn {
+    .btn-danger {
+        border: 2px solid #000000;
         border-radius: 4px;
         font-weight: 600;
-        font-size: 12px;
-        border-width: 2px;
     }
     .btn-primary {
-        background: var(--dash-primary);
-        border-color: #000000;
-        color: #ffffff;
+        background-color: var(--dash-blue);
+        border: 2px solid #000000;
+        color: #000000;
+        border-radius: 4px;
+        font-weight: 600;
     }
-    .btn-primary:hover { background: var(--dash-primary-2); color: #ffffff; }
-    .btn-outline-primary {
-        border-color: var(--dash-primary);
-        color: var(--dash-primary);
+    .btn-primary:hover {
+        background-color: var(--dash-blue-2);
+        border-color: #000000;
+        color: #000000;
+    }
+    .btn-outline-info, .btn-outline-primary, .btn-outline-warning,
+    .btn-outline-danger, .btn-outline-secondary {
+        border: 2px solid #000000;
+        border-radius: 4px;
+        font-weight: 600;
         background: transparent;
     }
-    .btn-outline-primary:hover {
-        background: var(--dash-primary);
-        border-color: var(--dash-primary);
+    .btn-outline-info { color: #000000; }
+    .btn-outline-info:hover { background: var(--dash-blue); color: #000000; }
+    .btn-outline-primary { color: #000000; }
+    .btn-outline-primary:hover { background: var(--dash-blue); color: #000000; }
+    .btn-outline-warning { color: #856404; }
+    .btn-outline-warning:hover { background: #ffc107; color: #000000; }
+    .btn-outline-danger { color: #dc3545; }
+    .btn-outline-danger:hover { background: #dc3545; color: #ffffff; }
+    .btn-outline-secondary { color: #000000; }
+    .btn-outline-secondary:hover { background: var(--dash-blue); color: #000000; }
+    .btn-sm { padding: 4px 12px; font-size: 12px; }
+
+    /* Header "View All" button on red header needs white border */
+    .card-header .btn-outline-primary {
+        border-color: #ffffff;
         color: #ffffff;
     }
-    .btn-sm { padding: 4px 10px; font-size: 11px; }
+    .card-header .btn-outline-primary:hover {
+        background: #ffffff;
+        border-color: #ffffff;
+        color: var(--dash-red);
+    }
 
     /* ============================================
        ACTION CENTER & QUICK ACTIONS
@@ -197,15 +219,15 @@
         align-items: center;
         justify-content: space-between;
         padding: 10px 12px;
-        border: 1px solid #000000;
+        border: 2px solid #000000;
         border-radius: 4px;
         margin-bottom: 8px;
-        background: #f8f9fa;
+        background: var(--dash-soft);
         transition: background 0.2s;
         gap: 10px;
         flex-wrap: wrap;
     }
-    .action-item:hover { background: #f0f0f0; }
+    .action-item:hover { background: var(--dash-soft-2); }
     .action-item.urgent { background: #f8d7da; border-color: #721c24; }
     .action-item.warning { background: #fff3cd; border-color: #856404; }
     .action-item .action-text { font-size: 12px; font-weight: 600; color: #000000; }
@@ -231,9 +253,20 @@
         transition: all 0.15s;
         min-height: 46px;
     }
-    .qa-btn:hover { background: var(--dash-primary); color: #ffffff; transform: translateY(-2px); text-decoration: none; }
-    .qa-btn:hover i { color: var(--dash-green); }
-    .qa-btn i { font-size: 16px; width: 22px; text-align: center; color: var(--dash-primary); transition: color 0.15s; }
+    .qa-btn:hover {
+        background: var(--dash-red);
+        color: #ffffff;
+        transform: translateY(-2px);
+        text-decoration: none;
+    }
+    .qa-btn:hover i { color: #ffffff; }
+    .qa-btn i {
+        font-size: 16px;
+        width: 22px;
+        text-align: center;
+        color: var(--dash-red);
+        transition: color 0.15s;
+    }
 
     /* ============================================
        PLATFORM HEALTH STRIP
@@ -247,15 +280,21 @@
         gap: 12px;
     }
     .health-strip .health-title { display: flex; align-items: center; gap: 8px; }
-    .health-strip .health-title i { color: var(--dash-green); font-size: 18px; }
+    .health-strip .health-title i { color: var(--dash-red); font-size: 18px; }
     .health-strip .health-stats { display: flex; gap: 22px; flex-wrap: wrap; font-size: 12px; }
-    
+
     /* Separator for health stats */
     .health-strip .health-stats span:not(:last-child)::after {
         content: "|";
         margin-left: 22px;
         color: #ccc;
     }
+
+    /* ============================================
+       DISTRIBUTION BARS
+    ============================================ */
+    .dist-bar { background: #e9ecef; border: 1px solid #000; border-radius: 3px; overflow: hidden; }
+    .dist-fill { background: var(--dash-red); }
 
     .text-muted { color: #000000 !important; opacity: 0.75; }
 
@@ -267,6 +306,7 @@
         .health-strip { flex-direction: column; align-items: flex-start; }
         .health-strip .health-stats span:not(:last-child)::after { content: none; }
         .health-strip .health-stats { flex-direction: column; gap: 4px; }
+        .card-header h6 { font-size: 11px; }
     }
 </style>
 {% endblock %}
@@ -388,7 +428,7 @@
                     {% endfor %}
                 {% else %}
                     <div style="padding: 20px; text-align: center;">
-                        <i class="fas fa-check-circle" style="font-size: 32px; color: var(--dash-green);"></i>
+                        <i class="fas fa-check-circle" style="font-size: 32px; color: var(--dash-red);"></i>
                         <p style="margin-top: 10px; color: #000000;">
                             <strong>All clear!</strong> No expiring subscriptions in the next 7 days.
                         </p>
@@ -450,9 +490,9 @@
                                     {{ item.count }} companies · KES {{ item.mrr|floatformat:0 }}/mo
                                 </span>
                             </div>
-                            <div class="dist-bar mt-1" style="height: 14px; background: #e9ecef; border: 1px solid #000; border-radius: 3px; overflow: hidden;">
+                            <div class="dist-bar mt-1" style="height: 14px;">
                                 {% widthratio item.count total 100 as pct %}
-                                <div class="dist-fill" style="width: {{ pct }}%; height: 100%; background: var(--dash-primary);"></div>
+                                <div class="dist-fill" style="width: {{ pct }}%; height: 100%;"></div>
                             </div>
                         </div>
                         {% endwith %}
@@ -507,7 +547,7 @@
         <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <h6 style="margin: 0;"><i class="fas fa-clock"></i> Recently Added Companies</h6>
-                <a href="{% url 'companies:company-list' %}" class="btn btn-sm btn-outline-primary" style="border-color: #fff; color: #fff;">
+                <a href="{% url 'companies:company-list' %}" class="btn btn-sm btn-outline-primary">
                     View All <i class="fas fa-arrow-right"></i>
                 </a>
             </div>
@@ -568,8 +608,8 @@
                                 <td colspan="8" style="text-align: center; padding: 30px;">
                                     <i class="fas fa-building" style="font-size: 32px; opacity: 0.3;"></i>
                                     <p style="margin-top: 10px; margin-bottom: 12px;">No companies yet.</p>
-                                    <a href="{% url 'companies:company-create' %}" class="btn btn-primary btn-sm">
-                                        <i class="fas fa-plus"></i> Add First Company
+                                    <a href="{% url 'companies:company-create' %}" class="btn btn-danger btn-sm">
+                                        <i class="fas fa-plus me-1"></i> Add First Company
                                     </a>
                                 </td>
                             </tr>
@@ -585,18 +625,14 @@
 {% endblock %}
 
 {% block extra_js %}
-<!-- Chart.js is already loaded in base.html, but if not, you need it here -->
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     // --- 1. USERS DONUT CHART ---
     const usersCtx = document.getElementById('usersChart').getContext('2d');
-    
-    // Get data
+
     const activeUsers = {{ stats.active_users|default:0 }};
     const inactiveUsers = {{ stats.inactive_users|default:0 }};
-    
-    // Fix: If one value is 0, Chart.js won't render the donut.
-    // We inject a tiny value (0.001) to force the ring to draw.
+
     const userChartData = [activeUsers, inactiveUsers === 0 ? 0.001 : inactiveUsers];
 
     new Chart(usersCtx, {
@@ -605,7 +641,7 @@ document.addEventListener('DOMContentLoaded', function() {
             labels: ['Active', 'Inactive'],
             datasets: [{
                 data: userChartData,
-                backgroundColor: ['#7bc043', '#e9ecef'], // Green, Soft Gray
+                backgroundColor: ['#ff4757', '#e9ecef'], // Red, Soft Gray
                 borderWidth: 2,
                 borderColor: '#000000'
             }]
@@ -613,16 +649,16 @@ document.addEventListener('DOMContentLoaded', function() {
         options: {
             responsive: true,
             maintainAspectRatio: true,
-            cutout: '75%', // Makes it a donut
+            cutout: '75%',
             plugins: {
-                legend: { display: false } // Hide default legend to save space
+                legend: { display: false }
             }
         }
     });
 
     // --- 2. COMPANIES DONUT CHART ---
     const compCtx = document.getElementById('companiesChart').getContext('2d');
-    
+
     const activeCompanies = {{ stats.active_companies|default:0 }};
     const totalCompanies = {{ stats.total_companies|default:0 }};
     const inactiveCompanies = totalCompanies - activeCompanies;
@@ -635,7 +671,7 @@ document.addEventListener('DOMContentLoaded', function() {
             labels: ['Active', 'Suspended/Inactive'],
             datasets: [{
                 data: companyChartData,
-                backgroundColor: ['#2d5f7c', '#f8d7da'], // Blue, Soft Red
+                backgroundColor: ['#87CEEB', '#f8d7da'], // Blue, Soft Red
                 borderWidth: 2,
                 borderColor: '#000000'
             }]
@@ -650,18 +686,16 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // --- 3. SUBSCRIPTIONS DONUT CHART ---
     const subsCtx = document.getElementById('subsChart').getContext('2d');
-    
+
     const activeSubs = {{ stats.active_subscriptions|default:0 }};
     const expiringSubs = {{ stats.expiring_soon|default:0 }};
     const expiredSubs = {{ stats.expired_subscriptions|default:0 }};
 
-    // Check if all are zero (to prevent empty chart error)
     const hasSubData = (activeSubs + expiringSubs + expiredSubs) > 0;
-    
-    // If no data, show a single gray ring. Otherwise, use real data.
+
     const subChartData = hasSubData ? [activeSubs, expiringSubs, expiredSubs] : [0, 0, 1];
-    const subColors = hasSubData 
-        ? ['#e2d4f0', '#fff3cd', '#f8d7da'] // Purple, Yellow, Red
+    const subColors = hasSubData
+        ? ['#ff4757', '#fff3cd', '#f8d7da'] // Red, Yellow, Soft Red
         : ['#e9ecef', '#e9ecef', '#e9ecef']; // All Gray
 
     new Chart(subsCtx, {

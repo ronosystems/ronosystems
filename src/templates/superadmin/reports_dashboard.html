@@ -6,16 +6,15 @@
 {% block extra_css %}
 <style>
     /* ============================================
-       REPORTS PALETTE — matches auth pages
+       REPORTS PALETTE — matches user_detail.html
     ============================================ */
     :root {
-        --rep-primary:   #2d5f7c;   /* nav-bg-top */
-        --rep-primary-2: #1e4e6d;   /* nav-bg-bottom */
-        --rep-green:     #7bc043;   /* nav-active-bg */
-        --rep-green-bd:  #66cc33;   /* nav-border-green */
-        --rep-link:      #2a6496;   /* ff-link */
-        --rep-soft:      #eaf2f8;   /* soft blue tint */
-        --rep-soft-2:    #f0f7fa;   /* hover tint */
+        --rep-red:       #ff4757;
+        --rep-red-2:     #e8414f;
+        --rep-blue:      #87CEEB;
+        --rep-blue-2:    #7bb8d8;
+        --rep-soft:      #f8f9fa;
+        --rep-soft-2:    #f0f0f0;
     }
 
     /* ============================================
@@ -51,7 +50,7 @@
     .table-scroll::-webkit-scrollbar { width: 6px; }
     .table-scroll::-webkit-scrollbar-track { background: #f0f0f0; }
     .table-scroll::-webkit-scrollbar-thumb {
-        background: var(--rep-primary);
+        background: var(--rep-red);
         border-radius: 3px;
     }
 
@@ -77,25 +76,40 @@
     .chart-container canvas { max-height: 100%; }
 
     /* ============================================
-       BADGES
+       BADGES (matches detail file)
     ============================================ */
+    .badge {
+        padding: 4px 10px;
+        border-radius: 50px;
+        font-size: 11px;
+        font-weight: 600;
+        border: 1px solid #000000;
+        white-space: nowrap;
+    }
+    .badge.bg-info      { background: #cce5ff !important; color: #004085 !important; }
+    .badge.bg-success   { background: #d4edda !important; color: #155724 !important; }
+    .badge.bg-danger    { background: #f8d7da !important; color: #721c24 !important; }
+    .badge.bg-warning   { background: #fff3cd !important; color: #856404 !important; }
+    .badge.bg-secondary { background: #f8f9fa !important; color: #000000 !important; }
+    .badge.bg-primary   { background: var(--rep-blue) !important; color: #000000 !important; }
+
     .badge-expiring {
-        background-color: #ffc107;
-        color: #000000;
+        background-color: #fff3cd;
+        color: #856404;
         border: 1px solid #000000;
         padding: 4px 10px;
         font-weight: 600;
     }
     .badge-expired {
-        background-color: #dc3545;
-        color: #ffffff;
+        background-color: #f8d7da;
+        color: #721c24;
         border: 1px solid #000000;
         padding: 4px 10px;
         font-weight: 600;
     }
 
     /* ============================================
-       CARDS
+       CARDS (matches detail file)
     ============================================ */
     .card {
         border: 2px solid #000000;
@@ -104,7 +118,7 @@
         height: 100%;
     }
     .card-header {
-        background-color: var(--rep-primary) !important;
+        background-color: var(--rep-red) !important;
         border-bottom: 2px solid #000000;
         padding: 12px 20px;
         color: #ffffff !important;
@@ -115,7 +129,7 @@
         font-weight: 700;
         margin: 0;
     }
-    .card-header h6 i { color: var(--rep-green); }
+    .card-header h6 i { color: #ffffff; }
 
     .card-body { color: #000000; }
     .card-body h2, .card-body h3, .card-body h4 { color: #000000; }
@@ -127,12 +141,12 @@
     /* ============================================
        STAT CARD COLOR OVERRIDES
     ============================================ */
-    .stat-card.bg-primary { background: var(--rep-primary) !important; }
-    .stat-card.bg-primary .text-white-50 { color: rgba(255,255,255,0.85) !important; }
-    .stat-card.bg-primary h2 { color: #ffffff !important; }
-    .stat-card.bg-primary .stat-icon { color: rgba(255,255,255,0.85) !important; }
+    .stat-card.bg-primary { background: var(--rep-blue) !important; }
+    .stat-card.bg-primary .text-white-50 { color: #000000 !important; opacity: 0.75; }
+    .stat-card.bg-primary h2 { color: #000000 !important; }
+    .stat-card.bg-primary .stat-icon { color: #000000 !important; opacity: 0.6; }
 
-    .stat-card.bg-success { background: #d9f0c9 !important; }
+    .stat-card.bg-success { background: #d4edda !important; }
     .stat-card.bg-success .text-white-50 { color: #155724 !important; }
     .stat-card.bg-success h2 { color: #155724 !important; }
     .stat-card.bg-success small { color: #155724 !important; }
@@ -148,7 +162,7 @@
     .stat-card.bg-warning small { color: #856404 !important; }
 
     /* ============================================
-       FORM ELEMENTS
+       FORM ELEMENTS (matches detail file)
     ============================================ */
     .form-control, .form-select {
         border: 2px solid #000000;
@@ -158,8 +172,8 @@
         min-height: 42px;
     }
     .form-control:focus, .form-select:focus {
-        border-color: var(--rep-primary);
-        box-shadow: 0 0 0 3px rgba(45,95,124,0.25);
+        border-color: var(--rep-red);
+        box-shadow: 0 0 0 3px rgba(255,71,87,0.2);
         outline: none;
     }
     .form-label {
@@ -168,25 +182,48 @@
     }
 
     /* ============================================
-       BUTTONS
+       BUTTONS (matches detail file)
     ============================================ */
-    .btn-primary {
-        background-color: var(--rep-primary);
+    .btn-danger {
         border: 2px solid #000000;
-        color: #ffffff;
+        border-radius: 4px;
+        font-weight: 600;
+        min-height: 42px;
+    }
+    .btn-primary {
+        background-color: var(--rep-blue);
+        border: 2px solid #000000;
+        color: #000000;
         border-radius: 4px;
         font-weight: 600;
         min-height: 42px;
     }
     .btn-primary:hover,
     .btn-primary:focus {
-        background-color: var(--rep-primary-2);
+        background-color: var(--rep-blue-2);
         border-color: #000000;
-        color: #ffffff;
+        color: #000000;
     }
+    .btn-outline-info, .btn-outline-primary, .btn-outline-warning,
+    .btn-outline-danger, .btn-outline-secondary {
+        border: 2px solid #000000;
+        border-radius: 4px;
+        font-weight: 600;
+        background: transparent;
+    }
+    .btn-outline-info { color: #000000; }
+    .btn-outline-info:hover { background: var(--rep-blue); color: #000000; }
+    .btn-outline-primary { color: #000000; }
+    .btn-outline-primary:hover { background: var(--rep-blue); color: #000000; }
+    .btn-outline-warning { color: #856404; }
+    .btn-outline-warning:hover { background: #ffc107; color: #000000; }
+    .btn-outline-danger { color: #dc3545; }
+    .btn-outline-danger:hover { background: #dc3545; color: #ffffff; }
+    .btn-outline-secondary { color: #000000; }
+    .btn-outline-secondary:hover { background: var(--rep-blue); color: #000000; }
 
     /* ============================================
-       TABLES
+       TABLES (matches detail file)
     ============================================ */
     .table { border-collapse: collapse; }
     .table th, .table td {
@@ -196,7 +233,7 @@
         color: #000000;
     }
     .table thead th {
-        background-color: var(--rep-primary) !important;
+        background-color: var(--rep-red) !important;
         color: #ffffff !important;
         font-weight: 600;
         border-bottom: 2px solid #000000 !important;
@@ -222,7 +259,7 @@
     }
 
     /* ============================================
-       PROGRESS BAR
+       PROGRESS BAR (matches detail file)
     ============================================ */
     .progress {
         border: 2px solid #000000;
@@ -232,9 +269,9 @@
         overflow: hidden;
     }
     .progress .progress-bar { border-radius: 2px; transition: width 0.3s; }
-    .progress .progress-bar.bg-success { background-color: var(--rep-green) !important; }
+    .progress .progress-bar.bg-success { background-color: var(--rep-blue) !important; }
     .progress .progress-bar.bg-warning { background-color: #ffc107 !important; }
-    .progress .progress-bar.bg-danger  { background-color: #dc3545 !important; }
+    .progress .progress-bar.bg-danger  { background-color: var(--rep-red) !important; }
 
     /* ============================================
        HR
@@ -251,9 +288,20 @@
     .table-responsive::-webkit-scrollbar { height: 6px; }
     .table-responsive::-webkit-scrollbar-track { background: #f0f0f0; }
     .table-responsive::-webkit-scrollbar-thumb {
-        background: var(--rep-primary);
+        background: var(--rep-red);
         border-radius: 3px;
     }
+
+    /* ============================================
+       PAGE HEADER ICON
+    ============================================ */
+    .page-header-icon { color: var(--rep-red); }
+
+    /* ============================================
+       TEXT MUTED OVERRIDE (matches detail file)
+    ============================================ */
+    .text-muted { color: #000000 !important; }
+    small.text-muted { color: #000000 !important; }
 
     /* ============================================
        RESPONSIVE — TABLET
@@ -276,7 +324,7 @@
         .table th, .table td { padding: 6px 8px; font-size: 12px; }
         .table-sm th, .table-sm td { padding: 5px 6px; font-size: 11px; }
         .chart-container { height: 220px; }
-        .btn-primary { font-size: 12px; padding: 8px 14px; }
+        .btn-primary, .btn-danger { font-size: 12px; padding: 8px 14px; }
         .form-control, .form-select { font-size: 13px; padding: 8px 10px; }
         .form-label { font-size: 12px; }
         .table-scroll { max-height: 250px; }
@@ -298,7 +346,7 @@
         .table-sm th, .table-sm td { padding: 4px 5px; font-size: 10px; }
         .badge { font-size: 9px !important; padding: 3px 7px !important; }
         .chart-container { height: 180px; }
-        .btn-primary { font-size: 11px; padding: 7px 12px; }
+        .btn-primary, .btn-danger { font-size: 11px; padding: 7px 12px; }
         .form-control, .form-select { font-size: 12px; padding: 7px 9px; min-height: 40px; }
         .form-label { font-size: 11px; }
         .progress { height: 6px; }
@@ -319,7 +367,7 @@
     <div class="row mb-4">
         <div class="col-12">
             <h3 class="mb-1">
-                <i class="fas fa-chart-bar" style="color: var(--rep-primary);"></i>
+                <i class="fas fa-chart-bar page-header-icon"></i>
                 {{ page_title }}
             </h3>
             <p class="text-muted mb-0" style="color: #000000 !important;">{{ page_subtitle }}</p>
@@ -348,8 +396,8 @@
                 </select>
             </div>
             <div class="col-lg-3 col-md-6 col-sm-12">
-                <button type="submit" class="btn btn-primary w-100">
-                    <i class="fas fa-filter"></i> Apply Filter
+                <button type="submit" class="btn btn-danger w-100">
+                    <i class="fas fa-filter me-1"></i> Apply Filter
                 </button>
             </div>
         </form>
@@ -423,7 +471,7 @@
         <div class="col-lg-8 col-md-12">
             <div class="card">
                 <div class="card-header">
-                    <h6><i class="fas fa-chart-bar"></i> Monthly Revenue &amp; Subscriptions</h6>
+                    <h6><i class="fas fa-chart-bar me-2"></i> Monthly Revenue &amp; Subscriptions</h6>
                 </div>
                 <div class="card-body">
                     <div class="chart-container">
@@ -435,7 +483,7 @@
         <div class="col-lg-4 col-md-12">
             <div class="card">
                 <div class="card-header">
-                    <h6><i class="fas fa-chart-pie"></i> Revenue by Plan</h6>
+                    <h6><i class="fas fa-chart-pie me-2"></i> Revenue by Plan</h6>
                 </div>
                 <div class="card-body">
                     <div class="chart-container">
@@ -453,7 +501,7 @@
         <div class="col-lg-6 col-md-12">
             <div class="card">
                 <div class="card-header">
-                    <h6><i class="fas fa-credit-card"></i> Subscription Overview</h6>
+                    <h6><i class="fas fa-credit-card me-2"></i> Subscription Overview</h6>
                 </div>
                 <div class="card-body">
                     <div class="row">
@@ -492,7 +540,7 @@
         <div class="col-lg-6 col-md-12">
             <div class="card">
                 <div class="card-header">
-                    <h6><i class="fas fa-dollar-sign"></i> Revenue Overview</h6>
+                    <h6><i class="fas fa-dollar-sign me-2"></i> Revenue Overview</h6>
                 </div>
                 <div class="card-body">
                     <div class="text-center">
@@ -536,7 +584,7 @@
         <div class="col-lg-6 col-md-12">
             <div class="card">
                 <div class="card-header">
-                    <h6><i class="fas fa-layer-group"></i> Companies by Plan</h6>
+                    <h6><i class="fas fa-layer-group me-2"></i> Companies by Plan</h6>
                 </div>
                 <div class="card-body">
                     <div class="table-responsive">
@@ -569,7 +617,7 @@
         <div class="col-lg-6 col-md-12">
             <div class="card">
                 <div class="card-header">
-                    <h6><i class="fas fa-tags"></i> Companies by Business Type</h6>
+                    <h6><i class="fas fa-tags me-2"></i> Companies by Business Type</h6>
                 </div>
                 <div class="card-body">
                     <div class="table-responsive">
@@ -608,7 +656,7 @@
         <div class="col-lg-6 col-md-12">
             <div class="card">
                 <div class="card-header">
-                    <h6><i class="fas fa-database"></i> Storage Usage</h6>
+                    <h6><i class="fas fa-database me-2"></i> Storage Usage</h6>
                 </div>
                 <div class="card-body">
                     <div class="text-center">
@@ -632,7 +680,7 @@
         <div class="col-lg-6 col-md-12">
             <div class="card">
                 <div class="card-header">
-                    <h6><i class="fas fa-exclamation-triangle"></i> Expiring Companies</h6>
+                    <h6><i class="fas fa-exclamation-triangle me-2"></i> Expiring Companies</h6>
                 </div>
                 <div class="card-body p-0">
                     <div class="table-responsive table-scroll">
@@ -673,7 +721,7 @@
         <div class="col-lg-6 col-md-12">
             <div class="card">
                 <div class="card-header">
-                    <h6><i class="fas fa-user-tag"></i> Users by Role</h6>
+                    <h6><i class="fas fa-user-tag me-2"></i> Users by Role</h6>
                 </div>
                 <div class="card-body">
                     <div class="table-responsive">
@@ -704,7 +752,7 @@
         <div class="col-lg-6 col-md-12">
             <div class="card">
                 <div class="card-header">
-                    <h6><i class="fas fa-building"></i> Users by Company</h6>
+                    <h6><i class="fas fa-building me-2"></i> Users by Company</h6>
                 </div>
                 <div class="card-body">
                     <div class="table-responsive table-scroll">
@@ -794,7 +842,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     {
                         label: 'Revenue ($)',
                         data: monthlyRevenueData.map(item => Number(item.revenue) || 0),
-                        backgroundColor: 'rgba(45, 95, 124, 0.75)',
+                        backgroundColor: 'rgba(255, 71, 87, 0.75)',
                         borderColor: 'rgba(0, 0, 0, 1)',
                         borderWidth: 2,
                         yAxisID: 'y'
@@ -802,7 +850,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     {
                         label: 'Subscriptions',
                         data: monthlyRevenueData.map(item => Number(item.count) || 0),
-                        backgroundColor: 'rgba(123, 192, 67, 0.75)',
+                        backgroundColor: 'rgba(135, 206, 235, 0.75)',
                         borderColor: 'rgba(0, 0, 0, 1)',
                         borderWidth: 2,
                         yAxisID: 'y1'
@@ -861,12 +909,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 datasets: [{
                     data: revenuePlanData.map(item => Number(item.total) || 0),
                     backgroundColor: [
-                        'rgba(45, 95, 124, 0.85)',
-                        'rgba(123, 192, 67, 0.85)',
-                        'rgba(255, 206, 86, 0.85)',
-                        'rgba(75, 192, 192, 0.85)',
-                        'rgba(153, 102, 255, 0.85)',
-                        'rgba(255, 159, 64, 0.85)'
+                        'rgba(255, 71, 87, 0.85)',
+                        'rgba(135, 206, 235, 0.85)',
+                        'rgba(255, 193, 7, 0.85)',
+                        'rgba(212, 237, 218, 0.85)',
+                        'rgba(248, 215, 218, 0.85)',
+                        'rgba(204, 229, 255, 0.85)'
                     ],
                     borderColor: 'rgba(0, 0, 0, 1)',
                     borderWidth: 2
