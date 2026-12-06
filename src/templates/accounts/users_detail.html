@@ -43,6 +43,23 @@
     .modal-footer { border-top: 2px solid #000000; }
     .table-excel th, .table-excel td { border: 1px solid #000000 !important; padding: 8px 12px; }
     .table-excel thead th { background: #ff4757 !important; color: #ffffff !important; }
+
+    /* ============================================
+       MEMBERSHIP CODE PILL
+    ============================================ */
+    .membership-code {
+        background: #000000;
+        color: #00ff88;
+        padding: 3px 10px;
+        border-radius: 4px;
+        font-family: 'Courier New', monospace;
+        font-size: 12px;
+        font-weight: 700;
+        border: 1px solid #000000;
+        letter-spacing: 0.5px;
+        display: inline-block;
+    }
+
     @media (max-width: 768px) { .avatar-lg { width: 70px; height: 70px; font-size: 28px; } .card-body { padding: 12px; } }
 </style>
 {% endblock %}
@@ -109,59 +126,80 @@
         <!-- MEMBERSHIPS -->
         <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-    <h5 class="mb-0 fw-bold"><i class="fas fa-users me-2"></i> Memberships</h5>
-    <button type="button" class="btn btn-danger btn-sm" data-bs-toggle="modal" data-bs-target="#addMembershipModal">
-        <i class="fas fa-plus me-1"></i> Add Membership
-    </button>
-</div>
+                <h5 class="mb-0 fw-bold"><i class="fas fa-users me-2"></i> Memberships</h5>
+                <button type="button" class="btn btn-danger btn-sm" data-bs-toggle="modal" data-bs-target="#addMembershipModal">
+                    <i class="fas fa-plus me-1"></i> Add Membership
+                </button>
+            </div>
             <div class="card-body p-0">
                 <div class="table-responsive">
                     <table class="table table-excel mb-0">
-                        <thead><tr><th>Company</th><th>Role</th><th>Status</th><th>Primary</th><th style="width:110px;">Actions</th></tr></thead>
+                        <thead>
+                            <tr>
+                                <th>Company</th>
+                                <th>Membership Code</th>
+                                <th>Role</th>
+                                <th>Status</th>
+                                <th>Primary</th>
+                                <th style="width:110px;">Actions</th>
+                            </tr>
+                        </thead>
                         <tbody>
                             {% for m in memberships %}
                             <tr>
                                 <td>{{ m.tenant.name|default:m.company.name|default:'—' }}</td>
+                                <td>
+                                    {% if m.company_username %}
+                                        <code class="membership-code">{{ m.company_username }}</code>
+                                    {% else %}
+                                        <span class="text-muted">—</span>
+                                    {% endif %}
+                                </td>
                                 <td>{{ m.get_role_display|default:m.role|title }}</td>
                                 <td>{% if m.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-danger">Inactive</span>{% endif %}</td>
                                 <td>{% if m.is_primary %}Yes{% else %}No{% endif %}</td>
-        <td>
-            <!-- CHANGE: Use modal instead of confirm() -->
-            <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#removeMembershipModal{{ m.id }}">
-                <i class="fas fa-trash"></i> Remove
-            </button>
+                                <td>
+                                    <!-- CHANGE: Use modal instead of confirm() -->
+                                    <button type="button" class="btn btn-outline-danger btn-sm" data-bs-toggle="modal" data-bs-target="#removeMembershipModal{{ m.id }}">
+                                        <i class="fas fa-trash"></i> Remove
+                                    </button>
 
-            <!-- REMOVE MEMBERSHIP MODAL -->
-            <div class="modal fade" id="removeMembershipModal{{ m.id }}" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog modal-dialog-centered">
-                    <div class="modal-content" style="border-top: 4px solid #dc3545;">
-                        <div class="modal-header bg-light">
-                            <h5 class="modal-title fw-bold text-danger">Remove Membership</h5>
-                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                        </div>
-                        <div class="modal-body text-center py-4">
-                            <i class="fas fa-user-minus text-danger mb-3" style="font-size: 3rem;"></i>
-                            <h5>Are you sure?</h5>
-                            <p class="text-muted mb-0">
-                                Remove <strong>{{ detail_user.get_full_name|default:detail_user.username }}</strong>
-                                from <strong>{{ m.tenant.name|default:m.company.name }}</strong>?
-                            </p>
-                        </div>
-                        <div class="modal-footer justify-content-center">
-                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                            <form method="post" style="display:inline;">
-                                {% csrf_token %}
-                                <input type="hidden" name="delete_membership" value="1">
-                                <input type="hidden" name="membership_id" value="{{ m.id }}">
-                                <button type="submit" class="btn btn-danger px-4">Yes, Remove</button>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </td>
+                                    <!-- REMOVE MEMBERSHIP MODAL -->
+                                    <div class="modal fade" id="removeMembershipModal{{ m.id }}" tabindex="-1" aria-hidden="true">
+                                        <div class="modal-dialog modal-dialog-centered">
+                                            <div class="modal-content" style="border-top: 4px solid #dc3545;">
+                                                <div class="modal-header bg-light">
+                                                    <h5 class="modal-title fw-bold text-danger">Remove Membership</h5>
+                                                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                                </div>
+                                                <div class="modal-body text-center py-4">
+                                                    <i class="fas fa-user-minus text-danger mb-3" style="font-size: 3rem;"></i>
+                                                    <h5>Are you sure?</h5>
+                                                    <p class="text-muted mb-0">
+                                                        Remove <strong>{{ detail_user.get_full_name|default:detail_user.username }}</strong>
+                                                        from <strong>{{ m.tenant.name|default:m.company.name }}</strong>?
+                                                    </p>
+                                                    {% if m.company_username %}
+                                                    <p class="text-muted mb-0 mt-2">
+                                                        Login code <code class="membership-code">{{ m.company_username }}</code> will be revoked.
+                                                    </p>
+                                                    {% endif %}
+                                                </div>
+                                                <div class="modal-footer justify-content-center">
+                                                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                                                    <form method="post" style="display:inline;">
+                                                        {% csrf_token %}
+                                                        <input type="hidden" name="delete_membership" value="1">
+                                                        <input type="hidden" name="membership_id" value="{{ m.id }}">
+                                                        <button type="submit" class="btn btn-danger px-4">Yes, Remove</button>
+                                                    </form>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </td>
                             </tr>
-                            {% empty %}<tr><td colspan="5" class="text-center py-3">No memberships found.</td></tr>{% endfor %}
+                            {% empty %}<tr><td colspan="6" class="text-center py-3">No memberships found.</td></tr>{% endfor %}
                         </tbody>
                     </table>
                 </div>
