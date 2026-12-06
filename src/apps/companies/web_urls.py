@@ -54,12 +54,6 @@ urlpatterns = [
     path('payments/<int:sub_id>/reject/', web_views.reject_payment, name='reject-payment'),
 
 
-    path('company/<int:pk>/verify-domain/', web_views.company_verify_domain, name='company-verify-domain'),
-    path('feedback/submit/', web_views.tenant_feedback_submit, name='tenant-feedback-submit'),
-    path('hub/feedback/', web_views.hub_feedback_list, name='hub-feedback-list'),
-    path('hub/feedback/<int:pk>/', web_views.hub_feedback_detail, name='hub-feedback-detail'),
-
-
     path('branches/', branches_views.branch_list, name='company-branches'),
     path('branches/create/', branches_views.branch_create, name='company-branch-create'),
     path('branches/<int:pk>/edit/', branches_views.branch_edit, name='company-branch-edit'),

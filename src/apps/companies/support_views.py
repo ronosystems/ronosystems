@@ -128,9 +128,9 @@ def enter_support_mode(request, company_id):
 BUSINESS_TYPE_DASHBOARDS = [
     ('kuku',        '/kuku_biz/dashboard/'),
     ('poultry',     '/kuku_biz/dashboard/'),
-    ('chama',       '/chama/dashboard/'),          # ← ADD THIS
-    ('sacco',       '/chama/dashboard/'),          # ← ADD THIS
-    ('savings',     '/chama/dashboard/'),          # ← ADD THIS
+    ('chama',       '/chama/dashboard/'), 
+    ('sacco',       '/chama/dashboard/'), 
+    ('savings',     '/chama/dashboard/'), 
     ('supermarket', '/supermarket/dashboard/'),
     ('grocery',     '/supermarket/dashboard/'),
     ('healthcare',  '/healthcare/dashboard/'),
@@ -180,4 +180,4 @@ def exit_support_mode(request):
     request.session.save()
     
     messages.success(request, '👋 Exited Support Mode')
-    return redirect('/companies/')
+    return redirect('support-selector')
