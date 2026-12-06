@@ -152,16 +152,39 @@
     /* ============================================
        ROLE BADGES (from detail file palette)
     ============================================ */
-    .badge-role { padding: 5px 12px; border-radius: 50px; font-size: 12px; border: 1px solid #000000; color: white; }
+    .badge-role { 
+        padding: 5px 12px; 
+        border-radius: 50px; 
+        font-size: 12px; 
+        border: 1px solid #000000; 
+        color: #ffffff !important; /* Force white text for dark backgrounds */
+        font-weight: 600;
+        display: inline-block;
+    }
     .badge-super_admin { background: #ff4757; }
     .badge-company_admin { background: #2ed573; }
     .badge-company_manager { background: #1e90ff; }
     .badge-company_staff { background: #ffa502; }
-    .badge-cashier { background: #eccc68; color: #000000; }
+    .badge-cashier { background: #eccc68; color: #000000 !important; } /* Dark text for light bg */
+    .badge-company_cashier { background: #eccc68; color: #000000 !important; }
     .badge-technician { background: #a55eea; }
+    .badge-company_technician { background: #a55eea; }
     .badge-sales { background: #ff6b81; }
     .badge-mpesa_agent { background: #00A651; }
+    .badge-company_agent { background: #ffa502; }
     .badge-customer { background: #57606f; }
+    .badge-customer_care { background: #1e90ff; }
+    .badge-stock_controller { background: #a55eea; }
+    
+    /* Chama Roles */
+    .badge-chairperson { background: #ff4757; }
+    .badge-vice_chairperson { background: #ff6b81; }
+    .badge-secretary { background: #1e90ff; }
+    .badge-vice_secretary { background: #70a1ff; }
+    .badge-treasurer { background: #2ed573; }
+    .badge-loan_officer { background: #ffa502; }
+    .badge-coopted_member { background: #a55eea; }
+    .badge-member { background: #57606f; }
 
     /* ============================================
        MEMBERSHIP CODE PILL (matches detail file)
@@ -396,7 +419,11 @@
                                                                         {% if m.is_primary %}<br><span class="badge bg-primary">Primary</span>{% endif %}
                                                                     </td>
                                                                     <td>{{ m.branch.name|default:"-" }}</td>
-                                                                    <td><span class="badge-role badge-{{ m.role }}">{{ m.get_role_display|default:m.role|title }}</span></td>
+                                                                    <td>
+                                                                        <span class="badge-role badge-{{ m.role }}">
+                                                                            {{ m.get_role_display|default:m.role|title }}
+                                                                        </span>
+                                                                    </td>
                                                                     <td>{% if m.is_active %}<span class="badge bg-success">Active</span>{% else %}<span class="badge bg-danger">Inactive</span>{% endif %}</td>
                                                                 </tr>
                                                                 {% endfor %}
@@ -422,10 +449,15 @@
                                     {% if company_filter %}
                                         {% for m in u.memberships.all %}
                                             {% if m.company_id|stringformat:"s" == company_filter %}
-                                                <span class="badge-role badge-{{ m.role }}">
-                                                    {{ m.get_role_display|default:m.role|title }}
-                                                </span>
-                                                <br><small>{{ m.company.name }}</small>
+                                                {% if m.role %}
+                                                    <span class="badge-role badge-{{ m.role }}">
+                                                        {{ m.get_role_display|default:m.role|title }}
+                                                    </span>
+                                                    <br><small style="color: #000000;">{{ m.company.name }}</small>
+                                                {% else %}
+                                                    <span class="badge bg-secondary">No Role</span>
+                                                    <br><small style="color: #000000;">{{ m.company.name }}</small>
+                                                {% endif %}
                                             {% endif %}
                                         {% endfor %}
                                     {% elif u.memberships.all %}

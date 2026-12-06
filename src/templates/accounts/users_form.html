@@ -136,7 +136,8 @@
 
 {% block content %}
 <div class="row justify-content-center">
-    <div class="col-md-8">
+    <!-- Changed from col-md-10 to col-md-12 so it spans the full width -->
+    <div class="col-md-12"> 
         <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <h5 class="mb-0 fw-bold">
@@ -182,118 +183,131 @@
                 <form method="post" novalidate>
                     {% csrf_token %}
 
-                    <!-- USERNAME + STAFF ID -->
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label">Username <span class="text-danger">*</span></label>
-                            <div class="input-group">
-                                <span class="input-group-text"><i class="fas fa-user"></i></span>
-                                <input type="text" name="username" class="form-control"
-                                       value="{% if is_edit %}{{ detail_user.username }}{% else %}{{ preserved.username|default:'' }}{% endif %}"
-                                       placeholder="e.g. john" required
-                                       {% if is_edit %}readonly{% endif %}>
+                    <!-- TWO COLUMN LAYOUT STARTS HERE -->
+                    <div class="row g-4">
+                        
+                        {# ============================================ #}
+                        {# LEFT COLUMN: IDENTITY & ACCESS #}
+                        {# ============================================ #}
+                        <div class="col-md-6 pe-md-4">
+                            <h6 class="mb-3" style="border-bottom: 2px solid #000; padding-bottom: 5px;">Identity & Access</h6>
+                            
+                            <!-- USERNAME + STAFF ID -->
+                            <div class="mb-3">
+                                <label class="form-label">Username <span class="text-danger">*</span></label>
+                                <div class="input-group">
+                                    <span class="input-group-text"><i class="fas fa-user"></i></span>
+                                    <input type="text" name="username" class="form-control"
+                                           value="{% if is_edit %}{{ detail_user.username }}{% else %}{{ preserved.username|default:'' }}{% endif %}"
+                                           placeholder="e.g. john" required
+                                           {% if is_edit %}readonly{% endif %}>
+                                </div>
+                                {% if is_edit %}<small class="text-muted">Username cannot be changed</small>{% endif %}
                             </div>
-                            {% if is_edit %}<small class="text-muted">Username cannot be changed</small>{% endif %}
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Staff ID</label>
-                            <input type="text" name="staff_id" class="form-control"
-                                   value="{% if is_edit %}{{ detail_user.staff_id|default:'' }}{% else %}{{ preserved.staff_id|default:'' }}{% endif %}"
-                                   placeholder="e.g. STF-001">
-                        </div>
-                    </div>
 
-                    <!-- NAMES -->
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label">First Name <span class="text-danger">*</span></label>
-                            <input type="text" name="first_name" class="form-control"
-                                   value="{% if is_edit %}{{ detail_user.first_name }}{% else %}{{ preserved.first_name|default:'' }}{% endif %}"
-                                   placeholder="John" required>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Last Name</label>
-                            <input type="text" name="last_name" class="form-control"
-                                   value="{% if is_edit %}{{ detail_user.last_name }}{% else %}{{ preserved.last_name|default:'' }}{% endif %}"
-                                   placeholder="Kamau">
-                        </div>
-                    </div>
+                            <div class="mb-3">
+                                <label class="form-label">Staff ID</label>
+                                <input type="text" name="staff_id" class="form-control"
+                                       value="{% if is_edit %}{{ detail_user.staff_id|default:'' }}{% else %}{{ preserved.staff_id|default:'' }}{% endif %}"
+                                       placeholder="e.g. STF-001">
+                            </div>
 
-                    <!-- EMAIL + PHONE -->
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label">Email <span class="text-danger">*</span></label>
-                            <input type="email" name="email" class="form-control"
-                                   value="{% if is_edit %}{{ detail_user.email }}{% else %}{{ preserved.email|default:'' }}{% endif %}"
-                                   placeholder="john@example.com" required>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Phone</label>
-                            <input type="text" name="phone" class="form-control"
-                                   value="{% if is_edit %}{{ detail_user.phone|default:'' }}{% else %}{{ preserved.phone|default:'' }}{% endif %}"
-                                   placeholder="0712345678">
-                        </div>
-                    </div>
+                            <!-- NAMES -->
+                            <div class="mb-3">
+                                <label class="form-label">First Name <span class="text-danger">*</span></label>
+                                <input type="text" name="first_name" class="form-control"
+                                       value="{% if is_edit %}{{ detail_user.first_name }}{% else %}{{ preserved.first_name|default:'' }}{% endif %}"
+                                       placeholder="John" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Last Name</label>
+                                <input type="text" name="last_name" class="form-control"
+                                       value="{% if is_edit %}{{ detail_user.last_name }}{% else %}{{ preserved.last_name|default:'' }}{% endif %}"
+                                       placeholder="Kamau">
+                            </div>
 
-                    <!-- COMPANY -->
-                    <div class="mb-3">
-                        <label class="form-label">Assign to Company <span class="text-danger">*</span></label>
-                        <select name="company" class="form-select" id="companySelect">
-                            <option value="">-- Select Company --</option>
-                            {% for c in companies %}
-                            <option value="{{ c.id }}"
-                                {% if is_edit and detail_user.company and detail_user.company.id == c.id %}selected{% elif not is_edit and preserved.company == c.id|stringformat:"s" %}selected{% endif %}>
-                                {{ c.name }} ({{ c.subdomain }}{% if c.custom_domain %} - {{ c.custom_domain }}{% endif %})
-                            </option>
-                            {% endfor %}
-                        </select>
-                        <small class="text-muted">Leave empty ONLY if role is Super Admin (platform level).</small>
-                    </div>
+                            <!-- EMAIL + PHONE -->
+                            <div class="mb-3">
+                                <label class="form-label">Email <span class="text-danger">*</span></label>
+                                <input type="email" name="email" class="form-control"
+                                       value="{% if is_edit %}{{ detail_user.email }}{% else %}{{ preserved.email|default:'' }}{% endif %}"
+                                       placeholder="john@example.com" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Phone</label>
+                                <input type="text" name="phone" class="form-control"
+                                       value="{% if is_edit %}{{ detail_user.phone|default:'' }}{% else %}{{ preserved.phone|default:'' }}{% endif %}"
+                                       placeholder="0712345678">
+                            </div>
+                        </div>
 
-                    <!-- ROLE -->
-                    <div class="mb-3">
-                        <label class="form-label">Role <span class="text-danger">*</span></label>
-                        <select name="role" class="form-select" id="roleSelect" required>
-                            <option value="">-- Select Role --</option>
-                            {% for value, label in roles %}
-                            <option value="{{ value }}"
-                                {% if is_edit and detail_user.role == value %}selected{% elif not is_edit and preserved.role == value %}selected{% endif %}>
-                                {{ label }}
-                            </option>
-                            {% endfor %}
-                        </select>
-                        <div class="mt-2 p-2 role-hint">
-                            <small class="text-muted d-block"><strong class="text-danger">Super Admin</strong> = Platform boss, sees everything</small>
-                            <small class="text-muted d-block"><strong style="color: #ff4757;">Company Admin</strong> = Boss of the selected company</small>
-                            <small class="text-muted d-block"><strong>Company Staff / Manager / Cashier</strong> = Employees of that company</small>
-                        </div>
-                    </div>
+                        {# ============================================ #}
+                        {# RIGHT COLUMN: COMPANY, ROLE & SECURITY #}
+                        {# ============================================ #}
+                        <div class="col-md-6 ps-md-4" style="border-left: 1px dashed #ccc;">
+                            <h6 class="mb-3" style="border-bottom: 2px solid #000; padding-bottom: 5px;">Company & Role</h6>
 
-                    <!-- PASSWORD -->
-                    {% if not is_edit %}
-                    <div class="row g-3 mb-4">
-                        <div class="col-md-6">
-                            <label class="form-label">Password <span class="text-danger">*</span></label>
-                            <input type="password" name="password" class="form-control" placeholder="Min 8 characters" required>
+                            <!-- COMPANY -->
+                            <div class="mb-3">
+                                <label class="form-label">Assign to Company <span class="text-danger">*</span></label>
+                                <select name="company" class="form-select" id="companySelect">
+                                    <option value="">-- Select Company --</option>
+                                    {% for c in companies %}
+                                    <option value="{{ c.id }}"
+                                        {% if is_edit and detail_user.company and detail_user.company.id == c.id %}selected{% elif not is_edit and preserved.company == c.id|stringformat:"s" %}selected{% endif %}>
+                                        {{ c.name }} ({{ c.subdomain }}{% if c.custom_domain %} - {{ c.custom_domain }}{% endif %})
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                                <small class="text-muted">Leave empty ONLY if role is Super Admin (platform level).</small>
+                            </div>
+
+                            <!-- ROLE -->
+                            <div class="mb-3">
+                                <label class="form-label">Role <span class="text-danger">*</span></label>
+                                <select name="role" class="form-select" id="roleSelect" required>
+                                    <option value="">-- Select Role --</option>
+                                    {% for value, label in roles %}
+                                    <option value="{{ value }}"
+                                        {% if is_edit and detail_user.role == value %}selected{% elif not is_edit and preserved.role == value %}selected{% endif %}>
+                                        {{ label }}
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                                <div class="mt-2 p-2 role-hint">
+                                    <small class="text-muted d-block"><strong class="text-danger">Super Admin</strong> = Platform boss, sees everything</small>
+                                    <small class="text-muted d-block"><strong style="color: #ff4757;">Company Admin</strong> = Boss of the selected company</small>
+                                    <small class="text-muted d-block"><strong>Company Staff / Manager / Cashier</strong> = Employees of that company</small>
+                                </div>
+                            </div>
+
+                            <!-- PASSWORD -->
+                            <h6 class="mb-3 mt-4" style="border-bottom: 2px solid #000; padding-bottom: 5px;">Security</h6>
+                            {% if not is_edit %}
+                            <div class="mb-3">
+                                <label class="form-label">Password <span class="text-danger">*</span></label>
+                                <input type="password" name="password" class="form-control" placeholder="Min 8 characters" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Confirm Password <span class="text-danger">*</span></label>
+                                <input type="password" name="password2" class="form-control" placeholder="Repeat password" required>
+                            </div>
+                            {% else %}
+                            <div class="mb-3">
+                                <label class="form-label">New Password <small class="text-muted">(leave blank to keep old)</small></label>
+                                <input type="password" name="password" class="form-control" placeholder="Leave blank if not changing">
+                            </div>
+                            <div class="alert alert-warning mb-0">
+                                <i class="fas fa-exchange-alt me-2"></i>
+                                Changing the <strong>Company</strong> above will move the user from their old company to the new one. The old membership will be deactivated.
+                            </div>
+                            {% endif %}
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label">Confirm Password <span class="text-danger">*</span></label>
-                            <input type="password" name="password2" class="form-control" placeholder="Repeat password" required>
-                        </div>
                     </div>
-                    {% else %}
-                    <div class="mb-4">
-                        <label class="form-label">New Password <small class="text-muted">(leave blank to keep old)</small></label>
-                        <input type="password" name="password" class="form-control" placeholder="Leave blank if not changing">
-                    </div>
-                    <div class="alert alert-warning mb-4">
-                        <i class="fas fa-exchange-alt me-2"></i>
-                        Changing the <strong>Company</strong> above will move the user from their old company to the new one. The old membership will be deactivated.
-                    </div>
-                    {% endif %}
+                    <!-- TWO COLUMN LAYOUT ENDS HERE -->
 
                     <!-- ACTIONS -->
-                    <div class="d-flex justify-content-between mt-4 flex-wrap gap-2">
+                    <div class="d-flex justify-content-between mt-5 flex-wrap gap-2 pt-3" style="border-top: 2px solid #000;">
                         <a href="{% url 'accounts:user-list' %}" class="btn btn-outline-secondary">
                             <i class="fas fa-arrow-left me-1"></i> Back to Users
                         </a>

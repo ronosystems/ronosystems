@@ -1,9 +1,6 @@
 # apps/accounts/users_views.py
 """
 SUPER ADMIN - GLOBAL USERS CRUD
-Membership model real fields: branch, company, created_at, id, invited_by,
-is_active, is_primary, role, updated_at, user.
-No `tenant`, no `status`.
 """
 import json
 from django.shortcuts import render, redirect, get_object_or_404
@@ -20,12 +17,10 @@ from apps.accounts.models import Membership
 
 User = get_user_model()
 
-
 def _is_super_admin(user):
     return user.is_authenticated and (
         user.is_superuser or getattr(user, 'role', '') == 'super_admin'
     )
-
 
 SUPER_ADMIN_ROLES = [
     ('super_admin', 'Super Admin - Platform Boss'),
@@ -48,7 +43,6 @@ SUPER_ADMIN_ROLES = [
     ('coopted_member', 'Co-opted Member'),
     ('member', 'Member'),
 ]
-
 
 # ============================================
 # LIST
@@ -85,9 +79,6 @@ def user_list(request):
             Q(company_id=company_filter) | Q(memberships__company_id=company_filter)
         ).distinct()
     if role_filter:
-        # Role iko kwenye Membership (per-company), sio User.role pekee
-        # Mfano: elkanakiprono8822 ni chairperson (User.role) lakini
-        # KALWAL=treasurer, FIELDMAX=company_agent (memberships)
         users = users.filter(
             Q(memberships__role=role_filter) | Q(role=role_filter)
         ).distinct()
@@ -113,7 +104,6 @@ def user_list(request):
         },
     }
     return render(request, 'accounts/users_list.html', context)
-
 
 # ============================================
 # CREATE
@@ -230,7 +220,6 @@ def user_create(request):
 
     return render(request, 'accounts/users_form.html', form_context())
 
-
 # ============================================
 # DETAIL
 # ============================================
@@ -238,7 +227,6 @@ def user_create(request):
 @user_passes_test(_is_super_admin)
 def user_detail(request, user_id):
     user = get_object_or_404(User, id=user_id)
-    # --- DELETE / REMOVE MEMBERSHIP ---
     if request.method == 'POST' and request.POST.get('delete_membership'):
         membership_id = request.POST.get('membership_id')
         membership = get_object_or_404(Membership, id=membership_id, user=user)
@@ -272,12 +260,12 @@ def user_detail(request, user_id):
             else:
                 messages.success(request, f"Membership updated: {user.username} -> {company.name} ({role})")
         return redirect('accounts:user-detail', user_id=user.id)
+    
     context = {
         'detail_user': user,
         'memberships': user.memberships.select_related('company', 'branch').order_by('-is_primary', '-created_at'),
         'companies': Company.objects.filter(is_active=True).order_by('name'),
         'roles': SUPER_ADMIN_ROLES,
-        # Kutoka kwenye apps/companies/business_types.py - hakuna hardcoded
         'companies_data_json': json.dumps([
             {'id': c.id, 'name': c.name, 'business_type': str(getattr(c, 'business_type', '') or '')}
             for c in Company.objects.filter(is_active=True).order_by('name')
@@ -285,7 +273,6 @@ def user_detail(request, user_id):
         'roles_by_type_json': json.dumps(BUSINESS_TYPE_ROLES),
     }
     return render(request, 'accounts/users_detail.html', context)
-
 
 # ============================================
 # EDIT
@@ -333,11 +320,10 @@ def user_edit(request, user_id):
 
         try:
             with transaction.atomic():
+                # Saving the user triggers the Chama signal automatically!
                 user.save()
 
                 if new_company and new_company != old_company:
-                    # Only demote the OLD primary membership — do NOT nuke
-                    # the user's other company memberships.
                     Membership.objects.filter(
                         user=user, company=old_company, is_primary=True
                     ).update(is_primary=False, is_active=False)
@@ -391,7 +377,6 @@ def user_edit(request, user_id):
     }
     return render(request, 'accounts/users_form.html', context)
 
-
 # ============================================
 # ASSIGN COMPANY ADMIN
 # ============================================
@@ -417,7 +402,6 @@ def assign_company_admin(request, user_id):
                 user.role = 'company_admin'
                 user.save(update_fields=['company', 'role'])
 
-                # Clear previous primaries so only one primary exists
                 Membership.objects.filter(user=user, is_primary=True).update(
                     is_primary=False
                 )
@@ -446,6 +430,43 @@ def assign_company_admin(request, user_id):
         'companies': companies,
     })
 
+# ============================================
+# COMPANY USERS (Filtered by specific company)
+# ============================================
+@login_required
+@user_passes_test(_is_super_admin)
+def company_users(request, company_id):
+    company = get_object_or_404(Company, id=company_id)
+    
+    users = (
+        User.objects.filter(
+            Q(company=company) | Q(memberships__company=company)
+        )
+        .select_related('company')
+        .prefetch_related('memberships__company', 'memberships__branch')
+        .distinct()
+        .order_by('-date_joined')
+    )
+
+    context = {
+        'company': company,
+        'users': users,
+        'roles': SUPER_ADMIN_ROLES,
+        'search': '',
+        'company_filter': str(company.id),
+        'role_filter': '',
+        'status_filter': '',
+        'stats': {
+            'total': users.count(),
+            'active': users.filter(is_active=True).count(),
+            'inactive': users.filter(is_active=False).count(),
+            'super_admins': users.filter(role='super_admin').count(),
+            'company_admins': users.filter(role='company_admin').count(),
+        },
+        'companies': Company.objects.filter(is_active=True).order_by('name'),
+    }
+    
+    return render(request, 'accounts/users_list.html', context)
 
 # ============================================
 # TOGGLE STATUS
@@ -460,7 +481,7 @@ def user_toggle_status(request, user_id):
 
     if request.method == 'POST':
         user.is_active = not user.is_active
-        user.save(update_fields=['is_active'])
+        user.save(update_fields=['is_active']) # Triggers the signal to sync status
 
         Membership.objects.filter(user=user).update(is_active=user.is_active)
 
@@ -469,9 +490,8 @@ def user_toggle_status(request, user_id):
 
     return redirect('accounts:user-list')
 
-
 # ============================================
-# DELETE (soft)
+# DELETE (Hard Delete)
 # ============================================
 @login_required
 @user_passes_test(_is_super_admin)
@@ -483,15 +503,12 @@ def user_delete(request, user_id):
 
     if request.method == 'POST':
         username = user.username
-
-        # Soft delete: keep the row to preserve FK integrity / audit history.
-        user.is_active = False
-        user.save(update_fields=['is_active'])
-        Membership.objects.filter(user=user).update(is_active=False)
+        # Hard delete triggers CASCADE for Memberships and Chama Members
+        user.delete() 
 
         messages.success(
             request,
-            f"User '{username}' deactivated (soft delete).",
+            f"User '{username}' and all associated data permanently deleted.",
         )
         return redirect('accounts:user-list')
 

@@ -91,7 +91,7 @@ api_urlpatterns = [
 
     # Admin (API)
     path('users/',                       views.UserListView.as_view(),          name='api-user-list'),
-    path('company/users/',               views.CompanyUserListView.as_view(),   name='api-company-users'),
+    path('company/users/<int:company_id>/',               views.CompanyUserListView.as_view(),   name='api-company-users'),
     path('users/<int:user_id>/role/',    views.UserRoleUpdateView.as_view(),    name='api-user-role'),
     path('users/<int:user_id>/company/', views.UserCompanyUpdateView.as_view(), name='api-user-company'),
     path('users/<int:user_id>/branch/',  views.UserBranchUpdateView.as_view(),  name='api-user-branch'),
@@ -165,6 +165,7 @@ urlpatterns = [
     path('manage/users/<int:user_id>/',             users_views.user_detail,           name='user-detail'),
     path('manage/users/<int:user_id>/edit/',        users_views.user_edit,             name='user-edit'),
     path('manage/users/<int:user_id>/assign-admin/', users_views.assign_company_admin, name='assign-company-admin'),
+    path('manage/companies/<int:company_id>/users/', users_views.company_users,        name='company-users'),
     path('manage/users/<int:user_id>/toggle/',      users_views.user_toggle_status,    name='user-toggle'),
     path('manage/users/<int:user_id>/delete/',      users_views.user_delete,           name='user-delete'),
 ]

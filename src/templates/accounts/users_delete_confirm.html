@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Delete User{% endblock %}
+
+{% block page_title %}Delete User{% endblock %}
+{% block page_subtitle %}This action cannot be undone{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  <div class="card" style="border: 2px solid #000; border-radius: 6px;">
+    <div class="card-header" style="background: #dc3545; color: #fff; border-bottom: 2px solid #000;">
+      <h5 class="mb-0"><i class="fas fa-exclamation-triangle"></i> Confirm Deletion</h5>
+    </div>
+    <div class="card-body">
+      <p class="mb-3">
+        Are you sure you want to delete
+        <strong>{{ detail_user.get_full_name|default:detail_user.username }}</strong>
+        ({{ detail_user.email }})?
+      </p>
+      <p class="text-danger mb-4">
+        <i class="fas fa-info-circle"></i> This will permanently remove the user and their access. This cannot be undone.
+      </p>
+
+      <form method="post" action="">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger" style="border: 2px solid #000;">
+          <i class="fas fa-trash"></i> Yes, Delete
+        </button>
+        <a href="{% url 'accounts:user-list' %}" class="btn btn-secondary" style="border: 2px solid #000;">
+          <i class="fas fa-times"></i> Cancel
+        </a>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

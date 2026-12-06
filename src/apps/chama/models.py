@@ -99,7 +99,7 @@ class Member(TimeStampedModel):
         related_name='chama_members',
     )
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, 
         null=True, blank=True, related_name='chama_memberships',
     )
     membership_type = models.ForeignKey(

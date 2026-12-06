@@ -33,6 +33,7 @@ urlpatterns = [
     path('create/', web_views.company_create, name='company-create'),
     path('<int:pk>/', web_views.company_detail, name='company-detail'),
     path('<int:pk>/edit/', web_views.company_edit, name='company-edit'),
+    path('<int:pk>/verify-domain/', web_views.company_verify_domain, name='company-verify-domain'),
     path('<int:pk>/delete/', web_views.company_delete, name='company-delete'),
 
 
