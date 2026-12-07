@@ -82,7 +82,8 @@ class TenantMiddleware:
             return self.get_response(request)
 
         # Bypass 2 — platform's own hosts (ronosystems.com, localhost, etc.)
-        if host in PLATFORM_HOSTS or host.endswith('.vercel.app'):
+        if host in PLATFORM_HOSTS or host.endswith('.vercel.app') or 'vercel.app' in host:
+            print(f"--> BYPASSING TENANT FOR HOST: {host}", flush=True)
             return self.get_response(request)
 
         # ---------- Resolve company by domain / subdomain ----------
