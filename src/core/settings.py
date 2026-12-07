@@ -1,5 +1,6 @@
 # core/settings.py
 import os
+import sys
 import glob
 import shutil
 import logging
@@ -14,6 +15,17 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
 ON_RENDER = 'RENDER' in os.environ
+ON_VERCEL = 'VERCEL' in os.environ
+
+
+def log_to_stderr(msg: str) -> None:
+    """Emit diagnostics on stderr only.
+
+    Vercel's Django integration runs manage.py and parses its *stdout* as JSON.
+    Any print() to stdout during settings import breaks that parse, so all
+    startup diagnostics must go to stderr.
+    """
+    print(msg, file=sys.stderr)
 
 
 def env_bool(key: str, default: bool = False) -> bool:
@@ -28,7 +40,7 @@ def env_bool(key: str, default: bool = False) -> bool:
 # ============================================
 SECRET_KEY = os.getenv('SECRET_KEY')
 if not SECRET_KEY:
-    if ON_RENDER:
+    if ON_RENDER or ON_VERCEL:
         raise RuntimeError("SECRET_KEY environment variable must be set in production.")
     SECRET_KEY = 'django-insecure-ronosystems-dev-only-key'
 
@@ -58,6 +70,10 @@ ALLOWED_HOSTS.extend([
 
 if ON_RENDER:
     ALLOWED_HOSTS.append('ronosystems.onrender.com')
+
+if ON_VERCEL:
+    # Vercel assigns *.vercel.app hostnames; allow wildcard so previews work.
+    ALLOWED_HOSTS.append('.vercel.app')
 
 # Custom domains (kalyet.co.ke). TenantMiddleware rejects unknown hosts with 404.
 if '*' not in ALLOWED_HOSTS:
@@ -91,6 +107,11 @@ if ON_RENDER:
         'https://*.ronosystems.onrender.com',
         'https://ronosystems.com',
         'https://*.ronosystems.com',
+    ])
+
+if ON_VERCEL:
+    CSRF_TRUSTED_ORIGINS.extend([
+        'https://*.vercel.app',
     ])
 
 CSRF_TRUSTED_ORIGINS = [
@@ -227,7 +248,7 @@ TEMPLATES = [
                 'apps.companies.context_processors.total_notifications_count',
                 'apps.companies.context_processors.pending_applications_count',
                 'apps.companies.context_processors.company_features_context',
-                
+
                 # These were moved from epa_shop:
                 'apps.companies.context_processors.sidebar_low_stock_count',
                 'apps.companies.context_processors.pending_orders_count',
@@ -238,7 +259,6 @@ TEMPLATES = [
         },
     },
 ]
-
 
 
 WSGI_APPLICATION = 'core.wsgi.application'
@@ -278,7 +298,7 @@ elif USE_SQLITE:
             'NAME': BASE_DIR / 'db.sqlite3',
         }
     }
-    print("✅ Using SQLite database for local development")
+    log_to_stderr("✅ Using SQLite database for local development")
 else:
     DATABASE_URL = os.getenv('DATABASE_URL')
     if DATABASE_URL:
@@ -439,7 +459,7 @@ if USE_CLOUDINARY_MEDIA:
         },
     }
     MEDIA_URL = f"https://res.cloudinary.com/{CLOUDINARY_STORAGE['CLOUD_NAME']}/image/upload/"
-    print("✅ Using Cloudinary for media files")
+    log_to_stderr("✅ Using Cloudinary for media files")
 else:
     STORAGES = {
         "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
@@ -447,7 +467,7 @@ else:
     }
     MEDIA_ROOT = BASE_DIR / 'media'
     MEDIA_URL = '/media/'
-    print("✅ Using local media storage")
+    log_to_stderr("✅ Using local media storage")
 
 os.makedirs(STATIC_ROOT, exist_ok=True)
 
@@ -505,7 +525,7 @@ LOGOUT_REDIRECT_URL = '/accounts/login/'
 # ============================================
 # SECURITY (Production)
 # ============================================
-if not DEBUG and ON_RENDER:
+if not DEBUG and (ON_RENDER or ON_VERCEL):
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
