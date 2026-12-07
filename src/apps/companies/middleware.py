@@ -37,6 +37,7 @@ PLATFORM_ROOTS = (
     'ronosystems.com',
     'ronosystems.onrender.com',
     'localhost',
+    'vercel.app',  
 )
 
 # Runtime CSRF cache
@@ -81,7 +82,7 @@ class TenantMiddleware:
             return self.get_response(request)
 
         # Bypass 2 — platform's own hosts (ronosystems.com, localhost, etc.)
-        if host in PLATFORM_HOSTS:
+        if host in PLATFORM_HOSTS or host.endswith('.vercel.app'):
             return self.get_response(request)
 
         # ---------- Resolve company by domain / subdomain ----------
