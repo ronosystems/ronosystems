@@ -469,8 +469,6 @@ else:
     MEDIA_URL = '/media/'
     log_to_stderr("✅ Using local media storage")
 
-os.makedirs(STATIC_ROOT, exist_ok=True)
-
 DATA_UPLOAD_MAX_MEMORY_SIZE = 100 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 100 * 1024 * 1024
 
