@@ -1792,7 +1792,7 @@ def sale_edit(request, pk):
 
     if not is_authorized:
         messages.error(request, 'You do not have permission to edit sales.')
-        return redirect('epa-sales')
+        return redirect('/epa_shop/sales/')
 
     sale = get_object_or_404(Sale, pk=pk, company=company)
 
@@ -1967,7 +1967,7 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
             }, status=403)
 
         messages.error(request, 'You do not have permission to complete sales.')
-        return redirect('epa-sales')
+        return redirect('/epa_shop/sales/')
 
     # --------------------------------------------------
     # Verification page helper
@@ -2161,7 +2161,7 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
                 return JsonResponse({'error': str(e)}, status=500)
 
             messages.error(request, f'Error completing sale: {str(e)}')
-            return redirect('epa-sales')
+            return redirect('/epa_shop/sales/')
 
     # --------------------------------------------------
     # GET: Display verification page
@@ -2436,23 +2436,23 @@ def sale_delete(request, pk):
 
     if not is_authorized:
         messages.error(request, 'You do not have permission to delete sales.')
-        return redirect('epa-sales')
+        return redirect('/epa_shop/sales/')
 
     sale = get_object_or_404(Sale, pk=pk, company=company)
 
     if sale.payment_status != 'refunded':
         messages.error(request, 'Only refunded sales can be deleted.')
-        return redirect('epa-sales')
+        return redirect('/epa_shop/sales/')
 
     if request.method == 'POST':
         try:
             sale_id = sale.company_sale_id
             sale.delete()
             messages.success(request, f'Sale #{sale_id} deleted successfully!')
-            return redirect('epa-sales')
+            return redirect('/epa_shop/sales/')
         except Exception as e:
             messages.error(request, f'Error deleting sale: {str(e)}')
-            return redirect('epa-sales')
+            return redirect('/epa_shop/sales/')
 
     context = {
         'sale': sale,
