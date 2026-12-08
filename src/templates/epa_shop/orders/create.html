@@ -378,7 +378,7 @@
         font-weight: 600;
         font-size: 14px;
         color: #fff;
-        background: ${type === 'success' ? '#28a745' : '#dc3545'};
+        background: ${type === 'success' ? '#28a745' : (type === 'warning' ? '#ffc107' : '#dc3545')};
         border: 2px solid #000;
         box-shadow: 0 4px 12px rgba(0,0,0,0.25);
         z-index: 9999;
@@ -521,7 +521,7 @@
   }
 
   // -------------------------------------------------------------------
-  // SEARCH
+  // SEARCH (Updated with Offline Fallback)
   // -------------------------------------------------------------------
   let searchTimer = null;
   let lastSearch = "";
@@ -542,15 +542,54 @@
     }
   });
 
-  function doSearch(q) {
+  async function doSearch(q) {
     lastSearch = q;
-    fetch(`${URLS.search}?q=${encodeURIComponent(q)}`, {headers: {"X-Requested-With": "XMLHttpRequest"}})
-      .then(r => r.json())
-      .then(data => {
-        if (q !== lastSearch) return;
-        renderResults(data.results || []);
-      })
-      .catch(() => { $results.innerHTML = ""; });
+    try {
+      // 1. Try network first
+      const res = await fetch(`${URLS.search}?q=${encodeURIComponent(q)}`, {headers: {"X-Requested-With": "XMLHttpRequest"}});
+      if (!res.ok) throw new Error('Network error');
+      
+      const data = await res.json();
+      if (q !== lastSearch) return;
+      
+      renderResults(data.results || []);
+      
+      // Cache the products for offline use
+      if (window.OfflineOutbox && data.results) {
+          window.OfflineOutbox.cacheProducts(data.results);
+      }
+      
+    } catch (err) {
+      // 2. Network failed -> Search offline cache
+      console.warn('[Orders] Network failed. Searching offline cache...', err);
+      
+      if (window.OfflineOutbox) {
+          try {
+              const cached = await window.OfflineOutbox.getCachedProducts();
+              if (cached && cached.length > 0) {
+                  const ql = q.toLowerCase();
+                  const matches = cached.filter(p => 
+                      (p.name && p.name.toLowerCase().includes(ql)) || 
+                      (p.product_code && p.product_code.toLowerCase().includes(ql)) ||
+                      (p.brand && p.brand.toLowerCase().includes(ql))
+                  );
+                  
+                  if (matches.length > 0) {
+                      showToast(`📴 Offline search: found ${matches.length} matches in cache.`, 'warning');
+                      renderResults(matches);
+                  } else {
+                      $results.innerHTML = `<div class="list-group-item text-muted small">No offline matches for "${esc(q)}".</div>`;
+                  }
+                  return;
+              }
+          } catch (cacheErr) {
+              console.error('[Orders] Cache search error:', cacheErr);
+          }
+      }
+      
+      // 3. Both network and cache failed
+      $results.innerHTML = `<div class="list-group-item text-danger small">Network error. No offline cache available.</div>`;
+    }
   }
 
   function doLookup(code) {
@@ -717,9 +756,6 @@
           cart = [];
           renderCart();
           
-          // Optionally redirect to orders list or clear form
-          // window.location.href = "{% url 'epa_shop:epa-orders' %}";
-          
           // Reset button state
           $btnSubmit.disabled = true; // disable until they add more items
           $submitLabel.innerHTML = mode === "now"
@@ -855,9 +891,7 @@
     // Clear any existing error
     clearError();
 
-    // ============================================================
-    // NEW: Scroll to cart and highlight it, then show a success toast
-    // ============================================================
+    // Scroll to cart and highlight it, then show a success toast
     if ($cartCard) {
         $cartCard.classList.add('cart-highlight');
         $cartCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -895,6 +929,25 @@
   }
 
   // -------------------------------------------------------------------
+  // PRE-CACHE PRODUCTS FOR OFFLINE USE
+  // -------------------------------------------------------------------
+  async function preCacheProducts() {
+      if (!window.OfflineOutbox) return;
+      try {
+          // Use a large search query to fetch all products
+          const res = await fetch(`${URLS.search}?q=`, {headers: {"X-Requested-With": "XMLHttpRequest"}});
+          if (res.ok) {
+              const data = await res.json();
+              if (data.results && data.results.length > 0) {
+                  await window.OfflineOutbox.cacheProducts(data.results);
+              }
+          }
+      } catch (err) {
+          console.warn('[Orders] Could not pre-cache products', err);
+      }
+  }
+
+  // -------------------------------------------------------------------
   // CSRF HELPER
   // -------------------------------------------------------------------
   function getCookie(name) {
@@ -907,6 +960,7 @@
   // -------------------------------------------------------------------
   renderCart();
   loadDrafts();
+  preCacheProducts(); // <-- Cache products on page load
   
 })();
 </script>

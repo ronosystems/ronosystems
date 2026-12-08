@@ -9,8 +9,10 @@ const CACHE_NAME = typeof CACHE_VERSION !== 'undefined' ? CACHE_VERSION : 'RSApp
 // ============================================================
 const CORE_ASSETS = [
     '/',
-    '/dashboard/',
+    '/dashboard/',              // Critical dashboard page
+    '/epa_shop/dashboard/',     // Critical dashboard page
     '/epa_shop/pos/',           // Critical POS page
+    '/epa_shop/orders/create/', // Order creation page
     '/epa_shop/pending-sync/',  // Pending sync page
     
     // Static Files (CSS/JS)
@@ -110,18 +112,25 @@ self.addEventListener('fetch', (e) => {
                 }
                 return response;
             })
-            .catch(() => {
+            .catch(async () => { // <--- CRITICAL: Added 'async' here
                 // Network failed! Try the cache.
-                return caches.match(e.request).then((cachedResponse) => {
-                    if (cachedResponse) {
-                        return cachedResponse;
-                    }
-                    
-                    // If they are offline and requesting a page that hasn't been cached yet,
-                    // send them to the POS or Dashboard as a fallback.
-                    if (e.request.headers.get('accept')?.includes('text/html')) {
-                        return caches.match('/epa_shop/pos/');
-                    }
+                const cachedResponse = await caches.match(e.request);
+                if (cachedResponse) {
+                    return cachedResponse;
+                }
+                
+                // If they are offline and requesting an HTML page that isn't cached,
+                // send them to the cached Dashboard or POS as a fallback.
+                if (e.request.headers.get('accept')?.includes('text/html')) {
+                    const fallback = await caches.match('/dashboard/') || await caches.match('/epa_shop/pos/');
+                    if (fallback) return fallback;
+                }
+                
+                // Final fallback if absolutely nothing is cached
+                return new Response('Offline. Page not cached.', { 
+                    status: 503, 
+                    statusText: 'Offline',
+                    headers: { 'Content-Type': 'text/plain' }
                 });
             })
     );

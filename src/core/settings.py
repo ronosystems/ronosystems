@@ -36,12 +36,13 @@ def env_bool(key: str, default: bool = False) -> bool:
 
 
 
-# ============================================
-# APP VERSION (For Service Worker Cache Busting)
-# ============================================
-APP_VERSION = "1.1"
+def get_git_commit_hash():
+    try:
+        return subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], stderr=subprocess.DEVNULL).decode('utf-8').strip()
+    except Exception:
+        return "dev"
 
-
+APP_VERSION = get_git_commit_hash()
 
 
 # ============================================

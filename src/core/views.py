@@ -878,6 +878,9 @@ def service_worker(request):
             pass
         return HttpResponse("// sw.js not found", content_type='application/javascript', status=404)
 
+
+
+
 # ============================================
 # PWA: ASSET LINKS
 # ============================================

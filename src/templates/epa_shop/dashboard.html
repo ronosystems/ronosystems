@@ -1000,9 +1000,6 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 </script>
 
-<!-- ============================================ -->
-<!-- CASHIER SCANNER + PIN LOGIC (CASHIER ONLY)   -->
-<!-- ============================================ -->
 {% if user.role == 'company_cashier' %}
 <script>
 (function () {
@@ -1013,7 +1010,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const body = document.getElementById('cashierScanBody');
     const closeBtn = document.getElementById('cashierScanClose');
     const LOOKUP_URL = "{% url 'epa_shop:epa-pos-search-barcode' %}";
-    let lastValue = '', inFlight = false;
+    let inFlight = false;
 
     window.addEventListener('load', function() {
         let clearAttempts = 0;
@@ -1048,6 +1045,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function fmtMoney(n) { return 'KSh ' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
     function hideResult() { resultBox.classList.remove('show', 'not-found'); body.innerHTML = ''; input.focus(); }
     function showError(msg) { resultBox.classList.add('show', 'not-found'); body.innerHTML = '<div style="padding:20px; font-weight:700; color:#721c24;"><i class="fas fa-exclamation-triangle"></i> ' + esc(msg) + '</div>'; }
+    
     function renderMatch(m) {
         resultBox.classList.remove('not-found'); resultBox.classList.add('show');
         const img = m.image ? '<img src="'+esc(m.image)+'" class="csr-img-placeholder" style="object-fit:cover;">' : '<div class="csr-img-placeholder"><i class="fas fa-image"></i></div>';
@@ -1056,14 +1054,75 @@ document.addEventListener('DOMContentLoaded', function() {
         const lockedBox = body.querySelector('.best.locked');
         if (lockedBox) lockedBox.addEventListener('click', () => openPinModal(lockedBox));
     }
+
     async function lookup(value) {
-        value = (value || '').trim(); if (!value || inFlight) return; inFlight = true;
+        value = (value || '').trim(); if (!value || inFlight) return; 
+        inFlight = true;
+        
         try {
+            // 1. Try Network
             const res = await fetch(LOOKUP_URL + '?q=' + encodeURIComponent(value));
             const data = await res.json();
-            if (data.error) showError(data.error); else if (data.match) renderMatch(data.match); else showError('Product not found');
-        } catch (err) { showError('Lookup failed'); } finally { inFlight = false; input.select(); }
+            
+            if (data.error) {
+                showError(data.error);
+            } else if (data.match) {
+                renderMatch(data.match);
+            } else {
+                // 2. If no match, try Offline Cache
+                await searchOfflineCache(value);
+            }
+        } catch (err) {
+            // 3. Network Failed -> Search Cache
+            console.warn("Network failed, searching offline cache...", err);
+            await searchOfflineCache(value);
+        } finally { 
+            inFlight = false; 
+            input.select(); 
+        }
     }
+
+    async function searchOfflineCache(query) {
+        if (!window.OfflineOutbox) {
+            showError('Network error. No offline cache available.');
+            return;
+        }
+
+        try {
+            const cached = await window.OfflineOutbox.getCachedProducts();
+            if (!cached || cached.length === 0) {
+                showError('Network error. No offline cache found.');
+                return;
+            }
+
+            const q = query.toLowerCase();
+            // Find a match in the cache (by barcode, IMEI, product code, or name)
+            const match = cached.find(p => 
+                (p.identifier && p.identifier.toLowerCase() === q) || 
+                (p.product_code && p.product_code.toLowerCase() === q) ||
+                (p.name && p.name.toLowerCase().includes(q))
+            );
+
+            if (match) {
+                // Format the cached item to match what the UI expects
+                const displayItem = {
+                    name: match.name,
+                    price: match.price,
+                    best_price: match.best_price,
+                    image: match.image,
+                };
+                renderMatch(displayItem);
+                // Flash the result box to indicate it came from cache
+                resultBox.style.boxShadow = '0 0 15px #ffc107';
+                setTimeout(() => resultBox.style.boxShadow = '', 1000);
+            } else {
+                showError('Product not found (offline).');
+            }
+        } catch (e) {
+            showError('Error searching cache.');
+        }
+    }
+
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const v = input.value; input.value = ''; lookup(v); } });
     btn.addEventListener('click', () => { const v = input.value; input.value = ''; lookup(v); });
     closeBtn.addEventListener('click', hideResult);
@@ -1071,4 +1130,6 @@ document.addEventListener('DOMContentLoaded', function() {
 })();
 </script>
 {% endif %}
+
+
 {% endblock %}
