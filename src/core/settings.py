@@ -35,6 +35,15 @@ def env_bool(key: str, default: bool = False) -> bool:
     return val.strip().lower() in ('1', 'true', 'yes', 'on')
 
 
+
+# ============================================
+# APP VERSION (For Service Worker Cache Busting)
+# ============================================
+APP_VERSION = "1.1"
+
+
+
+
 # ============================================
 # SECURITY
 # ============================================
@@ -171,6 +180,7 @@ INSTALLED_APPS = [
 
 SITE_ID = 1
 
+
 # ============================================
 # MIDDLEWARE — ORDER MATTERS
 # ============================================
@@ -194,15 +204,18 @@ MIDDLEWARE = [
     # 4. Subscription check (uses request.tenant)
     'apps.companies.middleware.SubscriptionExpiryMiddleware',
 
-    # 5. Login gate + message framework
+    # 5. Housekeeping: Inactivity Check (MUST run BEFORE LoginRequired)
+    #    This logs out inactive admins (30m) or cashiers (30d) before they hit the login gate.
+    'apps.accounts.middleware.InactivityLogoutMiddleware',
+
+    # 6. Login gate + message framework
     'apps.accounts.middleware.LoginRequiredMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'allauth.account.middleware.AccountMiddleware',
-
-    # 6. Housekeeping
-    'apps.accounts.middleware.InactivityLogoutMiddleware',
 ]
+
+
 
 ROOT_URLCONF = 'core.urls'
 

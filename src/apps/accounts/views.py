@@ -159,16 +159,15 @@ def _issue_tokens_for(user, membership=None):
 
 def _bind_session(request, user, membership):
     """Keep Django session in sync (so template pages also work)."""
-    # FIX: Kama user tayari amesha-login, usiite django_login tena - Django 6.1 itadai backend
     if not (request.user.is_authenticated and request.user.pk == user.pk):
         backend = getattr(user, 'backend', None)
         if not backend:
             backend = settings.AUTHENTICATION_BACKENDS[0]
         django_login(request, user, backend=backend)
+        
     if membership:
         request.session['active_membership_id'] = membership.id
         request.session['active_company_id'] = membership.company_id
-        # Keys zinazotumiwa na context_processors / dashboard_router
         request.session['current_tenant_id'] = membership.company_id
         request.session['viewing_company_id'] = membership.company_id
     else:
@@ -177,6 +176,18 @@ def _bind_session(request, user, membership):
         request.session.pop('current_tenant_id', None)
         request.session.pop('viewing_company_id', None)
 
+    # ==========================================
+    # DYNAMIC SESSION TIMEOUT BASED ON ROLE
+    # ==========================================
+    # Determine the effective role
+    role = membership.role if membership else user.role
+
+    # POS roles get 30 days (offline-friendly)
+    if role in ['company_cashier', 'company_staff', 'company_agent']:
+        request.session.set_expiry(60 * 60 * 24 * 30)  # 30 Days
+    else:
+        # Admins, Managers, Super Admins get 30 minutes (secure)
+        request.session.set_expiry(60 * 30)  # 30 Minutes
 
 
 

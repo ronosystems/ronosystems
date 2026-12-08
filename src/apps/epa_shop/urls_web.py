@@ -1,4 +1,5 @@
 from django.urls import path
+from . import pending_sync_views
 from . import storefront
 from . import dashboard_views
 from . import product_views
@@ -17,6 +18,7 @@ app_name = 'epa_shop'
 
 
 urlpatterns = [
+    path('pending-sync/', pending_sync_views.pending_sync_page, name='pending-sync'),
     path('', storefront.epa_storefront, name='epa-storefront'),
     path('shop/product/<str:product_code>/', storefront.public_product_detail, name='public-product-detail'),
     path('dashboard/', dashboard_views.epa_dashboard, name='web-dashboard'),
@@ -108,8 +110,7 @@ urlpatterns = [
     path('sale/<int:sale_id>/complete-json/', sale_views.sale_complete_json, name='sale-complete-json'),
     path('sale/<int:sale_id>/complete/', sale_views.sale_complete, name='epa-sale-complete'),
     path('sale/<str:company_sale_id>/complete/', sale_views.sale_complete, name='epa-sale-complete-by-id'),
-    path('sale/receipt/<int:pk>/', sale_views.sale_receipt, name='epa-sale-receipt'),
-    path('sale/receipt/<str:company_sale_id>/', sale_views.sale_receipt_by_id, name='epa-sale-receipt-by-id'),
+    path('sale/receipt/<str:pk>/', sale_views.sale_receipt, name='epa-sale-receipt'),
     path('sale/<int:sale_id>/reverse/', product_views.unit_reverse_sale, name='epa-sale-reverse'),
     path('sale/<str:company_sale_id>/reverse/', product_views.unit_reverse_sale, name='epa-sale-reverse-by-id'),
     path('sale/<int:pk>/delete-pending/', sale_views.sale_delete_pending, name='epa-sale-delete-pending'),

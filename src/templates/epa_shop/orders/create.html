@@ -647,7 +647,7 @@
   // -------------------------------------------------------------------
   // SUBMIT ORDER
   // -------------------------------------------------------------------
-  $btnSubmit.addEventListener("click", () => {
+  $btnSubmit.addEventListener("click", async () => {
     clearError();
 
     if (cart.length === 0) { showError("Add at least one item."); return; }
@@ -668,34 +668,71 @@
 
     const payload = buildPayload();
 
-    fetch(URLS.process, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRFToken": getCookie("csrftoken"),
-        "X-Requested-With": "XMLHttpRequest",
-      },
-      body: JSON.stringify(payload),
-    })
-      .then(r => r.json().then(d => ({ok: r.ok, data: d})))
-      .then(({ok, data}) => {
-        if (!ok || !data.success) {
-          showError(data.error || "Could not submit order.");
+    try {
+      // 1. Try network first
+      const res = await fetch(URLS.process, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRFToken": getCookie("csrftoken"),
+          "X-Requested-With": "XMLHttpRequest",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        showError(data.error || "Could not submit order.");
+        $btnSubmit.disabled = false;
+        $submitLabel.innerHTML = mode === "now"
+          ? '<i class="bi bi-check2-circle me-1"></i>Submit & Mark Paid'
+          : '<i class="bi bi-hourglass-split me-1"></i>Submit Order (Pay Later)';
+        return;
+      }
+
+      // Success! Redirect
+      cart = [];
+      renderCart();
+      window.location.href = data.redirect_url || "{% url 'epa_shop:epa-orders' %}";
+
+    } catch (err) {
+      // 2. Network failed -> Save offline
+      console.warn("Network failed. Saving order to Offline Outbox...", err);
+
+      if (!window.OfflineOutbox) {
+          showError("Network error, and Offline Mode is not available. Please check your connection.");
           $btnSubmit.disabled = false;
+          $submitLabel.textContent = "Submit Order";
+          return;
+      }
+
+      try {
+          // Save to Dexie
+          const offlineMeta = await window.OfflineOutbox.queueSale(payload, 'order');
+          
+          showToast(`📴 Offline Order Saved: ${offlineMeta.local_receipt_number}`);
+          
+          // Clear the cart
+          cart = [];
+          renderCart();
+          
+          // Optionally redirect to orders list or clear form
+          // window.location.href = "{% url 'epa_shop:epa-orders' %}";
+          
+          // Reset button state
+          $btnSubmit.disabled = true; // disable until they add more items
           $submitLabel.innerHTML = mode === "now"
             ? '<i class="bi bi-check2-circle me-1"></i>Submit & Mark Paid'
             : '<i class="bi bi-hourglass-split me-1"></i>Submit Order (Pay Later)';
-          return;
-        }
-        cart = [];
-        renderCart();
-        window.location.href = data.redirect_url || "{% url 'epa_shop:epa-orders' %}";
-      })
-      .catch(err => {
-        showError("Network error: " + err);
-        $btnSubmit.disabled = false;
-        $submitLabel.textContent = "Submit Order";
-      });
+
+      } catch (offlineErr) {
+          console.error("Failed to save offline:", offlineErr);
+          showError("Critical Error: Could not save the order offline.");
+          $btnSubmit.disabled = false;
+          $submitLabel.textContent = "Submit Order";
+      }
+    }
   });
 
   // -------------------------------------------------------------------

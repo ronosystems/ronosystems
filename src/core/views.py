@@ -839,24 +839,44 @@ def manifest_view(request):
 
 @no_session
 def service_worker(request):
-    """Serve sw.js from the root path so PWABuilder and Chrome can find it."""
+    """Serve sw.js from the root path and inject the dynamic app version."""
     sw_path = os.path.join(settings.BASE_DIR, 'static', 'sw.js')
+    
+    # Get the version from settings.py
+    app_version = getattr(settings, 'APP_VERSION', '1.0')
+    cache_name = f'RSApp-v{app_version}'
+    
     try:
-        with open(sw_path, 'rb') as f:
+        # Read as text so we can replace the placeholder
+        with open(sw_path, 'r', encoding='utf-8') as f:
             content = f.read()
-        return HttpResponse(content, content_type='application/javascript')
+        
+        # Replace the placeholder in the sw.js file
+        content = content.replace('const CACHE_VERSION = "__VERSION__";', 
+                                  f'const CACHE_VERSION = "{cache_name}";')
+        
+        response = HttpResponse(content, content_type='application/javascript')
+        response['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        return response
+        
     except FileNotFoundError:
+        # Fallback for Django static finders
         try:
             from django.contrib.staticfiles import finders
             result = finders.find('sw.js')
             if result:
-                with open(result, 'rb') as f:
+                with open(result, 'r', encoding='utf-8') as f:
                     content = f.read()
-                return HttpResponse(content, content_type='application/javascript')
+                
+                content = content.replace('const CACHE_VERSION = "__VERSION__";', 
+                                          f'const CACHE_VERSION = "{cache_name}";')
+                
+                response = HttpResponse(content, content_type='application/javascript')
+                response['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+                return response
         except Exception:
             pass
         return HttpResponse("// sw.js not found", content_type='application/javascript', status=404)
-
 
 # ============================================
 # PWA: ASSET LINKS

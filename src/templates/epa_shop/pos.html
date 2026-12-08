@@ -2073,15 +2073,46 @@ function confirmAddToTicket() {
 // ============================================
 async function loadProducts() {
     try {
+        // 1. Try network first
         const res = await fetch('/epa_shop/pos/search/');
         if (!res.ok) throw new Error('Network error');
+        
         const data = await res.json();
-        if (data.error) return;
+        if (data.error) throw new Error(data.error);
+        
         allProducts = data.products || [];
         filteredProducts = allProducts.slice();
         applyFilters();
+        
+        // Save to cache for offline use!
+        if (window.OfflineOutbox) {
+            window.OfflineOutbox.cacheProducts(allProducts);
+        }
+        
+        console.log(`[POS] Loaded ${allProducts.length} products from network.`);
+
     } catch (err) {
-        console.error(err);
+        // 2. If network fails, load from IndexedDB
+        console.warn('[POS] Network failed. Loading products from offline cache...', err);
+        
+        if (window.OfflineOutbox) {
+            try {
+                const cached = await window.OfflineOutbox.getCachedProducts();
+                if (cached && cached.length > 0) {
+                    allProducts = cached;
+                    filteredProducts = allProducts.slice();
+                    applyFilters();
+                    showIndicator(`📴 Using offline product list (${allProducts.length} items)`);
+                    console.log(`[POS] Loaded ${allProducts.length} products from cache.`);
+                    return;
+                }
+            } catch (cacheErr) {
+                console.error('[POS] Failed to load from cache:', cacheErr);
+            }
+        }
+        
+        // 3. Both failed
+        showSuccessToast('Could not load products, and no offline cache is available. Please connect to the internet.');
     }
 }
 
@@ -2131,18 +2162,14 @@ searchInput.addEventListener('input', function () {
         clearTimeout(barcodeDebounce);
         barcodeDebounce = setTimeout(async () => {
             try {
+                // 1. Try Network
                 const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(q)}`);
                 
-                // Catch backend errors before trying to parse JSON
-                if (!res.ok) {
-                    throw new Error(`Server responded with status ${res.status}`);
-                }
+                if (!res.ok) throw new Error(`Server responded with status ${res.status}`);
                 
                 const data = await res.json();
                 
-                if (data.error) {
-                    throw new Error(data.error);
-                }
+                if (data.error) throw new Error(data.error);
 
                 if (!data.units || data.units.length === 0) {
                     barcodeResults.innerHTML = `<div class="barcode-no-match">No match for "${q}"</div>`;
@@ -2150,11 +2177,41 @@ searchInput.addEventListener('input', function () {
                     renderBarcodeResults(data.units);
                 }
             } catch (err) {
-                console.error("Barcode Search Error:", err);
-                barcodeResults.innerHTML = `<div class="barcode-no-match" style="color:#cc0000;">Error: ${err.message}. Check console.</div>`;
-                barcodeResults.classList.add('active');
+                // 2. Network Failed - Do a local offline search!
+                console.warn("Network failed. Searching local cache for barcode/IMEI...", err);
+                
+                const localMatches = allProducts.filter(p => 
+                    p.product_code.toLowerCase().includes(q.toLowerCase()) || 
+                    (p.units && p.units.some(u => u.identifier.toLowerCase().includes(q.toLowerCase())))
+                );
+
+                if (localMatches.length > 0) {
+                    // If it's a direct match on SKU or unit, auto-add
+                    const exactUnitMatch = localMatches.find(p => p.units && p.units.some(u => u.identifier.toLowerCase() === q.toLowerCase()));
+                    if (exactUnitMatch) {
+                        const matchedUnit = exactUnitMatch.units.find(u => u.identifier.toLowerCase() === q.toLowerCase());
+                        showPreviewPanel(exactUnitMatch, matchedUnit.identifier);
+                        hideBarcodeResults();
+                    } else {
+                        // Show results in dropdown
+                        renderBarcodeResults(localMatches.slice(0, 10).map(m => ({
+                            product_code: m.product_code,
+                            name: m.name,
+                            brand: m.brand,
+                            model: m.model,
+                            price: m.price,
+                            stock: m.stock,
+                            category: m.category,
+                            unit_type: 'SKU',
+                            identifier: m.product_code
+                        })));
+                    }
+                } else {
+                    barcodeResults.innerHTML = `<div class="barcode-no-match" style="color:#cc0000;">Offline: No local match for "${q}"</div>`;
+                    barcodeResults.classList.add('active');
+                }
             }
-        }, 300); // 300ms delay for typing
+        }, 300);
     } else {
         barcodeResults.innerHTML = `<div class="barcode-no-match">No product found for "${q}"</div>`;
         barcodeResults.classList.add('active');
@@ -2364,29 +2421,92 @@ function newTicket() {
 function openPaymentModal(method) { if (cart.length === 0) { alert('Ticket is empty. Add items first.'); return; } completeSale(); }
 function closePaymentModal() { document.getElementById('paymentModal').classList.remove('active'); }
 
-function completeSaleInternal(customer) {
-    if (cart.length === 0) { alert('Ticket is empty.'); return Promise.resolve(false); }
-    if (!customer) return Promise.resolve(false);
-    const branchEl = document.getElementById('branchSelect'); const branchId = branchEl ? branchEl.value : '';
-    if (!branchId) { alert('Please select a branch (Receipt Details tab).'); switchTab('receipt'); return Promise.resolve(false); }
+async function completeSaleInternal(customer) {
+    if (cart.length === 0) { alert('Ticket is empty.'); return false; }
+    if (!customer) return false;
 
+    const branchEl = document.getElementById('branchSelect'); 
+    const branchId = branchEl ? branchEl.value : '';
+    if (!branchId) { 
+        alert('Please select a branch (Receipt Details tab).'); 
+        switchTab('receipt'); 
+        return false; 
+    }
+
+    // Build the payload
     const saleData = {
-        branch_id: branchId, customer_type: customer.type, customer_name: customer.name, customer_phone: customer.phone, customer_email: customer.email,
-        payment_method: currentPaymentMethod, payment_reference: (document.getElementById('checkoutReference').value || '').trim() || null,
-        items: cart.map(item => ({ product_code: item.product_code, quantity: item.quantity, price: item.price, unit_identifier: item.unit || null })),
+        branch_id: branchId, 
+        customer_type: customer.type, 
+        customer_name: customer.name || 'Walk-in Customer', 
+        customer_phone: customer.phone || '', 
+        customer_email: customer.email || '',
+        payment_method: currentPaymentMethod, 
+        payment_reference: (document.getElementById('checkoutReference').value || '').trim() || null,
+        items: cart.map(item => ({ 
+            product_code: item.product_code, 
+            quantity: item.quantity, 
+            price: item.price, 
+            unit_identifier: item.unit || null,
+            product_kind: item.category === 'Phone' ? 'phone' : item.category === 'Electronics' ? 'electronic' : 'accessory' // Needed for offline sync
+        })),
     };
 
-    return fetch('/epa_shop/sale/process/', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() }, body: JSON.stringify(saleData) })
-    .then(res => res.json())
-    .then(data => {
+    try {
+        // 1. Try Network First
+        const res = await fetch('/epa_shop/sale/process/', { 
+            method: 'POST', 
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() }, 
+            body: JSON.stringify(saleData) 
+        });
+        
+        if (!res.ok) {
+            throw new Error(`Server returned ${res.status}`);
+        }
+
+        const data = await res.json();
+        
         if (data.success) {
+            // Online Success
             showSuccessToast(`✅ Sale completed! Total: KSh ${currentTotal.toLocaleString()}`);
-            newTicket(); // This clears the cart and localStorage
-            resetCustomerBlock(); refreshProductsAfterSale();
-            if (POS_AUTO_PRINT && data.sale_id) { printReceiptDirectly(data.sale_id); } else if (data.sale_id) { setTimeout(() => openReceiptModal(data.sale_id), 300); }
+            newTicket(); 
+            resetCustomerBlock(); 
+            refreshProductsAfterSale();
+            if (POS_AUTO_PRINT && data.sale_id) { printReceiptDirectly(data.sale_id); } 
+            else if (data.sale_id) { setTimeout(() => openReceiptModal(data.sale_id), 300); }
             return true;
-        } else { alert('Error: ' + (data.error || 'Unknown error')); return false; }
-    }).catch(err => { alert('Error: ' + err.message); return false; });
+        } else { 
+            alert('Error: ' + (data.error || 'Unknown error')); 
+            return false; 
+        }
+    } catch (err) {
+        // 2. Network Failed -> Queue Offline
+        console.warn("Network failed. Saving to Offline Outbox...", err);
+        
+        if (!window.OfflineOutbox) {
+            alert("Network error, and Offline Mode is not available. Please check your connection.");
+            return false;
+        }
+
+        try {
+            // Save to IndexedDB
+            const offlineMeta = await window.OfflineOutbox.queueSale(saleData);
+            
+            showSuccessToast(`📴 Offline Sale Saved: ${offlineMeta.local_receipt_number}`);
+            
+            // Show a prompt to the user so they know it's pending
+            showSuccessToast(`✅ Offline Sale Saved: ${offlineMeta.local_receipt_number}`);
+            
+            // Clean up the cart
+            newTicket(); 
+            resetCustomerBlock(); 
+            
+            return true;
+        } catch (offlineErr) {
+            console.error("Failed to save offline:", offlineErr);
+            alert("Critical Error: Could not save the sale offline. Please take a screenshot and try again.");
+            return false;
+        }
+    }
 }
 
 function completeSale() {
@@ -2423,7 +2543,6 @@ function onCheckoutCustomerTypeChange() {
     document.getElementById('checkoutWalkinNote').style.display     = isNamed ? 'none'  : 'block';
     hideCheckoutError();
 }
-
 
 function selectCheckoutPaymentMethod(method) {
     currentPaymentMethod = method;
@@ -2465,7 +2584,6 @@ function selectCheckoutPaymentMethod(method) {
     hideCheckoutError();
 }
 
-
 function mpesaShowConfirmStep() {
     document.getElementById('mpesaStkStep').style.display = 'none'; document.getElementById('mpesaConfirmStep').style.display = 'block';
     if (window._mpesaReceiptCode) { document.getElementById('mpesaConfirmCode').value = window._mpesaReceiptCode; document.getElementById('mpesaConfirmAmount').value = window._mpesaReceiptAmount; }
@@ -2476,7 +2594,6 @@ function mpesaShowStkStep() {
     document.getElementById('mpesaStkStep').style.display = 'block'; document.getElementById('mpesaConfirmStep').style.display = 'none';
     setTimeout(() => document.getElementById('mpesaStkPhone').focus(), 80);
 }
-
 
 function sendMpesaStkPush() {
     const phoneEl = document.getElementById('mpesaStkPhone'); 
@@ -2523,8 +2640,6 @@ function sendMpesaStkPush() {
         statusEl.textContent = '❌ ' + err.message; 
     });
 }
-
-
 
 function pollMpesaStkStatus(requestId, attemptsLeft) {
     // If the modal was closed, stop polling silently
@@ -2588,8 +2703,6 @@ function pollMpesaStkStatus(requestId, attemptsLeft) {
     });
 }
 
-
-
 function confirmMpesaMessage() {
     const codeEl = document.getElementById('mpesaConfirmCode'); const statusEl = document.getElementById('mpesaConfirmStatus'); const code = (codeEl.value || '').trim().toUpperCase();
     if (!code) { statusEl.style.display = 'block'; statusEl.style.background = '#f8d7da'; statusEl.style.color = '#721c24'; statusEl.textContent = '⚠️ Enter the M-Pesa transaction code.'; codeEl.focus(); return; }
@@ -2646,8 +2759,6 @@ function handleCheckoutEnter(e, currentField) {
 
 function showCheckoutError(msg) { const el = document.getElementById('checkoutError'); el.textContent = msg; el.style.display = 'block'; }
 function hideCheckoutError() { const el = document.getElementById('checkoutError'); el.style.display = 'none'; el.textContent = ''; }
-
-
 
 async function submitCheckout() {
     hideCheckoutError();
@@ -2803,10 +2914,7 @@ async function submitCheckout() {
     }
 }
 
-
-
 function submitPendingCheckout() {}
-
 
 function printReceiptDirectly(saleId) {
     const iframe = document.createElement('iframe'); iframe.style.position = 'fixed'; iframe.style.right = '0'; iframe.style.bottom = '0'; iframe.style.width = '0'; iframe.style.height = '0'; iframe.style.border = '0'; iframe.src = `/epa_shop/sale/receipt/${saleId}/?embed=1&print=1`;

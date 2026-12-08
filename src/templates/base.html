@@ -343,6 +343,27 @@
         .top-navbar .user-profile .user-name { font-weight: 600; font-size: 0.9rem; color: #fff; }
         .top-navbar .user-profile .user-role { font-size: 0.7rem; color: rgba(255,255,255,0.8); }
 
+        /* ============================================
+           OFFLINE SYNC BADGE (NEW)
+        ============================================ */
+        .sync-badge {
+            background: #f59e0b;
+            color: white;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            margin-right: 12px;
+            border: 2px solid #000;
+            animation: badgePulse 2s infinite;
+            text-decoration: none;
+            cursor: default;
+        }
+        .sync-badge:hover { background: #d97706; }
+
         .sidebar-toggle-mobile {
             display: none;
             background: none;
@@ -478,8 +499,16 @@
             .app-msg-body   { font-size: 0.88rem; }
         }
     </style>
+
+    <!-- ============================================ -->
+    <!-- OFFLINE OUTBOX DEPENDENCIES                  -->
+    <!-- ============================================ -->
+    <script src="https://cdn.jsdelivr.net/npm/dexie@3.2.4/dist/dexie.min.js"></script>
+    <script src="{% static 'js/offline_outbox.js' %}"></script>
+
     {% block extra_css %}{% endblock %}
 </head>
+
 <body>
 
     {% if not is_embed %}
@@ -620,6 +649,9 @@
                             {# Sales & Staff Orders & Customers & Products #}
                             {% if current_role in "company_admin company_manager company_cashier customer_care stock_controller super_admin" or is_support_mode %}
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/sales/' in request.path and '/single/' not in request.path and '/orders/' not in request.path %}active{% endif %}" href="/epa_shop/sales/"><i class="fas fa-shopping-cart"></i> <span>Shop Sales</span></a></li>
+
+                            <a href="{% url 'epa_shop:pending-sync' %}" id="sync-badge" class="sync-badge" style="display:none; text-decoration:none;" title="View pending offline sales"><i class="fas fa-cloud-upload-alt"></i><span>Pending Sync: <strong id="sync-count">0</strong></span></a>
+
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/orders/' in request.path and '/create/' not in request.path %}active{% endif %}" href="/epa_shop/orders/"><i class="fas fa-clipboard-list"></i> <span>Staff Orders</span>{% if orders_pending_count and orders_pending_count > 0 %}<span class="badge bg-warning text-dark">{{ orders_pending_count }}</span>{% endif %}</a></li>
                             
                             {% if company or support_company %}
@@ -744,6 +776,16 @@
             </div>
 
             <div class="navbar-actions">
+
+                <!-- ============================================ -->
+                <!-- OFFLINE SYNC BADGE                           -->
+                <!-- ============================================ -->
+                <div id="sync-badge" class="sync-badge" style="display:none;" title="Offline sales waiting to sync">
+                    <i class="fas fa-cloud-upload-alt"></i>
+                    <span>Pending Sync: <strong id="sync-count">0</strong></span>
+                </div>
+                <!-- ============================================ -->
+
                 {% if user.is_authenticated and current_role == 'super_admin' and not is_support_mode %}
                 <a href="{{ system_website_url|default:'/' }}" class="user-profile text-decoration-none me-2" title="Go to system website" rel="noopener">
                     <i class="fas fa-globe" style="font-size: 1.1rem; color: #ffffff;"></i>
@@ -1242,6 +1284,33 @@
 
         render(queue.shift());
     })();
+    </script>
+
+    <script>
+        // ==========================================
+        // OFFLINE SYNC BADGE
+        // ==========================================
+        document.addEventListener('DOMContentLoaded', updateSyncBadge);
+        document.addEventListener('outbox:updated', updateSyncBadge);
+        document.addEventListener('outbox:synced', updateSyncBadge);
+
+        async function updateSyncBadge() {
+            if (!window.OfflineOutbox) return;
+            try {
+                const count = await window.OfflineOutbox.getPendingCount();
+                const badge = document.getElementById('sync-badge');
+                const countEl = document.getElementById('sync-count');
+                
+                if (count > 0) {
+                    countEl.textContent = count;
+                    badge.style.display = 'inline-flex';
+                } else {
+                    badge.style.display = 'none';
+                }
+            } catch (err) {
+                console.warn('Could not update sync badge', err);
+            }
+        }
     </script>
 
     {% block extra_js %}{% endblock %}

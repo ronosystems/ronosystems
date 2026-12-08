@@ -905,6 +905,13 @@ class Sale(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+
+    # For offline sales, we can store a UUID to match with the client-side record
+    client_uuid = models.UUIDField(null=True, blank=True, unique=True, db_index=True)
+    local_receipt_number = models.CharField(max_length=50, blank=True)
+    created_offline = models.BooleanField(default=False)
+
+
     class Meta:
         db_table = 'epa_sales'
         ordering = ['-sale_date']

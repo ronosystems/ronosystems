@@ -1,0 +1,122 @@
+{% extends 'base.html' %}
+
+{% block title %}Pending Sync{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2><i class="fas fa-cloud-upload-alt text-warning"></i> Pending Offline Records</h2>
+        <div>
+            <button class="btn btn-primary" onclick="window.OfflineOutbox.flushOutbox()">
+                <i class="fas fa-sync"></i> Force Sync Now
+            </button>
+            <a href="{% url 'epa_shop:epa-pos' %}" class="btn btn-secondary">
+                <i class="fas fa-arrow-left"></i> Back to POS
+            </a>
+        </div>
+    </div>
+
+    <div class="alert alert-info">
+        <i class="fas fa-info-circle"></i> 
+        These records are saved in this browser's local storage. They will sync automatically when the network returns. 
+        <strong>Do not clear your browser data</strong> until they have synced successfully.
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-body p-0">
+            <table class="table table-hover table-striped mb-0">
+                <thead class="table-dark">
+                    <tr>
+                        <th>Local Ref #</th>
+                        <th>Type</th>
+                        <th>Date (Offline)</th>
+                        <th>Customer</th>
+                        <th>Total</th>
+                        <th>Status</th>
+                        <th>Server Ref</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="pendingSalesBody">
+                    <tr>
+                        <td colspan="8" class="text-center py-4 text-muted">
+                            <i class="fas fa-spinner fa-spin"></i> Loading pending records...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.addEventListener('DOMContentLoaded', loadPendingSales);
+    document.addEventListener('outbox:updated', loadPendingSales);
+    document.addEventListener('outbox:synced', loadPendingSales);
+
+    async function loadPendingSales() {
+        const tbody = document.getElementById('pendingSalesBody');
+        
+        if (!window.OfflineOutbox) {
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Offline engine not loaded. Please refresh.</td></tr>';
+            return;
+        }
+
+        const db = new Dexie('rono_offline');
+        const sales = await db.outbox.orderBy('created_at').reverse().toArray();
+
+        if (sales.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted"><i class="fas fa-check-circle text-success"></i> No pending records found. Everything is synced!</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = sales.map(sale => {
+            let statusBadge = '';
+            if (sale.status === 'pending') {
+                statusBadge = '<span class="badge bg-warning text-dark"><i class="fas fa-clock"></i> Pending Sync</span>';
+            } else if (sale.status === 'synced') {
+                statusBadge = '<span class="badge bg-success"><i class="fas fa-check"></i> Synced</span>';
+            } else if (sale.status === 'failed') {
+                statusBadge = `<span class="badge bg-danger" title="${sale.error || 'Unknown error'}"><i class="fas fa-times"></i> Failed</span>`;
+            }
+
+            const date = new Date(sale.created_at).toLocaleString();
+            const customer = sale.payload.customer_name || 'Walk-in Customer';
+            
+            const recordType = sale.type === 'order' ? 
+                '<span class="badge bg-info text-dark">Order</span>' : 
+                '<span class="badge bg-primary">Sale</span>';
+
+            const totalItems = sale.payload.items || [];
+            const total = Number(totalItems.reduce((sum, item) => sum + (Number(item.price) * Number(item.quantity)), 0)).toLocaleString('en-KE', { minimumFractionDigits: 2 });
+
+            return `
+                <tr>
+                    <td class="fw-bold font-monospace">${sale.local_receipt_number}</td>
+                    <td>${recordType}</td>
+                    <td>${date}</td>
+                    <td>${customer}</td>
+                    <td class="text-end fw-bold">KSh ${total}</td>
+                    <td>${statusBadge}</td>
+                    <td class="font-monospace text-success">${sale.server_sale_number || '-'}</td>
+                    <td>
+                        ${sale.status === 'failed' ? 
+                            `<button class="btn btn-sm btn-outline-danger" onclick="viewError('${sale.id}')"><i class="fas fa-exclamation-circle"></i> View Error</button>` : 
+                            ''}
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    }
+
+    async function viewError(id) {
+        const db = new Dexie('rono_offline');
+        const record = await db.outbox.get(Number(id));
+        if (record && record.error) {
+            alert(`Error syncing ${record.local_receipt_number}:\n\n${record.error}`);
+        }
+    }
+</script>
+{% endblock %}

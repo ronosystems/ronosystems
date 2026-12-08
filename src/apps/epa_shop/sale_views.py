@@ -27,8 +27,20 @@ from django.http import Http404
 import openpyxl
 from openpyxl.styles import Font, PatternFill
 from django.http import HttpResponse
+from uuid import UUID
+# ==== NEW: sale service imports ====
+from apps.epa_shop.services.sale_service import (
+    SaleInput,
+    SaleLineInput,
+    SaleCreationError,
+    create_sale,
+    calculate_tax,
+    _resolve_product,
+    _snapshot_cogs,
+)
 
-
+# Backwards-compat alias — orders_views.py still imports SaleError
+SaleError = SaleCreationError
 
 # ============================================
 # HELPER FUNCTION - User Role Checks
@@ -44,104 +56,13 @@ def get_user_branch(user):
     return user.branch if user else None
 
 
-def calculate_tax(company, subtotal):
-    """
-    Return (tax_amount, net_amount) based on the company's Payment Settings.
+# calculate_tax and _snapshot_cogs are now imported from sale_service.
+# _resolve_product is also imported from sale_service.
 
-    TAX-INCLUSIVE model (Kenyan retail):
-        The subtotal IS the price the customer pays.
-        Tax is extracted from it, not added on top.
-
-        VAT = subtotal × rate / (100 + rate)
-        net = subtotal   (unchanged — customer pays exactly the shelf price)
-
-    If tax is disabled or rate is 0, returns (Decimal('0'), subtotal).
-    """
-    from apps.companies.settings_views import get_company_settings
-
-    try:
-        company_settings = get_company_settings(company)
-        payment = company_settings.get('payment', {})
-    except Exception:
-        return Decimal('0'), Decimal(str(subtotal))
-
-    enable_tax = payment.get('enable_tax', False)
-    try:
-        rate = Decimal(str(payment.get('default_tax_rate', 0) or 0))
-    except Exception:
-        rate = Decimal('0')
-
-    subtotal = Decimal(str(subtotal))
-
-    if not enable_tax or rate <= 0:
-        return Decimal('0'), subtotal
-
-    # Tax-INCLUSIVE extraction:  tax = subtotal × rate / (100 + rate)
-    tax = (subtotal * rate / (Decimal('100') + rate)).quantize(
-        Decimal('0.01'), rounding=ROUND_HALF_UP
-    )
-    net = subtotal   # ← customer pays exactly what's on the shelf
-    return tax, net
-
-
-def _snapshot_cogs(product, unit_price, quantity):
-    """
-    Return (unit_cost, line_cogs) for a sale line — frozen at sale time.
-
-    Used by every sale-creation path so historical COGS is immutable.
-    Never called at report-time (that would re-introduce the bug).
-    """
-    if getattr(product, 'purchase_price', None):
-        unit_cost = Decimal(str(product.purchase_price))
-    else:
-        unit_cost = Decimal(str(unit_price)) * Decimal('0.7')
-    unit_cost = unit_cost.quantize(Decimal('0.01'))
-    line_cogs = (unit_cost * Decimal(quantity)).quantize(Decimal('0.01'))
-    return unit_cost, line_cogs
 
 # ============================================
-# PROCESS SALE
+# PROCESS SALE  (refactored — delegates to create_sale)
 # ============================================
-
-class SaleError(Exception):
-    """Raised to abort a sale cleanly inside transaction.atomic()."""
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.message = message
-        self.status = status
-
-
-def _resolve_product(company, product_code):
-    """
-    Look up a product across the three models by product_code.
-    Returns (product, category_type, sku) or (None, None, None).
-    """
-    # Phone
-    p = Phone.objects.filter(company=company, product_code=product_code).first()
-    if p:
-        return p, 'Phone', (p.model or '')
-
-    # Electronic
-    p = Electronic.objects.filter(company=company, product_code=product_code).first()
-    if p:
-        return p, 'Electronic', (p.model_number or '')
-
-    # Accessory
-    p = Accessory.objects.filter(company=company, product_code=product_code).first()
-    if p:
-        return p, 'Accessory', (p.model or '')
-
-    return None, None, None
-
-
-def _content_type_for(product):
-    if isinstance(product, Phone):
-        return ContentType.objects.get_for_model(Phone)
-    if isinstance(product, Electronic):
-        return ContentType.objects.get_for_model(Electronic)
-    if isinstance(product, Accessory):
-        return ContentType.objects.get_for_model(Accessory)
-    return None
 
 @login_required
 def process_sale(request):
@@ -149,9 +70,6 @@ def process_sale(request):
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
 
-    # ============================================
-    # SUPPORT MODE: Get active company
-    # ============================================
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -162,9 +80,6 @@ def process_sale(request):
             )
         return JsonResponse({'error': 'No company assigned'}, status=400)
 
-    # ============================================
-    # Parse JSON
-    # ============================================
     try:
         data = json.loads(request.body)
     except json.JSONDecodeError:
@@ -179,15 +94,10 @@ def process_sale(request):
     payment_status   = data.get('payment_status', 'paid')
     payment_reference = (data.get('payment_reference') or '').strip() or None
 
-    # ============================================
-    # Basic top-level validation (cheap, no DB writes)
-    # ============================================
     if not branch_id:
         return JsonResponse({'error': 'Branch is required'}, status=400)
-
     if not items:
         return JsonResponse({'error': 'No items in cart'}, status=400)
-
     if payment_status not in ('paid', 'pending'):
         return JsonResponse({'error': 'Invalid payment status'}, status=400)
 
@@ -195,270 +105,74 @@ def process_sale(request):
     if not branch:
         return JsonResponse({'error': 'Branch not found'}, status=404)
 
-    # ============================================
-    # PHASE 1 + PHASE 2 inside one atomic block
-    # ============================================
+    # Map incoming items to SaleLineInput
+    lines = []
+    for idx, item in enumerate(items, start=1):
+        code = (item.get('product_code') or '').strip()
+        if not code:
+            return JsonResponse({'error': f'Row {idx}: product code required'}, status=400)
+        product, kind, _ = _resolve_product(company, code)
+        if not product:
+            return JsonResponse({'error': f'Row {idx}: product "{code}" not found'}, status=404)
+        try:
+            qty = int(item.get('quantity', 1) or 1)
+            price = Decimal(str(item.get('price', 0) or 0))
+        except (ValueError, TypeError, ArithmeticError):
+            return JsonResponse({'error': f'Row {idx}: invalid quantity or price'}, status=400)
+        lines.append(SaleLineInput(
+            product_kind=kind.lower(),
+            product_code=code,
+            quantity=qty,
+            unit_price=price,
+            unit_identifier=item.get('unit_identifier') or None,
+        ))
+
     try:
-        with transaction.atomic():
-
-            # ------------------------------------------------
-            # PHASE 1 — VALIDATE EVERY LINE (no writes yet)
-            # ------------------------------------------------
-            subtotal = 0
-            sale_items_data = []
-
-            for idx, item in enumerate(items, start=1):
-                product_code    = (item.get('product_code') or '').strip()
-                quantity        = int(item.get('quantity', 1) or 1)
-                price           = Decimal(str(item.get('price', 0) or 0))
-                unit_identifier = item.get('unit_identifier') or None
-
-                if not product_code:
-                    raise SaleError(f'Row {idx}: product code is required.')
-
-                if quantity <= 0:
-                    raise SaleError(f'Row {idx}: quantity must be greater than 0.')
-
-                if price < 0:
-                    raise SaleError(f'Row {idx}: price cannot be negative.')
-
-                # Resolve product
-                product, category_type, sku = _resolve_product(company, product_code)
-                if not product:
-                    raise SaleError(
-                        f'Product with code "{product_code}" not found.',
-                        status=404,
-                    )
-
-                # ---- Resolve & validate unit for tracked products ----
-                unit = None
-                
-                if category_type in ['Phone', 'Electronic']:
-                    if unit_identifier:
-                        filter_kwargs = {'identifier': unit_identifier, 'status': 'available'}
-                        if category_type == 'Phone':
-                            filter_kwargs['phone'] = product
-                        else:
-                            filter_kwargs['electronic'] = product
-
-                        unit = Unit.objects.filter(**filter_kwargs).first()
-                        if not unit:
-                            raise SaleError(
-                                f'{"IMEI" if category_type == "Phone" else "Serial"} "{unit_identifier}" is not available.'
-                            )
-                    
-                    # Count available units
-                    available_stock = product.units.filter(status='available').count()
-                    if available_stock < quantity:
-                        raise SaleError(
-                            f'Insufficient stock for "{product.name}". Available: {available_stock}'
-                        )
-
-                elif category_type == 'Accessory':
-                    if product.total_quantity_in_stock < quantity:
-                        raise SaleError(
-                            f'Insufficient stock for "{product.name}". Available: {product.total_quantity_in_stock}'
-                        )
-
-                subtotal += price * quantity
-                sale_items_data.append({
-                    'product':         product,
-                    'product_code':    product_code,
-                    'product_name':    product.name,
-                    'sku':             sku,
-                    'category_type':   category_type,
-                    'quantity':        quantity,
-                    'unit_price':      price,
-                    'total_price':     price * quantity,
-                    'unit':            unit,
-                    'unit_identifier': unit_identifier,
-                })
-
-            # ------------------------------------------------
-            # PHASE 2 — WRITE EVERYTHING (validation passed)
-            # ------------------------------------------------
-
-            # Tax
-            tax_amount, net_amount = calculate_tax(company, subtotal)
-
-            # Customer (create or reuse) — inside the atomic block
-            customer = None
-            if customer_phone:
-                customer = Customer.objects.filter(
-                    phone_number=customer_phone, company=company
-                ).first()
-                if not customer:
-                    customer = Customer.objects.create(
-                        company=company,
-                        full_name=customer_name,
-                        phone_number=customer_phone,
-                        email=customer_email,
-                        is_active=True,
-                    )
-
-            # Sale
-            sale = Sale.objects.create(
-                company=company,
-                branch=branch,
-                customer=customer,
-                customer_name=customer_name,
-                customer_phone=customer_phone,
-                customer_email=customer_email,
-                total_amount=subtotal,
-                discount=0,
-                tax=tax_amount,
-                net_amount=net_amount,
-                payment_status=payment_status,
-                payment_method=payment_method,
-                sold_by=request.user,
-                sale_date=timezone.now(),
-            )
-
-            # Link the M-Pesa transaction to this sale
-            if payment_method == 'm-pesa' and payment_reference:
-                MpesaTransaction.objects.filter(
-                    company=company,
-                    mpesa_code__iexact=payment_reference,
-                ).update(sale=sale)
-
-            # Sale items + unit/stock mutations
-            running_cogs = Decimal('0.00')
-            for item_data in sale_items_data:
-                product  = item_data['product']
-                unit     = item_data['unit']
-                qty      = item_data['quantity']
-                cat_type = item_data['category_type']
-
-                # Get previous quantity
-                if cat_type in ['Phone', 'Electronic']:
-                    previous_quantity = product.units.filter(status='available').count()
-                else:
-                    previous_quantity = product.total_quantity_in_stock
-
-                # Mark unit as sold (Phone / Electronic)
-                if unit is not None:
-                    unit.status = 'sold'
-                    unit.sold_date = timezone.now()
-                    unit.owner_name = customer_name
-                    unit.owner_phone = customer_phone
-                    unit.save()
-
-                # Decrement stock on the product
-                if cat_type in ['Phone', 'Electronic']:
-                    product.total_quantity_in_stock = product.units.filter(status='available').count()
-                else:
-                    product.total_quantity_in_stock -= qty
-                
-                product.save()
-
-                # ─────────────────────────────────────────────
-                # 👇 NEW: Decrement the branch-specific stock record
-                # This is what the Product Details page reads
-                # ─────────────────────────────────────────────
-                from apps.epa_shop.models import BranchStock
-                from django.contrib.contenttypes.models import ContentType
-
-                ct = ContentType.objects.get_for_model(product.__class__)
-                branch_stock, _ = BranchStock.objects.get_or_create(
-                    company=company,
-                    branch=branch,
-                    content_type=ct,
-                    object_id=product.id,
-                    defaults={'quantity_in_stock': 0},
-                )
-                branch_stock.quantity_in_stock = max(0, branch_stock.quantity_in_stock - qty)
-                branch_stock.save()
-
-                # Snapshot historical COGS for this line
-                unit_cost, line_cogs = _snapshot_cogs(
-                    product, item_data['unit_price'], qty
-                )
-
-                # Create SaleItem
-                SaleItem.objects.create(
-                    sale=sale,
-                    content_type=_content_type_for(product),
-                    object_id=product.id,
-                    item=product,
-                    item_name=item_data['product_name'],
-                    item_sku=item_data['product_code'],
-                    quantity=qty,
-                    unit_price=item_data['unit_price'],
-                    total_price=item_data['total_price'],
-                    unit=unit,
-                    unit_cost=unit_cost,
-                    cogs_amount=line_cogs,
-                )
-
-                running_cogs += line_cogs
-
-                # Stock movement
-                record_stock_movement(
-                    product=product,
-                    movement_type='sale',
-                    quantity=-qty,
-                    previous_quantity=previous_quantity,
-                    new_quantity=product.total_quantity_in_stock,
-                    branch=branch,
-                    unit=unit,
-                    notes=f"Sale ({payment_status}) - {customer_name}",
-                    performed_by=request.user,
-                )
-
-            # ── Roll up the frozen COGS total on the sale ──
-            sale.cogs_amount = running_cogs
-            sale.save(update_fields=['cogs_amount'])
-
-            # Customer stats — only count PAID sales toward purchases
-            if customer and payment_status == 'paid':
-#                 customer.total_purchases += net_amount
-#                 customer.visit_count += 1
-#                 customer.last_visit = timezone.now()
-                customer.save()
-
-            # ------------------------------------------------
-            # SUCCESS
-            # ------------------------------------------------
-            return JsonResponse({
-                'success': True,
-                'message': (
-                    'Sale completed successfully!'
-                    if payment_status == 'paid'
-                    else 'Sale saved as PENDING.'
-                ),
-                'sale_id': sale.id,
-                'sale_number': sale.company_sale_id,
-                'payment_status': payment_status,
-                'subtotal': float(subtotal),
-                'tax': float(tax_amount),
-                'total': float(net_amount),
-                'items_count': len(sale_items_data),
-                'customer': customer_name,
-            })
-
-    except SaleError as e:
+        sale = create_sale(SaleInput(
+            company=company,
+            branch=branch,
+            user=request.user,
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            customer_email=customer_email,
+            payment_method=payment_method,
+            payment_status=payment_status,
+            payment_reference=payment_reference,
+            lines=lines,
+            sale_date=timezone.now(),
+        ))
+    except SaleCreationError as e:
         return JsonResponse({'error': e.message}, status=e.status)
-
     except Exception as e:
         import traceback
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
 
-
+    return JsonResponse({
+        'success': True,
+        'message': (
+            'Sale completed successfully!' if payment_status == 'paid'
+            else 'Sale saved as PENDING.'
+        ),
+        'sale_id': sale.id,
+        'sale_number': sale.company_sale_id,
+        'payment_status': sale.payment_status,
+        'subtotal': float(sale.total_amount),
+        'tax': float(sale.tax),
+        'total': float(sale.net_amount),
+        'items_count': len(lines),
+        'customer': sale.customer_name,
+    })
 
 
 # ============================================
-# FIELD-MAPPING HELPERS - FIX YA FieldError
-# Customer / Owner zinaweza kuwa na majina tofauti ya field
-# (full_name vs name, phone_number vs phone, national_id vs id_number)
-# Hii helper inaangalia model yenyewe na inachagua field iliyopo
+# FIELD-MAPPING HELPERS
 # ============================================
 
 def _model_fields(model):
     return {f.name for f in model._meta.get_fields()}
 
 def _pick_field(model, candidates):
-    """Rudisha jina la field la kwanza lililopo kwenye model."""
     fields = _model_fields(model)
     for c in candidates:
         if c in fields:
@@ -466,26 +180,19 @@ def _pick_field(model, candidates):
     return None
 
 def _customer_kwargs(customer_name, customer_phone, customer_email, customer_id_number, next_of_keen_name, next_of_keen_phone):
-    """Tengeneza kwargs za Customer.create() zinazofanya kazi na model halisi."""
     kwargs = {}
-    # name
     f = _pick_field(Customer, ['full_name', 'name'])
     if f: kwargs[f] = customer_name
-    # phone
     f = _pick_field(Customer, ['phone_number', 'phone'])
     if f: kwargs[f] = customer_phone
-    # email
     if 'email' in _model_fields(Customer):
         kwargs['email'] = customer_email
-    # id
     f = _pick_field(Customer, ['national_id', 'id_number'])
     if f: kwargs[f] = customer_id_number
-    # next of kin
     f = _pick_field(Customer, ['next_of_kin_name', 'next_of_keen_name'])
     if f: kwargs[f] = next_of_keen_name
     f = _pick_field(Customer, ['next_of_kin_phone', 'next_of_keen_phone'])
     if f: kwargs[f] = next_of_keen_phone
-    # address / location / notes
     f = _pick_field(Customer, ['address', 'location', 'notes'])
     if f:
         kwargs[f] = f"ID: {customer_id_number} | Next of Keen: {next_of_keen_name} | NOK Phone: {next_of_keen_phone}"
@@ -494,7 +201,6 @@ def _customer_kwargs(customer_name, customer_phone, customer_email, customer_id_
     return kwargs
 
 def _owner_kwargs(customer_name, customer_phone, customer_email, customer_id_number, next_of_keen_name, next_of_keen_phone):
-    """Tengeneza kwargs za Owner.create() - Owner hana 'name'/'phone'/'id_number'/'address'."""
     kwargs = {}
     f = _pick_field(Owner, ['full_name', 'name'])
     if f: kwargs[f] = customer_name
@@ -516,7 +222,6 @@ def _owner_kwargs(customer_name, customer_phone, customer_email, customer_id_num
     return kwargs
 
 def _lookup_customer(company, phone):
-    """Tafuta Customer kwa phone - jaribu phone_number kwanza, halafu phone."""
     fields = _model_fields(Customer)
     if 'phone_number' in fields:
         obj = Customer.objects.filter(company=company, phone_number=phone).first()
@@ -526,7 +231,6 @@ def _lookup_customer(company, phone):
     return None
 
 def _lookup_owner(company, phone):
-    """Tafuta Owner kwa phone_number (Owner hana 'phone')."""
     fields = _model_fields(Owner)
     if 'phone_number' in fields:
         obj = Owner.objects.filter(company=company, phone_number=phone).first()
@@ -536,13 +240,13 @@ def _lookup_owner(company, phone):
     return None
 
 def _safe_order_customers(qs):
-    """Order customers bila kuvunja - tumia full_name kama ipo, vinginevyo -created_at."""
     fields = _model_fields(Customer)
     if 'full_name' in fields:
         return qs.order_by('full_name')
     if 'name' in fields:
         return qs.order_by('name')
     return qs.order_by('-created_at')
+
 
 # ============================================
 # SINGLE ITEM SALE - Create Page
@@ -560,7 +264,6 @@ def sale_create_single(request):
         return redirect('/dashboard/')
 
     branches = Branch.objects.filter(company=company, is_active=True)
-    # FIX: usi-order na 'name' moja kwa moja - tumia helper inayochagua field iliyopo
     customers = _safe_order_customers(
         Customer.objects.filter(company=company, is_active=True)
     )[:50]
@@ -575,20 +278,20 @@ def sale_create_single(request):
     }
     return render(request, 'epa_shop/sale_create_single.html', context)
 
+
 # ============================================
-# PRODUCT SEARCH - Autocomplete (Filtered by Company & Branch)
+# PRODUCT SEARCH - Autocomplete
 # ============================================
 
 @login_required
 def sale_search_units(request):
-    """Search for units by identifier (IMEI/Serial) OR product name/brand/code/model - Autocomplete"""
+    """Search for units by identifier (IMEI/Serial) OR product name/brand/code/model"""
     company, is_viewing_company = get_active_company(request)
 
     if not company:
         return JsonResponse({'error': 'No company assigned'}, status=400)
 
     query = request.GET.get('q', '').strip()
-
     if len(query) < 1:
         return JsonResponse({'results': []})
 
@@ -601,7 +304,6 @@ def sale_search_units(request):
         request.user.is_staff
     )
 
-    # Tafuta kwa chochote: IMEI/Serial AU jina/brand/code/model
     q_filter = (
         models.Q(identifier__icontains=query)
         | models.Q(phone__name__icontains=query)
@@ -614,8 +316,6 @@ def sale_search_units(request):
         | models.Q(electronic__product_code__icontains=query)
     )
 
-    # MUHIMU: branch iko kwenye Unit, sio kwenye Phone/Electronic
-    # company iko kwenye Phone/Electronic
     if not is_admin and getattr(request.user, 'branch', None):
         units = Unit.objects.filter(
             q_filter, status='available', branch=request.user.branch
@@ -629,7 +329,6 @@ def sale_search_units(request):
 
     results = []
     for unit in units:
-        # branch kutoka kwenye Unit, sio product
         branch_name = unit.branch.name if getattr(unit, 'branch', None) else ''
         if unit.phone:
             product = unit.phone
@@ -672,7 +371,7 @@ def sale_search_units(request):
 
 
 # ============================================
-# SINGLE ITEM SALE - Process
+# SINGLE ITEM SALE - Process  (refactored)
 # ============================================
 
 @login_required
@@ -717,204 +416,135 @@ def sale_process_single(request):
         return JsonResponse({'error': 'Invalid sale price'}, status=400)
 
     try:
-        with transaction.atomic():
-            unit = Unit.objects.filter(id=unit_id).select_related(
-                'phone', 'electronic', 'branch',
-            ).first()
-            if not unit:
-                raise SaleError(f'Unit "{unit_id}" not found.', status=404)
-            if unit.status != 'available':
-                raise SaleError(f'Unit "{unit.identifier}" is not available.')
+        unit = Unit.objects.filter(id=unit_id).select_related(
+            'phone', 'electronic', 'branch',
+        ).first()
+        if not unit:
+            raise SaleCreationError(f'Unit "{unit_id}" not found.', status=404)
+        if unit.status != 'available':
+            raise SaleCreationError(f'Unit "{unit.identifier}" is not available.')
 
-            if unit.phone:
-                product = unit.phone
-            elif unit.electronic:
-                product = unit.electronic
-            else:
-                raise SaleError('Invalid product attached to this unit.')
+        if unit.phone:
+            product = unit.phone
+        elif unit.electronic:
+            product = unit.electronic
+        else:
+            raise SaleCreationError('Invalid product attached to this unit.')
 
-            if product.company_id != company.id:
-                raise SaleError('Product does not belong to this company.', status=403)
+        if product.company_id != company.id:
+            raise SaleCreationError('Product does not belong to this company.', status=403)
 
-            branch = None
-            if branch_id:
-                branch = Branch.objects.filter(id=branch_id, company=company).first()
-                if not branch:
-                    raise SaleError('Branch not found.', status=404)
+        branch = None
+        if branch_id:
+            branch = Branch.objects.filter(id=branch_id, company=company).first()
             if not branch:
-                branch = unit.branch
-            if not branch:
-                raise SaleError('No branch assigned to this product.')
+                raise SaleCreationError('Branch not found.', status=404)
+        if not branch:
+            branch = unit.branch
+        if not branch:
+            raise SaleCreationError('No branch assigned to this product.')
 
-            tax_amount, net_amount = calculate_tax(company, sale_price)
-
-            # --- Create or reuse customer (field-safe) ---
-            customer = _lookup_customer(company, customer_phone)
-            if not customer:
-                c_kwargs = _customer_kwargs(
-                    customer_name, customer_phone, customer_email,
-                    customer_id_number, next_of_keen_name, next_of_keen_phone,
-                )
-                c_kwargs['company'] = company
-                if 'branch' in _model_fields(Customer):
-                    c_kwargs['branch'] = branch
-                customer = Customer.objects.create(**c_kwargs)
-            else:
-                # Merge - tumia field iliyopo tu
-                c_fields = _model_fields(Customer)
-                name_f = _pick_field(Customer, ['full_name', 'name'])
-                if name_f and customer_name and getattr(customer, name_f) != customer_name:
-                    setattr(customer, name_f, customer_name)
-                if 'email' in c_fields and customer_email and not customer.email:
-                    customer.email = customer_email
-                id_f = _pick_field(Customer, ['national_id', 'id_number'])
-                if id_f and customer_id_number and getattr(customer, id_f) != customer_id_number:
-                    setattr(customer, id_f, customer_id_number)
-                nok_n = _pick_field(Customer, ['next_of_kin_name', 'next_of_keen_name'])
-                if nok_n and next_of_keen_name and getattr(customer, nok_n) != next_of_keen_name:
-                    setattr(customer, nok_n, next_of_keen_name)
-                nok_p = _pick_field(Customer, ['next_of_kin_phone', 'next_of_keen_phone'])
-                if nok_p and next_of_keen_phone and getattr(customer, nok_p) != next_of_keen_phone:
-                    setattr(customer, nok_p, next_of_keen_phone)
-                customer.save()
-
-            # --- Create or reuse owner (field-safe - Owner hana 'name'/'phone') ---
-            owner = _lookup_owner(company, customer_phone)
-            if not owner:
-                o_kwargs = _owner_kwargs(
-                    customer_name, customer_phone, customer_email,
-                    customer_id_number, next_of_keen_name, next_of_keen_phone,
-                )
-                o_kwargs['company'] = company
-                if 'branch' in _model_fields(Owner):
-                    o_kwargs['branch'] = branch
-                # Owner anaweza kuhitaji 'user' - kama ni required, usiweke (itakuwa null)
-                owner = Owner.objects.create(**o_kwargs)
-            else:
-                o_fields = _model_fields(Owner)
-                name_f = _pick_field(Owner, ['full_name', 'name'])
-                if name_f and customer_name and getattr(owner, name_f) != customer_name:
-                    setattr(owner, name_f, customer_name)
-                if 'email' in o_fields and customer_email and not owner.email:
-                    owner.email = customer_email
-                id_f = _pick_field(Owner, ['national_id', 'id_number'])
-                if id_f and customer_id_number and not getattr(owner, id_f):
-                    setattr(owner, id_f, customer_id_number)
-                owner.save()
-
-            paid_methods = {'cash', 'm-pesa', 'mpesa', 'bank_transfer', 'card'}
-            payment_status = 'paid' if sale_type in paid_methods else 'pending'
-
-            sale = Sale.objects.create(
-                company=company,
-                branch=branch,
-                customer=customer,
-                customer_name=customer_name,
-                customer_phone=customer_phone,
-                customer_email=customer_email,
-                total_amount=sale_price,
-                discount=Decimal('0'),
-                tax=tax_amount,
-                net_amount=net_amount,
-                payment_status=payment_status,
-                payment_method=sale_type,
-                sold_by=request.user,
-                sale_date=timezone.now(),
+        # Pre-create or update customer + owner so the field extras
+        # (ID number, next of kin) are preserved.
+        existing_customer = _lookup_customer(company, customer_phone)
+        if not existing_customer:
+            c_kwargs = _customer_kwargs(
+                customer_name, customer_phone, customer_email,
+                customer_id_number, next_of_keen_name, next_of_keen_phone,
             )
+            c_kwargs['company'] = company
+            if 'branch' in _model_fields(Customer):
+                c_kwargs['branch'] = branch
+            Customer.objects.create(**c_kwargs)
+        else:
+            c_fields = _model_fields(Customer)
+            name_f = _pick_field(Customer, ['full_name', 'name'])
+            if name_f and customer_name and getattr(existing_customer, name_f) != customer_name:
+                setattr(existing_customer, name_f, customer_name)
+            if 'email' in c_fields and customer_email and not existing_customer.email:
+                existing_customer.email = customer_email
+            id_f = _pick_field(Customer, ['national_id', 'id_number'])
+            if id_f and customer_id_number and getattr(existing_customer, id_f) != customer_id_number:
+                setattr(existing_customer, id_f, customer_id_number)
+            nok_n = _pick_field(Customer, ['next_of_kin_name', 'next_of_keen_name'])
+            if nok_n and next_of_keen_name and getattr(existing_customer, nok_n) != next_of_keen_name:
+                setattr(existing_customer, nok_n, next_of_keen_name)
+            nok_p = _pick_field(Customer, ['next_of_kin_phone', 'next_of_keen_phone'])
+            if nok_p and next_of_keen_phone and getattr(existing_customer, nok_p) != next_of_keen_phone:
+                setattr(existing_customer, nok_p, next_of_keen_phone)
+            existing_customer.save()
 
-            if sale_type in ('m-pesa', 'mpesa') and payment_reference:
-                MpesaTransaction.objects.filter(
-                    company=company, mpesa_code__iexact=payment_reference,
-                ).update(sale=sale)
+        existing_owner = _lookup_owner(company, customer_phone)
+        if not existing_owner:
+            o_kwargs = _owner_kwargs(
+                customer_name, customer_phone, customer_email,
+                customer_id_number, next_of_keen_name, next_of_keen_phone,
+            )
+            o_kwargs['company'] = company
+            if 'branch' in _model_fields(Owner):
+                o_kwargs['branch'] = branch
+            owner = Owner.objects.create(**o_kwargs)
+        else:
+            o_fields = _model_fields(Owner)
+            name_f = _pick_field(Owner, ['full_name', 'name'])
+            if name_f and customer_name and getattr(existing_owner, name_f) != customer_name:
+                setattr(existing_owner, name_f, customer_name)
+            if 'email' in o_fields and customer_email and not existing_owner.email:
+                existing_owner.email = customer_email
+            id_f = _pick_field(Owner, ['national_id', 'id_number'])
+            if id_f and customer_id_number and not getattr(existing_owner, id_f):
+                setattr(existing_owner, id_f, customer_id_number)
+            existing_owner.save()
+            owner = existing_owner
 
-            unit_cost, line_cogs = _snapshot_cogs(product, sale_price, 1)
+        paid_methods = {'cash', 'm-pesa', 'mpesa', 'bank_transfer', 'card'}
+        payment_status = 'paid' if sale_type in paid_methods else 'pending'
 
-            content_type = ContentType.objects.get_for_model(product)
-            SaleItem.objects.create(
-                sale=sale,
-                content_type=content_type,
-                object_id=product.id,
-                item=product,
-                item_name=product.display_name,
-                item_sku=product.product_code,
+        kind = 'phone' if unit.phone else 'electronic'
+
+        sale = create_sale(SaleInput(
+            company=company,
+            branch=branch,
+            user=request.user,
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            customer_email=customer_email,
+            payment_method=sale_type,
+            payment_status=payment_status,
+            payment_reference=payment_reference,
+            lines=[SaleLineInput(
+                product_kind=kind,
+                product_code=product.product_code,
                 quantity=1,
                 unit_price=sale_price,
-                total_price=sale_price,
-                unit=unit,
-                unit_cost=unit_cost,
-                cogs_amount=line_cogs,
-            )
+                unit_identifier=unit.identifier,
+            )],
+            sale_date=timezone.now(),
+        ))
 
-            sale.cogs_amount = line_cogs
-            sale.save(update_fields=['cogs_amount'])
+        # Link the unit to the owner record (create_sale sets owner_name/phone,
+        # but the Owner FK assignment happens here to preserve exact prior behavior)
+        unit.owner = owner
+        unit.save(update_fields=['owner'])
 
-            unit.status = 'sold'
-            unit.owner = owner
-            unit.owner_name = customer_name
-            unit.owner_phone = customer_phone
-            unit.sold_date = timezone.now()
-            unit.save()
+        return JsonResponse({
+            'success': True,
+            'sale_id': sale.id,
+            'payment_status': sale.payment_status,
+            'message': (
+                f'Sale completed successfully! Receipt #{sale.company_sale_id}'
+                if sale.payment_status == 'paid'
+                else f'Sale saved as PENDING. Ref #{sale.company_sale_id}'
+            ),
+            'redirect_url': f'/epa_shop/sale/receipt/{sale.id}/',
+        })
 
-            # Stock - tumia field iliyopo (quantity_in_stock vs total_quantity_in_stock)
-            stock_field = 'quantity_in_stock' if 'quantity_in_stock' in _model_fields(product.__class__) else 'total_quantity_in_stock'
-            previous_quantity = getattr(product, stock_field, 0) or 0
-            if previous_quantity > 0:
-                setattr(product, stock_field, previous_quantity - 1)
-                product.save()
-
-            # Customer stats - tu kama fields zipo
-            if payment_status == 'paid':
-                c_fields = _model_fields(Customer)
-                updated = []
-                if 'total_purchases' in c_fields:
-                    customer.total_purchases = (customer.total_purchases or 0) + net_amount
-                    updated.append('total_purchases')
-                if 'visit_count' in c_fields:
-                    customer.visit_count = (customer.visit_count or 0) + 1
-                    updated.append('visit_count')
-                if 'last_visit' in c_fields:
-                    customer.last_visit = timezone.now()
-                    updated.append('last_visit')
-                if updated:
-                    customer.save(update_fields=updated)
-                # Owner hana hizo stats - usijaribu ku-update
-
-            record_stock_movement(
-                product=product,
-                movement_type='sale',
-                quantity=-1,
-                previous_quantity=previous_quantity,
-                new_quantity=getattr(product, stock_field, 0) or 0,
-                branch=branch,
-                unit=unit,
-                reference_id=f"SALE-{sale.id}",
-                reference_model='Sale',
-                notes=f"Sale #{sale.id} ({payment_status}) - {customer_name} ({customer_phone})",
-                performed_by=request.user,
-            )
-
-            return JsonResponse({
-                'success': True,
-                'sale_id': sale.id,
-                'payment_status': payment_status,
-                'message': (
-                    f'Sale completed successfully! Receipt #{sale.company_sale_id}'
-                    if payment_status == 'paid'
-                    else f'Sale saved as PENDING. Ref #{sale.company_sale_id}'
-                ),
-                'redirect_url': f'/epa_shop/sale/receipt/{sale.id}/',
-            })
-
-    except SaleError as e:
+    except SaleCreationError as e:
         return JsonResponse({'error': e.message}, status=e.status)
     except Exception as e:
         import traceback
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
-
-
-
-
 
 
 
@@ -924,7 +554,15 @@ def sale_process_single(request):
 @login_required
 @xframe_options_sameorigin
 def sale_receipt(request, pk):
-    """Generate and return sale receipt HTML page"""
+    """
+    Generate and return sale receipt HTML page.
+
+    Accepts any of:
+      - integer DB pk            → /epa_shop/sale/receipt/104/
+      - company_sale_id          → /epa_shop/sale/receipt/SALE-00042/
+      - client_uuid (offline)    → /epa_shop/sale/receipt/550e8400-e29b-41d4-a716-446655440000/
+      - local_receipt_number     → /epa_shop/sale/receipt/F000001-OFF-1/
+    """
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -933,15 +571,41 @@ def sale_receipt(request, pk):
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
 
-    try:
-        if isinstance(pk, str) and not pk.isdigit():
-            sale = get_object_or_404(Sale, company_sale_id=pk, company=company)
-        else:
-            sale = get_object_or_404(Sale, pk=int(pk), company=company)
-    except (ValueError, TypeError):
-        sale = get_object_or_404(Sale, company_sale_id=str(pk), company=company)
+    pk_str = str(pk).strip()
 
-    # Check branch access (skip in support mode)
+    # ---- Resolve the sale using each possible identifier ----
+    sale = None
+
+    # 1. Integer primary key
+    if pk_str.isdigit():
+        sale = Sale.objects.filter(pk=int(pk_str), company=company).first()
+
+    # 2. company_sale_id  (SALE-00042)
+    if not sale:
+        sale = Sale.objects.filter(
+            company_sale_id=pk_str, company=company
+        ).first()
+
+    # 3. client_uuid  (offline sale UUID)
+    if not sale:
+        try:
+            UUID(pk_str)  # validates UUID format, raises ValueError if not
+            sale = Sale.objects.filter(
+                client_uuid=pk_str, company=company
+            ).first()
+        except (ValueError, TypeError, AttributeError):
+            pass
+
+    # 4. local_receipt_number  (F000001-OFF-1)
+    if not sale:
+        sale = Sale.objects.filter(
+            local_receipt_number=pk_str, company=company
+        ).first()
+
+    if not sale:
+        raise Http404(f'Sale "{pk_str}" not found.')
+
+    # ---- Branch access check (unchanged) ----
     if not is_viewing_company and not is_admin_or_manager(request.user):
         user_branch = get_user_branch(request.user)
         if user_branch and sale.branch and sale.branch.id != user_branch.id:
@@ -950,8 +614,6 @@ def sale_receipt(request, pk):
 
     items = sale.items.all()
 
-    # Load receipt settings (merged with defaults) so the template
-    # can honour every toggle from the Receipt Settings page.
     from apps.companies.settings_views import get_company_settings
     company_settings = get_company_settings(company)
     receipt_settings = company_settings.get('receipt', {})
@@ -968,6 +630,7 @@ def sale_receipt(request, pk):
         'is_receipt': True,
     }
     return render(request, 'epa_shop/sale_receipt.html', context)
+
 
 
 # ============================================
@@ -988,7 +651,6 @@ def sale_receipt_by_id(request, company_sale_id):
 
     sale = get_object_or_404(Sale, company_sale_id=company_sale_id, company=company)
 
-    # Check branch access (skip in support mode)
     if not is_viewing_company and not is_admin_or_manager(request.user):
         user_branch = get_user_branch(request.user)
         if user_branch and sale.branch and sale.branch.id != user_branch.id:
@@ -997,7 +659,6 @@ def sale_receipt_by_id(request, company_sale_id):
 
     items = sale.items.all()
 
-    # Load receipt settings (merged with defaults)
     from apps.companies.settings_views import get_company_settings
     company_settings = get_company_settings(company)
     receipt_settings = company_settings.get('receipt', {})
@@ -1014,13 +675,6 @@ def sale_receipt_by_id(request, company_sale_id):
         'is_receipt': True,
     }
     return render(request, 'epa_shop/sale_receipt.html', context)
-
-
-
-
-
-
-
 
 
 # ============================================
@@ -1092,7 +746,6 @@ def sale_list(request):
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
 
-    # ---------- Role flags ----------
     can_view_all = (
         is_viewing_company or
         request.user.is_super_admin or
@@ -1110,19 +763,15 @@ def sale_list(request):
         request.user.is_staff
     )
 
-    # ---------- Base queryset ----------
     sales_queryset = Sale.objects.filter(company=company)
 
-    # Non-admins default to their own branch
     if not is_admin and request.user.branch:
         sales_queryset = sales_queryset.filter(branch=request.user.branch)
 
-    # Non-privileged users see only TODAY
     if not can_view_all:
         today = timezone.localdate()
         sales_queryset = sales_queryset.filter(sale_date__date=today)
 
-    # ---------- Branch filter (from querystring) ----------
     branch_id = request.GET.get('branch', '').strip()
     selected_branch = None
     if branch_id and branch_id.isdigit():
@@ -1130,7 +779,6 @@ def sale_list(request):
         if selected_branch:
             sales_queryset = sales_queryset.filter(branch=selected_branch)
 
-    # ---------- Date-range filter (optional) ----------
     date_from = request.GET.get('from', '').strip()
     date_to   = request.GET.get('to', '').strip()
     if date_from:
@@ -1138,7 +786,6 @@ def sale_list(request):
     if date_to:
         sales_queryset = sales_queryset.filter(sale_date__date__lte=date_to)
 
-    # ---------- Search ----------
     search_query = request.GET.get('search', '').strip()
     if search_query:
         sales_queryset = sales_queryset.filter(
@@ -1148,12 +795,8 @@ def sale_list(request):
             Q(payment_status__icontains=search_query)
         )
 
-    # ---------- Stats (computed on filtered queryset) ----------
-    # IMPORTANT: use timezone.localdate() so "today" matches the
-    # company's local calendar day — timezone.now().date() returns
-    # the UTC date which is one day behind in EAT (UTC+3).
     today = timezone.localdate()
-    week_start = today - timedelta(days=today.weekday())          # Monday
+    week_start = today - timedelta(days=today.weekday())
     month_start = today.replace(day=1)
 
     stats = {
@@ -1170,11 +813,9 @@ def sale_list(request):
         'total_sales_count': sales_queryset.count(),
     }
 
-    # ---------- Order & count ----------
     sales_queryset = sales_queryset.order_by('-sale_date')
     total_count = sales_queryset.count()
 
-    # ---------- Pagination ----------
     per_page = request.GET.get('per_page', '10')
     if per_page == 'all':
         per_page = total_count or 10
@@ -1193,10 +834,8 @@ def sale_list(request):
     except EmptyPage:
         sales = paginator.page(paginator.num_pages)
 
-    # ---------- Branch dropdown options ----------
     branches = Branch.objects.filter(company=company, is_active=True).order_by('name')
 
-    # ---------- Preserve query params for pagination links ----------
     qs = request.GET.copy()
     qs.pop('page', None)
     querystring = qs.urlencode()
@@ -1246,7 +885,6 @@ def sale_lookup_by_barcode(request):
             'error': f'No sale found for barcode "{code}".',
         }, status=404)
 
-    # Branch access check
     if not is_viewing_company and not is_admin_or_manager(request.user):
         user_branch = get_user_branch(request.user)
         if user_branch and sale.branch and sale.branch.id != user_branch.id:
@@ -1286,7 +924,6 @@ def sale_export_excel(request):
         messages.error(request, 'No company assigned.')
         return redirect('/dashboard/')
 
-    # Apply the same branch/filter logic used in sale_list
     is_admin = (
         is_viewing_company or
         request.user.is_company_admin or
@@ -1300,7 +937,6 @@ def sale_export_excel(request):
     if not is_admin and request.user.branch:
         sales_queryset = sales_queryset.filter(branch=request.user.branch)
 
-    # Apply optional filters from the URL (branch, date range)
     branch_id = request.GET.get('branch', '').strip()
     if branch_id and branch_id.isdigit():
         sales_queryset = sales_queryset.filter(branch_id=int(branch_id))
@@ -1312,15 +948,12 @@ def sale_export_excel(request):
     if date_to:
         sales_queryset = sales_queryset.filter(sale_date__date__lte=date_to)
 
-    # Prefetch items and their generic products to avoid N+1 queries
     sales_queryset = sales_queryset.select_related('branch', 'sold_by').prefetch_related('items').order_by('-sale_date')
 
-    # Create an in-memory workbook
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Sales"
 
-    # Define Headers (Added Profit Amount)
     headers = [
         'Sale ID', 'Customer Name', 'Customer Phone', 'Items',
         'Total Amount', 'Tax', 'Net Amount', 'Profit Amount', 'Payment Method',
@@ -1328,35 +961,29 @@ def sale_export_excel(request):
     ]
     ws.append(headers)
 
-    # Style the header row
     header_font = Font(bold=True)
     header_fill = PatternFill(start_color="87CEEB", end_color="87CEEB", fill_type="solid")
     for cell in ws[1]:
         cell.font = header_font
         cell.fill = header_fill
 
-    # Write data
     for sale in sales_queryset:
         sold_by_name = ""
         if sale.sold_by:
             sold_by_name = sale.sold_by.get_full_name() or sale.sold_by.username
 
-        # ── Use the FROZEN per-sale COGS (price-change-proof) ──
         total_cost = sale.cogs_amount or Decimal('0.00')
 
-        # Legacy safety: if frozen value is somehow zero, sum per-item snapshots
         if total_cost == 0:
             for item in sale.items.all():
                 line_cogs = getattr(item, 'cogs_amount', None)
                 if line_cogs is not None and line_cogs > 0:
                     total_cost += line_cogs
                 else:
-                    # Final fallback — never reads purchase_price
                     total_cost += (
                         item.unit_price * Decimal('0.7') * item.quantity
                     ).quantize(Decimal('0.01'))
 
-        # Profit = Revenue - Cost (both frozen values)
         profit = float(sale.net_amount) - float(total_cost)
 
         ws.append([
@@ -1375,7 +1002,6 @@ def sale_export_excel(request):
             sale.branch.name if sale.branch else ''
         ])
 
-    # Auto-adjust column widths
     for col in ws.columns:
         max_length = 0
         column = col[0].column_letter
@@ -1387,7 +1013,6 @@ def sale_export_excel(request):
                 pass
         ws.column_dimensions[column].width = max_length + 2
 
-    # Setup response headers
     response = HttpResponse(
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     )
@@ -1425,7 +1050,7 @@ def sale_detail(request, pk):
 
 
 # ============================================
-# GET UNIT BY IDENTIFIER (Quick Scan) - Filtered
+# GET UNIT BY IDENTIFIER (Quick Scan)
 # ============================================
 
 @login_required
@@ -1465,17 +1090,16 @@ def sale_get_unit_by_identifier(request):
 
         if unit.phone:
             unit_company = unit.phone.company
-            unit_branch = unit.branch  # <--- FIXED
+            unit_branch = unit.branch
         elif unit.electronic:
             unit_company = unit.electronic.company
-            unit_branch = unit.branch  # <--- FIXED
+            unit_branch = unit.branch
         else:
             return JsonResponse({'error': 'Invalid product type'}, status=400)
 
         if not unit_company or unit_company.id != company.id:
             return JsonResponse({'error': 'Unit not found in your company'}, status=404)
 
-        # Branch check (skip in support mode)
         if not is_admin:
             user_branch = request.user.branch
             if user_branch and unit_branch:
@@ -1508,7 +1132,7 @@ def sale_get_unit_by_identifier(request):
                 'purchase_price': float(product.purchase_price),
                 'branch_id': unit.branch_id if unit else None,
                 'branch_name': unit.branch.name if getattr(unit, 'branch', None) else '',
-                'stock': 1,  # It's a specific serialized unit being sold
+                'stock': 1,
                 'image': product.image.url if product.image else None,
             }
         elif unit.electronic:
@@ -1525,7 +1149,7 @@ def sale_get_unit_by_identifier(request):
                 'purchase_price': float(product.purchase_price),
                 'branch_id': unit.branch_id if unit else None,
                 'branch_name': unit.branch.name if getattr(unit, 'branch', None) else '',
-                'stock': 1,  # It's a specific serialized unit being sold
+                'stock': 1,
                 'image': product.image.url if product.image else None,
             }
         else:
@@ -1719,7 +1343,6 @@ def sale_create(request):
                     performed_by=request.user
                 )
 
-                # ── Snapshot historical COGS ──
                 unit_cost, line_cogs = _snapshot_cogs(product, selling_price, 1)
 
                 content_type = ContentType.objects.get_for_model(product)
@@ -1734,18 +1357,14 @@ def sale_create(request):
                     unit_price=Decimal(str(selling_price)),
                     total_price=Decimal(str(selling_price)),
                     unit=unit_to_sell,
-                    unit_cost=unit_cost,        # ← NEW
-                    cogs_amount=line_cogs,      # ← NEW
+                    unit_cost=unit_cost,
+                    cogs_amount=line_cogs,
                 )
 
-                # ── Freeze the sale's COGS total ──
                 sale.cogs_amount = line_cogs
                 sale.save(update_fields=['cogs_amount'])
 
                 if customer:
-#                     customer.total_purchases += selling_price
-#                     customer.visit_count += 1
-#                     customer.last_visit = timezone.now()
                     customer.save()
 
                 messages.success(request, f'Sale completed successfully! Receipt #{sale.company_sale_id}')
@@ -1900,17 +1519,13 @@ def sale_edit(request, pk):
 
 
 # ============================================
-# SALE COMPLETE - Mark Sale as Completed
+# SALE COMPLETE
 # ============================================
-
 
 @login_required
 def sale_complete(request, sale_id=None, company_sale_id=None):
     """Mark a sale as completed — with payment method and amount tendered."""
 
-    # --------------------------------------------------
-    # Resolve identifier from either URL pattern
-    # --------------------------------------------------
     sale_identifier = (
         sale_id if sale_id is not None else company_sale_id
     )
@@ -1927,9 +1542,6 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
         messages.error(request, 'No company assigned.')
         return redirect('epa_shop:web-dashboard')
 
-    # --------------------------------------------------
-    # Find sale by database ID or company sale reference
-    # --------------------------------------------------
     sale = None
 
     if str(sale_identifier).isdigit():
@@ -1947,9 +1559,6 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
     if not sale:
         raise Http404(f'Sale "{sale_identifier}" not found.')
 
-    # --------------------------------------------------
-    # Authorization
-    # --------------------------------------------------
     is_authorized = (
         is_viewing_company
         or request.user.is_company_admin
@@ -1957,7 +1566,7 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
         or request.user.is_super_admin
         or request.user.is_superuser
         or request.user.is_staff
-        or request.user.role in ('company_cashier', 'stock_controller') 
+        or request.user.role in ('company_cashier', 'stock_controller')
     )
 
     if not is_authorized:
@@ -1969,9 +1578,6 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
         messages.error(request, 'You do not have permission to complete sales.')
         return redirect('/epa_shop/sales/')
 
-    # --------------------------------------------------
-    # Verification page helper
-    # --------------------------------------------------
     def verification_page():
         return render(request, 'epa_shop/sale_verify.html', {
             'sale': sale,
@@ -1979,9 +1585,6 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
             'page_subtitle': f'Verify and complete sale #{sale.company_sale_id}',
         })
 
-    # --------------------------------------------------
-    # Process payment
-    # --------------------------------------------------
     if request.method == 'POST':
         try:
             payment_method = (
@@ -2007,13 +1610,10 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
                 messages.error(request, 'Please choose a valid payment method.')
                 return verification_page()
 
-            # Validate amount tendered
             try:
                 amount_tendered = Decimal(amount_tendered_raw)
-
                 if not amount_tendered.is_finite():
                     raise InvalidOperation
-
             except (InvalidOperation, ValueError, TypeError):
                 messages.error(request, 'Invalid amount tendered.')
                 return verification_page()
@@ -2027,7 +1627,6 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
                 )
                 return verification_page()
 
-            # Cash may exceed total due
             if payment_method == 'cash':
                 if amount_tendered < total_due:
                     messages.error(
@@ -2036,8 +1635,6 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
                         f'total due (KSh {total_due}).'
                     )
                     return verification_page()
-
-            # Other payment methods must equal total due
             else:
                 if amount_tendered != total_due:
                     messages.error(
@@ -2047,17 +1644,12 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
                     )
                     return verification_page()
 
-            # --------------------------------------------------
-            # Complete sale inside database transaction
-            # --------------------------------------------------
             with transaction.atomic():
-
                 locked_sale = Sale.objects.select_for_update().get(
                     id=sale.id,
                     company=company
                 )
 
-                # Prevent processing the same sale twice
                 if locked_sale.payment_status == 'paid':
                     already_paid = True
                 else:
@@ -2066,49 +1658,28 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
                     locked_sale.payment_status = 'paid'
                     locked_sale.payment_method = payment_method
 
-                    # Save payment reference if the model supports it
                     if hasattr(locked_sale, 'payment_reference'):
                         locked_sale.payment_reference = payment_reference
 
                     locked_sale.save()
 
-                    # Update customer purchase statistics
                     if locked_sale.customer:
                         customer = locked_sale.customer
-
-#                         customer.total_purchases = (
-#                             (customer.total_purchases or Decimal('0.00'))
-#                             + locked_sale.net_amount
-#                         )
-
-#                         customer.visit_count = (
-#                             (customer.visit_count or 0) + 1
-#                         )
-
-#                         customer.last_visit = timezone.now()
                         customer.save()
 
-                    # Update unit owner purchase statistics
                     for item in locked_sale.items.all():
-
                         if item.unit and item.unit.owner:
                             owner = item.unit.owner
-
                             owner.total_purchases = (
                                 (owner.total_purchases or Decimal('0.00'))
                                 + item.total_price
                             )
-
                             owner.purchase_count = (
                                 (owner.purchase_count or 0) + 1
                             )
-
                             owner.last_purchase_date = timezone.now()
                             owner.save()
 
-            # --------------------------------------------------
-            # Already completed
-            # --------------------------------------------------
             receipt_url = f'/epa_shop/sale/receipt/{sale.id}/'
 
             if already_paid:
@@ -2128,9 +1699,6 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
                 messages.warning(request, message)
                 return redirect(receipt_url)
 
-            # --------------------------------------------------
-            # Success response
-            # --------------------------------------------------
             success_message = (
                 f'Sale #{sale.company_sale_id} marked as completed '
                 f'({payment_method.replace("_", " ").title()}).'
@@ -2163,9 +1731,6 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
             messages.error(request, f'Error completing sale: {str(e)}')
             return redirect('/epa_shop/sales/')
 
-    # --------------------------------------------------
-    # GET: Display verification page
-    # --------------------------------------------------
     return verification_page()
 
 
@@ -2181,11 +1746,9 @@ def pos_pending_payments(request):
         payment_status='pending',
     ).select_related('branch').order_by('-sale_date')
 
-    # Cashiers see only their own branch
     if request.user.role == 'company_cashier' and request.user.branch:
         qs = qs.filter(branch=request.user.branch)
 
-    # Slice LAST, after all filters
     qs = qs[:50]
 
     return JsonResponse({'pending': [{
@@ -2250,6 +1813,7 @@ def sale_pending_list(request):
     }
     return render(request, 'epa_shop/sales_pending.html', context)
 
+
 # ============================================
 # SALE DELETE - Pending Sale (admin only)
 # ============================================
@@ -2273,7 +1837,6 @@ def sale_delete_pending(request, pk):
         request.user.is_superuser or
         request.user.is_staff
     )
-    # NOTE: intentionally excludes 'company_manager'
 
     if not is_authorized:
         messages.error(request, 'Only admins can delete pending sales.')
@@ -2289,7 +1852,6 @@ def sale_delete_pending(request, pk):
 
     try:
         with transaction.atomic():
-            # Release any units tied to this sale back to available
             for item in sale.items.select_related('unit').all():
                 if item.unit:
                     unit = item.unit
@@ -2300,7 +1862,6 @@ def sale_delete_pending(request, pk):
                     unit.sold_date = None
                     unit.save()
 
-            # Delete children first (in case FK isn't cascade)
             sale.items.all().delete()
             sale.delete()
 
@@ -2311,8 +1872,6 @@ def sale_delete_pending(request, pk):
         messages.error(request, f'Error deleting sale: {e}')
 
     return redirect('/epa_shop/sales/pending/')
-
-
 
 
 # ============================================
@@ -2389,9 +1948,6 @@ def sale_complete_json(request, sale_id):
         sale.save(update_fields=['payment_status', 'payment_method'])
 
         if sale.customer:
-#             sale.customer.total_purchases += sale.net_amount
-#             sale.customer.visit_count += 1
-#             sale.customer.last_visit = timezone.now()
             sale.customer.save()
 
         for item in sale.items.all():
@@ -2473,10 +2029,8 @@ def sale_return_data(request, sale_id):
     if not sale:
         return JsonResponse({'success': False, 'error': 'Sale not found.'}, status=404)
 
-    # Build items with returned_qty
     items_out = []
     for item in sale.items.all():
-        # Count how much of this item has already been returned
         returned_qty = ReturnItem.objects.filter(sale_item=item).aggregate(
             s=Sum('quantity')
         )['s'] or 0
@@ -2547,9 +2101,9 @@ def sale_process_return(request):
 
                 sale_item = SaleItem.objects.filter(id=sale_item_id, sale=sale).first()
                 if not sale_item:
-                    raise SaleError(f'Sale item {sale_item_id} not found on this sale.')
+                    raise SaleCreationError(f'Sale item {sale_item_id} not found on this sale.')
                 if qty <= 0:
-                    raise SaleError('Return quantity must be greater than 0.')
+                    raise SaleCreationError('Return quantity must be greater than 0.')
 
                 already_returned = ReturnItem.objects.filter(
                     sale_item=sale_item
@@ -2557,12 +2111,11 @@ def sale_process_return(request):
                 remaining = sale_item.quantity - already_returned
 
                 if qty > remaining:
-                    raise SaleError(
+                    raise SaleCreationError(
                         f'Cannot return {qty} of "{sale_item.item_name}" — '
                         f'only {remaining} remaining.'
                     )
 
-                # Create ReturnItem
                 r = ReturnItem.objects.create(
                     sale=sale,
                     sale_item=sale_item,
@@ -2574,7 +2127,6 @@ def sale_process_return(request):
                 )
                 created_returns.append(r)
 
-                # Unit goes back to available (only if fully returned AND it's a tracked unit)
                 if sale_item.unit and (already_returned + qty >= sale_item.quantity):
                     unit = sale_item.unit
                     unit.status = 'available'
@@ -2583,8 +2135,7 @@ def sale_process_return(request):
                     unit.sold_date = None
                     unit.save()
 
-                # Restock
-                product = sale_item.item  # GFK: the actual Phone/Electronic/Accessory
+                product = sale_item.item
                 if product:
                     previous_qty = product.quantity_in_stock
                     product.quantity_in_stock += qty
@@ -2606,7 +2157,6 @@ def sale_process_return(request):
 
                 refund_total += sale_item.unit_price * qty
 
-            # If ALL items are now fully returned, mark the sale refunded
             all_fully_returned = True
             for item in sale.items.all():
                 ret = ReturnItem.objects.filter(sale_item=item).aggregate(s=Sum('quantity'))['s'] or 0
@@ -2626,7 +2176,7 @@ def sale_process_return(request):
                 'return_receipt_url': f'/epa_shop/sale/return-receipt/{created_returns[0].id}/',
             })
 
-    except SaleError as e:
+    except SaleCreationError as e:
         return JsonResponse({'error': e.message}, status=e.status)
     except Exception as e:
         import traceback

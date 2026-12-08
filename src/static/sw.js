@@ -1,74 +1,41 @@
-const CACHE_NAME = 'Version 6'; // Bumped version to force update
+// The version is injected by Django when this file is served.
+// In development, it will fallback to 'RSApp-dev'.
+const CACHE_VERSION = "__VERSION__";
+const CACHE_NAME = typeof CACHE_VERSION !== 'undefined' ? CACHE_VERSION : 'RSApp-dev';
 
 // ============================================================
-// Core pages — pre-cached during install
-// Everything else caches lazily on first visit
+// 1. CORE ASSETS — Pre-cached during install
+// These are the essential JS/CSS files needed to render the UI.
 // ============================================================
-const ASSETS = [
-    // ============ PUBLIC ============
+const CORE_ASSETS = [
     '/',
-    '/about/',
-    '/contact/',
-    '/features/',
-    '/pricing/',
-    '/help/',
-    '/support/',
-    '/terms/',
-    '/privacy/',
-
-    // ============ DASHBOARD / HOME ============
     '/dashboard/',
-    '/epa_shop/dashboard/',
-
-    // ============ POS (critical) ============
-    '/epa_shop/pos/',
-
-    // ============ SALES ============
-    '/epa_shop/sales/',
-    '/epa_shop/sales/single/',
-
-    // ============ PRODUCTS & INVENTORY ============
-    '/epa_shop/products/',
-    '/epa_shop/products/add/',
-    '/epa_shop/inventory/',
-    '/epa_shop/inventory/low-stock/',
-    '/epa_shop/inventory/movement/',
-    '/epa_shop/inventory/stock-restock/',
-    '/epa_shop/categories/',
-    '/epa_shop/units/',
-    '/epa_shop/units/phones/',
-    '/epa_shop/units/electronics/',
-
-    // ============ STORE MGMT ============
-    '/company/branches/',
-    '/company/employees/',
-    '/company/settings/',
-    '/company/expenses/',
-    '/company/reports/',
-
-    // ============ FINANCE ============
-    '/epa_shop/finance/',
-
-    // ============ STATIC (offline CSS/JS/icons) ============
+    '/epa_shop/pos/',           // Critical POS page
+    '/epa_shop/pending-sync/',  // Pending sync page
+    
+    // Static Files (CSS/JS)
     '/static/vendor/bootstrap/bootstrap.min.css',
     '/static/vendor/bootstrap/bootstrap.bundle.min.js',
     '/static/vendor/fontawesome/css/all.min.css',
     '/static/vendor/chartjs/chart.umd.min.js',
+    '/static/js/offline_outbox.js', // Outbox engine
+    
+    // Icons
     '/static/images/icon-192.png',
     '/static/images/icon-512.png',
 ];
 
 // ============================================================
-// INSTALL — pre-cache core assets (tolerates individual failures)
+// 2. INSTALL — Pre-cache core assets
 // ============================================================
 self.addEventListener('install', (e) => {
     self.skipWaiting();
     e.waitUntil(
         caches.open(CACHE_NAME).then((cache) => {
             return Promise.all(
-                ASSETS.map((url) =>
+                CORE_ASSETS.map((url) =>
                     cache.add(url).catch((err) => {
-                        console.warn('[SW] Failed to cache:', url, err);
+                        console.warn('[SW] Failed to cache core asset:', url, err);
                     })
                 )
             );
@@ -77,7 +44,7 @@ self.addEventListener('install', (e) => {
 });
 
 // ============================================================
-// ACTIVATE — remove old caches
+// 3. ACTIVATE — Clean up old caches
 // ============================================================
 self.addEventListener('activate', (e) => {
     e.waitUntil(
@@ -92,44 +59,76 @@ self.addEventListener('activate', (e) => {
 });
 
 // ============================================================
-// FETCH — network-first, cache fallback
+// 4. FETCH — Smart Caching
 // ============================================================
 self.addEventListener('fetch', (e) => {
+    // Only handle GET requests
     if (e.request.method !== 'GET') return;
 
-    const url = e.request.url;
+    const url = new URL(e.request.url);
 
-    // Never cache dynamic / auth-sensitive URLs
-    if (url.includes('/api/') ||
-        url.includes('/pos/search/') ||
-        url.includes('/pos/pending/') ||
-        url.includes('/sale/') ||
-        url.includes('/mpesa/') ||
-        url.includes('/accounts/') ||
-        url.includes('/auth/') ||
-        url.includes('/manifest.json') ||
-        url.includes('/sw.js') ||
-        url.includes('/.well-known/') ||
-        url.includes('/admin/')) {
+    // --- A. SKIP CACHING FOR THESE URLs ---
+    // Never cache APIs, auth, admin, or dynamic data
+    if (
+        url.pathname.startsWith('/api/') ||
+        url.pathname.startsWith('/admin/') ||
+        url.pathname.includes('/pos/search/') ||
+        url.pathname.includes('/pos/pending/') ||
+        url.pathname.includes('/mpesa/') ||
+        url.pathname.includes('/accounts/') ||
+        url.pathname.includes('/auth/') ||
+        url.pathname.includes('/manifest.json') ||
+        url.pathname.includes('/sw.js')
+    ) {
+        return; // Let the network handle it directly
+    }
+
+    // --- B. STATIC ASSETS (Cache First) ---
+    // CSS, JS, Images, Fonts never change without a version bump, so load from cache instantly.
+    if (url.pathname.startsWith('/static/')) {
+        e.respondWith(
+            caches.match(e.request).then((cached) => {
+                return cached || fetch(e.request).then((response) => {
+                    const clone = response.clone();
+                    caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
+                    return response;
+                });
+            })
+        );
         return;
     }
 
+    // --- C. HTML PAGES & EVERYTHING ELSE (Network First, Fallback to Cache) ---
+    // This allows the user to load any page they've visited before, even offline.
     e.respondWith(
         fetch(e.request)
             .then((response) => {
-                // Cache successful responses for offline
-                const responseClone = response.clone();
-                caches.open(CACHE_NAME).then((cache) => {
-                    cache.put(e.request, responseClone);
-                });
+                // Only cache successful HTML pages (200 OK)
+                if (response.ok && e.request.headers.get('accept')?.includes('text/html')) {
+                    const clone = response.clone();
+                    caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
+                }
                 return response;
             })
-            .catch(() => caches.match(e.request))
+            .catch(() => {
+                // Network failed! Try the cache.
+                return caches.match(e.request).then((cachedResponse) => {
+                    if (cachedResponse) {
+                        return cachedResponse;
+                    }
+                    
+                    // If they are offline and requesting a page that hasn't been cached yet,
+                    // send them to the POS or Dashboard as a fallback.
+                    if (e.request.headers.get('accept')?.includes('text/html')) {
+                        return caches.match('/epa_shop/pos/');
+                    }
+                });
+            })
     );
 });
 
 // ============================================================
-// MESSAGE — allow page to skip waiting
+// 5. MESSAGE — Allow page to skip waiting
 // ============================================================
 self.addEventListener('message', (event) => {
     if (event.data === 'SKIP_WAITING') {
@@ -138,7 +137,7 @@ self.addEventListener('message', (event) => {
 });
 
 // ============================================================
-// PUSH NOTIFICATIONS (PWABuilder Score Booster)
+// 6. PUSH NOTIFICATIONS (Optional)
 // ============================================================
 self.addEventListener('push', (event) => {
     let data = { title: 'New Notification', body: 'You have a new message!' };
@@ -166,38 +165,9 @@ self.addEventListener('push', (event) => {
     );
 });
 
-// Handle notification clicks
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
     event.waitUntil(
         clients.openWindow(event.notification.data.url)
     );
 });
-
-// ============================================================
-// BACKGROUND SYNC (PWABuilder Score Booster)
-// ============================================================
-self.addEventListener('sync', (event) => {
-    if (event.tag === 'sync-data') {
-        event.waitUntil(syncData());
-    }
-});
-
-async function syncData() {
-    // Logic to retry failed requests or sync offline data goes here
-    console.log('[SW] Background sync triggered');
-}
-
-// ============================================================
-// PERIODIC SYNC (PWABuilder Score Booster)
-// ============================================================
-self.addEventListener('periodicsync', (event) => {
-    if (event.tag === 'content-sync') {
-        event.waitUntil(fetchBackgroundData());
-    }
-});
-
-async function fetchBackgroundData() {
-    // Logic to fetch background updates (e.g., new products) goes here
-    console.log('[SW] Periodic sync triggered');
-}

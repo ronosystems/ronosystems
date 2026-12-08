@@ -31,14 +31,21 @@ from .models import (
     Owner,
     BranchStock,
 )
-from .sale_views import (
-    SaleError,
+# ==== NEW: import from the shared sale service ====
+from .services.sale_service import (
+    SaleInput,
+    SaleLineInput,
+    SaleCreationError,
+    create_sale,
     calculate_tax,
-    _snapshot_cogs,
     _resolve_product,
+    _snapshot_cogs,
     _content_type_for,
     _lookup_customer,
     _lookup_owner,
+)
+from .sale_views import (
+    # View-level helpers that stay in sale_views
     _customer_kwargs,
     _owner_kwargs,
     _pick_field,
@@ -123,7 +130,7 @@ def order_create(request):
 def order_search_products(request):
     """
     Autocomplete for the order builder.
-    
+
     Returns BOTH tracked units (Phone/Electronic) AND accessories.
     Cashiers see only units and accessories in their branch.
     """
@@ -332,7 +339,7 @@ def order_lookup_by_code(request):
 
 
 # ============================================
-# ORDER PROCESS — Pay Now / Pay Later (UNCHANGED)
+# ORDER PROCESS — Pay Now / Pay Later  (refactored to use create_sale)
 # ============================================
 
 @login_required
@@ -398,225 +405,79 @@ def order_process(request):
         payment_status = 'pending'
         payment_method = payment_method or 'cash'
 
-    try:
-        with transaction.atomic():
-            # PHASE 1 — validate lines
-            subtotal = Decimal('0')
-            sale_items_data = []
-
-            for idx, item in enumerate(items, start=1):
-                product_code    = (item.get('product_code') or '').strip()
-                quantity        = int(item.get('quantity', 1) or 1)
-                price           = Decimal(str(item.get('price', 0) or 0))
-                unit_identifier = item.get('unit_identifier') or None
-
-                if not product_code:
-                    raise SaleError(f'Row {idx}: product code is required.')
-                if quantity <= 0:
-                    raise SaleError(f'Row {idx}: quantity must be greater than 0.')
-                if price < 0:
-                    raise SaleError(f'Row {idx}: price cannot be negative.')
-
-                product, category_type, sku = _resolve_product(company, product_code)
-                if not product:
-                    raise SaleError(
-                        f'Product with code "{product_code}" not found.',
-                        status=404,
-                    )
-
-                unit = None
-
-                if category_type in ('Phone', 'Electronic'):
-                    if unit_identifier:
-                        filter_kwargs = {
-                            'identifier': unit_identifier,
-                            'status': 'available',
-                        }
-                        if category_type == 'Phone':
-                            filter_kwargs['phone'] = product
-                        else:
-                            filter_kwargs['electronic'] = product
-
-                        unit = Unit.objects.filter(**filter_kwargs).first()
-                        if not unit:
-                            raise SaleError(
-                                f'{"IMEI" if category_type == "Phone" else "Serial"} '
-                                f'"{unit_identifier}" is not available.'
-                            )
-
-                    available = product.units.filter(status='available').count()
-                    if available < quantity:
-                        raise SaleError(
-                            f'Insufficient stock for "{product.name}". '
-                            f'Available: {available}'
-                        )
-                else:
-                    if product.total_quantity_in_stock < quantity:
-                        raise SaleError(
-                            f'Insufficient stock for "{product.name}". '
-                            f'Available: {product.total_quantity_in_stock}'
-                        )
-
-                line_total = (price * Decimal(quantity)).quantize(Decimal('0.01'))
-                subtotal += line_total
-
-                sale_items_data.append({
-                    'product':         product,
-                    'product_code':    product_code,
-                    'product_name':    product.name,
-                    'sku':             sku,
-                    'category_type':   category_type,
-                    'quantity':        quantity,
-                    'unit_price':      price,
-                    'total_price':     line_total,
-                    'unit':            unit,
-                    'unit_identifier': unit_identifier,
-                })
-
-            # PHASE 2 — write
-            tax_amount, net_amount = calculate_tax(company, subtotal)
-
-            customer = None
-            if customer_phone:
-                customer = _lookup_customer(company, customer_phone)
-                if not customer:
-                    c_kwargs = _customer_kwargs(
-                        customer_name, customer_phone, customer_email,
-                        '', '', '',
-                    )
-                    c_kwargs['company'] = company
-                    if 'branch' in _model_fields(Customer):
-                        c_kwargs['branch'] = branch
-                    customer = Customer.objects.create(**c_kwargs)
-
-            sale = Sale.objects.create(
-                company=company,
-                branch=branch,
-                customer=customer,
-                customer_name=customer_name,
-                customer_phone=customer_phone,
-                customer_email=customer_email,
-                total_amount=subtotal,
-                discount=Decimal('0'),
-                tax=tax_amount,
-                net_amount=net_amount,
-                payment_status=payment_status,
-                payment_method=payment_method,
-                sold_by=request.user,
-                sale_date=timezone.now(),
+    # ---- Map incoming items to SaleLineInput ----
+    lines = []
+    for idx, item in enumerate(items, start=1):
+        product_code = (item.get('product_code') or '').strip()
+        if not product_code:
+            return JsonResponse(
+                {'error': f'Row {idx}: product code is required.'}, status=400
             )
 
-            if payment_status == 'paid' and payment_method in ('m-pesa', 'mpesa') and payment_reference:
-                MpesaTransaction.objects.filter(
-                    company=company,
-                    mpesa_code__iexact=payment_reference,
-                ).update(sale=sale)
+        # Resolve kind via the service helper (handles all three models)
+        product, kind, _sku = _resolve_product(company, product_code)
+        if not product:
+            return JsonResponse(
+                {'error': f'Product with code "{product_code}" not found.'},
+                status=404,
+            )
 
-            running_cogs = Decimal('0.00')
+        try:
+            qty = int(item.get('quantity', 1) or 1)
+            price = Decimal(str(item.get('price', 0) or 0))
+        except (ValueError, TypeError, ArithmeticError):
+            return JsonResponse(
+                {'error': f'Row {idx}: invalid quantity or price.'}, status=400
+            )
 
-            for item_data in sale_items_data:
-                product  = item_data['product']
-                unit     = item_data['unit']
-                qty      = item_data['quantity']
-                cat_type = item_data['category_type']
+        lines.append(SaleLineInput(
+            product_kind=kind.lower(),
+            product_code=product_code,
+            quantity=qty,
+            unit_price=price,
+            unit_identifier=item.get('unit_identifier') or None,
+        ))
 
-                if cat_type in ('Phone', 'Electronic'):
-                    previous_quantity = product.units.filter(status='available').count()
-                else:
-                    previous_quantity = product.total_quantity_in_stock
-
-                if unit is not None:
-                    unit.status = 'sold'
-                    unit.sold_date = timezone.now()
-                    unit.owner_name = customer_name
-                    unit.owner_phone = customer_phone
-                    unit.save()
-
-                if cat_type in ('Phone', 'Electronic'):
-                    product.total_quantity_in_stock = product.units.filter(
-                        status='available'
-                    ).count()
-                else:
-                    product.total_quantity_in_stock -= qty
-                product.save()
-
-                ct = ContentType.objects.get_for_model(product.__class__)
-                branch_stock, _ = BranchStock.objects.get_or_create(
-                    company=company,
-                    branch=branch,
-                    content_type=ct,
-                    object_id=product.id,
-                    defaults={'quantity_in_stock': 0},
-                )
-                branch_stock.quantity_in_stock = max(
-                    0, branch_stock.quantity_in_stock - qty
-                )
-                branch_stock.save()
-
-                unit_cost, line_cogs = _snapshot_cogs(
-                    product, item_data['unit_price'], qty
-                )
-
-                SaleItem.objects.create(
-                    sale=sale,
-                    content_type=_content_type_for(product),
-                    object_id=product.id,
-                    item=product,
-                    item_name=item_data['product_name'],
-                    item_sku=item_data['product_code'],
-                    quantity=qty,
-                    unit_price=item_data['unit_price'],
-                    total_price=item_data['total_price'],
-                    unit=unit,
-                    unit_cost=unit_cost,
-                    cogs_amount=line_cogs,
-                )
-                running_cogs += line_cogs
-
-                record_stock_movement(
-                    product=product,
-                    movement_type='sale',
-                    quantity=-qty,
-                    previous_quantity=previous_quantity,
-                    new_quantity=product.total_quantity_in_stock,
-                    branch=branch,
-                    unit=unit,
-                    notes=(
-                        f"Order ({payment_status}) - {customer_name}"
-                        + (f" — {notes}" if notes else "")
-                    ),
-                    performed_by=request.user,
-                )
-
-            sale.cogs_amount = running_cogs
-            sale.save(update_fields=['cogs_amount'])
-
-            return JsonResponse({
-                'success': True,
-                'message': (
-                    'Order submitted and paid successfully!'
-                    if payment_status == 'paid'
-                    else 'Order saved as PENDING — collect payment later.'
-                ),
-                'sale_id': sale.id,
-                'sale_number': sale.company_sale_id,
-                'payment_status': payment_status,
-                'payment_mode': payment_mode,
-                'subtotal': float(subtotal),
-                'tax': float(tax_amount),
-                'total': float(net_amount),
-                'items_count': len(sale_items_data),
-                'customer': customer_name,
-                'redirect_url': f'/epa_shop/sale/receipt/{sale.id}/',
-            })
-
-    except SaleError as e:
+    # ---- Delegate to create_sale ----
+    try:
+        sale = create_sale(SaleInput(
+            company=company,
+            branch=branch,
+            user=request.user,
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            customer_email=customer_email,
+            payment_method=payment_method,
+            payment_status=payment_status,
+            payment_reference=payment_reference,
+            lines=lines,
+            sale_date=timezone.now(),
+        ))
+    except SaleCreationError as e:
         return JsonResponse({'error': e.message}, status=e.status)
-
     except Exception as e:
         import traceback
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
+
+    return JsonResponse({
+        'success': True,
+        'message': (
+            'Order submitted and paid successfully!'
+            if sale.payment_status == 'paid'
+            else 'Order saved as PENDING — collect payment later.'
+        ),
+        'sale_id': sale.id,
+        'sale_number': sale.company_sale_id,
+        'payment_status': sale.payment_status,
+        'payment_mode': payment_mode,
+        'subtotal': float(sale.total_amount),
+        'tax': float(sale.tax),
+        'total': float(sale.net_amount),
+        'items_count': len(lines),
+        'customer': sale.customer_name,
+        'redirect_url': f'/epa_shop/sale/receipt/{sale.id}/',
+    })
 
 
 # ============================================
