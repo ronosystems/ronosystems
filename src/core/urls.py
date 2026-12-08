@@ -96,6 +96,7 @@ urlpatterns = [
     path('manifest.json', manifest_view, name='manifest'),
     path('sw.js', service_worker, name='service-worker'),
     path('.well-known/assetlinks.json', asset_links, name='asset_links'),
+    path('offline/', views.offline_fallback, name='offline_fallback'),
 
     # ============================================
     # TEMPLATE PAGES — DYNAMIC ROUTING (COMPANY VS SYSTEM)

@@ -17,7 +17,14 @@ from datetime import datetime
 from apps.companies.business_types import BusinessTypeEnum
 from django.shortcuts import render
 
+from django.shortcuts import render
 
+
+
+
+def offline_fallback(request):
+    """Rendered by Django, cached by Service Worker, used when offline."""
+    return render(request, 'offline.html')
 
 
 @login_required
