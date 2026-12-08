@@ -29,43 +29,6 @@ def get_pos_tax_config(company):
         return False, 0.0
 
 
-
-@login_required
-def pos_verify_pin(request):
-    """API endpoint to verify POS PIN via server"""
-    if request.method != 'POST':
-        return JsonResponse({'success': False, 'error': 'Invalid request method'}, status=405)
-    
-    try:
-        data = json.loads(request.body)
-        pin = data.get('pin', '').strip()
-        
-        company, _ = get_active_company(request)
-        if not company:
-            return JsonResponse({'success': False, 'error': 'No company active.'}, status=400)
-
-        membership = request.user.get_membership_for_company(company)
-        
-        if not membership or not membership.pos_pin:
-            return JsonResponse({'success': False, 'error': 'No PIN configured for this account.'}, status=400)
-            
-        # 1. Try standard Django hash check
-        if membership.check_pos_pin(pin):
-            return JsonResponse({'success': True, 'message': 'PIN verified.'})
-            
-        # 2. Fallback: If the DB accidentally saved the raw PIN (e.g. '7600')
-        if membership.pos_pin == pin or membership.pos_pin_plain == pin:
-            # Auto-heal the database by hashing it properly for next time
-            membership.set_pos_pin(pin)
-            membership.save(update_fields=['pos_pin', 'pos_pin_plain'])
-            return JsonResponse({'success': True, 'message': 'PIN verified (and secured).'})
-            
-        return JsonResponse({'success': False, 'error': 'Invalid PIN. Please try again.'}, status=403)
-            
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
-
-
 @login_required
 def pos_dashboard(request):
     """Point of Sale Dashboard"""
@@ -79,7 +42,7 @@ def pos_dashboard(request):
         return redirect('/dashboard/')
 
     # ============================================
-    # 1. BRANCH LOGIC (Restored)
+    # 1. BRANCH LOGIC
     # ============================================
     if is_viewing_company:
         branches = Branch.objects.filter(company=company, is_active=True)
@@ -104,35 +67,20 @@ def pos_dashboard(request):
     receipt_settings = company_settings.get('receipt', {})
 
     # ============================================
-    # 2. POS PIN GATE LOGIC (Fixed)
+    # 2. POS PIN GATE LOGIC (Disabled)
     # ============================================
-    membership = request.user.get_membership_for_company(company)
-    has_pin = bool(membership and membership.pos_pin)
-
-    is_cashier = (request.user.role == 'company_cashier')
-
-    require_pos_pin = bool(
-        is_cashier
-        and has_pin
-        and not is_viewing_company
-    )
-
-    if is_cashier and not is_viewing_company and not has_pin:
-        messages.warning(
-            request,
-            'Your POS PIN is not configured. Ask your administrator to set it '
-            'before using the Point of Sale.'
-        )
-
-    pos_pin_hash = (membership.pos_pin if require_pos_pin else '')
+    # The PIN gate has been removed. These variables are kept 
+    # just in case the template still references them, but they are hardcoded to False/empty.
+    require_pos_pin = False
+    pos_pin_hash = ''
 
     # ============================================
     # 3. CONTEXT
     # ============================================
     context = {
         'company': company,
-        'branches': branches,           # <--- Now defined
-        'user_branch': user_branch,     # <--- Now defined
+        'branches': branches,
+        'user_branch': user_branch,
         'page_title': 'Point of Sale',
         'page_subtitle': 'Process customer sales',
         'user_role': request.user.role,
@@ -142,7 +90,7 @@ def pos_dashboard(request):
         'tax_rate': tax_rate,
         'auto_print': receipt_settings.get('auto_print', False),
 
-        # >>> POS PIN gate <<<
+        # PIN gate variables (now disabled)
         'require_pos_pin': require_pos_pin,
         'pos_pin_hash': pos_pin_hash,
     }
@@ -164,15 +112,13 @@ def pos_search_products(request):
 
         # ============================================
         # BRANCH SCOPE
-        # Cashiers only see their own branch.
-        # Admins / super admins / support mode see all.
         # ============================================
         if is_viewing_company:
             cashier_branch = None
         elif request.user.role == 'company_cashier':
             cashier_branch = request.user.branch
             if not cashier_branch:
-                return JsonResponse({'products': []})  # no branch = nothing to sell
+                return JsonResponse({'products': []})
         else:
             cashier_branch = None
 
@@ -192,14 +138,12 @@ def pos_search_products(request):
             phones = phones.none()
 
         for phone in phones:
-            # 👇 Only count available units in the cashier's branch
             units_qs = Unit.objects.filter(phone=phone, status='available')
             if cashier_branch:
                 units_qs = units_qs.filter(branch=cashier_branch)
 
             units_list = list(units_qs)
 
-            # Cashiers should only see products they can actually sell
             if cashier_branch and not units_list:
                 continue
 
@@ -268,7 +212,6 @@ def pos_search_products(request):
 
         # ============================================
         # 3. SEARCH ACCESSORIES
-        # Accessories don't have Units — use BranchStock.
         # ============================================
         accessories = Accessory.objects.filter(company=company, is_active=True)
 
@@ -284,11 +227,9 @@ def pos_search_products(request):
 
         for item in accessories:
             if cashier_branch:
-                # 👇 Only show the cashier's branch stock count
                 stock_obj = item.stock_at(cashier_branch)
                 branch_qty = stock_obj.quantity_in_stock if stock_obj else 0
 
-                # Hide accessories the cashier's branch has none of
                 if branch_qty <= 0:
                     continue
 
@@ -338,7 +279,6 @@ def pos_search_barcode(request):
         if len(q) < 3:
             return JsonResponse({'match': None, 'units': []})
 
-        # 👇 Branch scope
         if is_viewing_company:
             cashier_branch = None
         elif request.user.role == 'company_cashier':
@@ -356,7 +296,6 @@ def pos_search_barcode(request):
         phones_qs = Phone.objects.filter(company=company, is_active=True)
         seen_phone_codes = set()
 
-        # (a) Exact match on Unit.identifier — only in cashier's branch
         phone_units = (
             Unit.objects
             .filter(
@@ -398,7 +337,6 @@ def pos_search_barcode(request):
                 'image': p.image_url,
             })
 
-        # (b) Match on Phone.barcode
         phone_barcode_matches = phones_qs.filter(barcode__iexact=q)
         for p in phone_barcode_matches:
             if p.product_code in seen_phone_codes:
@@ -408,7 +346,7 @@ def pos_search_barcode(request):
                 stock_qs = stock_qs.filter(branch=cashier_branch)
             branch_stock = stock_qs.count()
             if cashier_branch and branch_stock == 0:
-                continue  # skip barcode for products not stocked here
+                continue
             seen_phone_codes.add(p.product_code)
             units_payload.append({
                 'identifier': p.barcode,
@@ -433,7 +371,6 @@ def pos_search_barcode(request):
                 'image': p.image_url,
             })
 
-        # (c) Fallback: partial match on Phone.product_code
         phone_code_matches = phones_qs.filter(product_code__icontains=q)
         for p in phone_code_matches:
             if p.product_code in seen_phone_codes:
@@ -674,7 +611,6 @@ def pos_search_imei(request):
         if len(search_term) < 3:
             return JsonResponse({'units': []})
 
-        # Branch scope
         if is_viewing_company:
             cashier_branch = None
         elif request.user.role == 'company_cashier':
