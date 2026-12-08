@@ -1401,9 +1401,12 @@
         })();
     </script>
 
+
+
+
     <script>
         // ==========================================
-        // NETWORK STATUS INDICATOR
+        // NETWORK STATUS INDICATOR (Heartbeat)
         // ==========================================
         (function() {
             const statusEl = document.getElementById('network-status');
@@ -1412,8 +1415,17 @@
 
             if (!statusEl) return;
 
-            function updateNetworkStatus() {
-                const isOnline = navigator.onLine;
+            // We use a small file or endpoint on your own server to test the connection.
+            // If you added the /ping/ view from Step 1, use that. 
+            // Otherwise, you can use an external reliable file like 'https://www.google.com/favicon.ico'
+            const PING_URL = '/ping/?t=' + Date.now(); 
+            const PING_INTERVAL_MS = 10000; // Check every 10 seconds
+
+            let isCurrentlyOnline = true; // Assume online at start
+
+            function setStatus(isOnline) {
+                if (isOnline === isCurrentlyOnline) return; // Don't update if status hasn't changed
+                isCurrentlyOnline = isOnline;
 
                 if (isOnline) {
                     statusEl.classList.remove('offline');
@@ -1421,6 +1433,8 @@
                     statusIcon.className = 'fas fa-wifi';
                     statusText.textContent = 'Online';
                     statusEl.title = 'Connected to the internet';
+                    // Trigger a sync when network returns
+                    if (window.OfflineOutbox) window.OfflineOutbox.flushOutbox();
                 } else {
                     statusEl.classList.remove('online');
                     statusEl.classList.add('offline');
@@ -1430,12 +1444,52 @@
                 }
             }
 
-            updateNetworkStatus();
+            async function checkConnection() {
+                // If the browser natively reports no network connection, we are definitely offline
+                if (!navigator.onLine) {
+                    setStatus(false);
+                    return;
+                }
 
-            window.addEventListener('online', updateNetworkStatus);
-            window.addEventListener('offline', updateNetworkStatus);
+                // Otherwise, ping the server to see if data can actually flow
+                try {
+                    const controller = new AbortController();
+                    // Timeout after 5 seconds so it doesn't hang
+                    const timeoutId = setTimeout(() => controller.abort(), 5000);
+
+                    const response = await fetch(PING_URL, {
+                        method: 'HEAD', // HEAD is faster because it doesn't download a body
+                        cache: 'no-store', // Prevent caching
+                        signal: controller.signal
+                    });
+                    
+                    clearTimeout(timeoutId);
+                    
+                    if (response.ok) {
+                        setStatus(true);
+                    } else {
+                        setStatus(false);
+                    }
+                } catch (error) {
+                    // Fetch failed (network error, DNS fail, timeout, etc.)
+                    setStatus(false);
+                }
+            }
+
+            // 1. Initial check when page loads
+            checkConnection();
+
+            // 2. Listen for native browser online/offline events (instant updates)
+            window.addEventListener('online', checkConnection);
+            window.addEventListener('offline', () => setStatus(false));
+
+            // 3. Set up the heartbeat timer (checks every 10 seconds)
+            setInterval(checkConnection, PING_INTERVAL_MS);
         })();
     </script>
+
+
+    
 
     {% block extra_js %}{% endblock %}
 </body>

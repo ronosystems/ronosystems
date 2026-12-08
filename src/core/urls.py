@@ -97,6 +97,7 @@ urlpatterns = [
     path('sw.js', service_worker, name='service-worker'),
     path('.well-known/assetlinks.json', asset_links, name='asset_links'),
     path('offline/', views.offline_fallback, name='offline_fallback'),
+    path('ping/', views.ping_view, name='ping'),
 
     # ============================================
     # TEMPLATE PAGES — DYNAMIC ROUTING (COMPANY VS SYSTEM)

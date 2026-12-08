@@ -21,6 +21,11 @@ from django.shortcuts import render
 
 
 
+from django.http import HttpResponse
+
+def ping_view(request):
+    return HttpResponse("OK", content_type="text/plain")
+
 
 def offline_fallback(request):
     """Rendered by Django, cached by Service Worker, used when offline."""
