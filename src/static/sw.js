@@ -1,94 +1,89 @@
 // The version is injected by Django when this file is served.
-// In development, it will fallback to 'RSApp-dev'.
 const CACHE_VERSION = "__VERSION__";
 const CACHE_NAME = typeof CACHE_VERSION !== 'undefined' ? CACHE_VERSION : 'RSApp-dev';
 
-// ============================================================
-// 1. CORE ASSETS — Pre-cached during install
-// ============================================================
 const CORE_ASSETS = [
     '/',
-    '/offline/',                // Django-rendered offline fallback page
+    '/offline/',
     '/epa_shop/pos/',
     '/epa_shop/orders/create/',
     '/epa_shop/pending-sync/',
-    
-    // Static Files (CSS/JS)
     '/static/vendor/bootstrap/bootstrap.min.css',
     '/static/vendor/bootstrap/bootstrap.bundle.min.js',
     '/static/vendor/fontawesome/css/all.min.css',
     '/static/vendor/chartjs/chart.umd.min.js',
     '/static/js/offline_outbox.js',
-    
-    // Icons
     '/static/images/icon-192.png',
     '/static/images/icon-512.png',
 ];
 
 // ============================================================
-// 2. INSTALL — Pre-cache core assets robustly
+// INSTALL — The most robust caching possible
 // ============================================================
 self.addEventListener('install', (e) => {
     self.skipWaiting();
     e.waitUntil(
-        caches.open(CACHE_NAME).then((cache) => {
-            console.log('[SW] Pre-caching core assets...');
-            return Promise.all(
-                CORE_ASSETS.map((url) => {
-                    // Fetch first, then put in cache to avoid silent failures on redirects
-                    return fetch(url).then(response => {
-                        if (response.ok) {
-                            cache.put(url, response.clone());
-                        } else {
-                            console.warn('[SW] Bad response for:', url, response.status);
-                        }
-                    }).catch(err => {
-                        console.warn('[SW] Could not pre-cache:', url, err);
+        caches.open(CACHE_NAME).then(async (cache) => {
+            console.log('[SW] Starting pre-cache...');
+            
+            // We use a for-loop instead of Promise.all to ensure one failure doesn't break everything
+            for (const url of CORE_ASSETS) {
+                try {
+                    const response = await fetch(url, { 
+                        cache: 'no-cache',
+                        redirect: 'follow'
                     });
-                })
-            );
+                    
+                    if (response.ok || response.type === 'opaque') {
+                        await cache.put(url, response);
+                        console.log('[SW] Cached:', url);
+                    } else {
+                        console.warn('[SW] Failed to cache (bad status):', url, response.status);
+                    }
+                } catch (err) {
+                    console.warn('[SW] Failed to cache (network error):', url, err);
+                }
+            }
+            console.log('[SW] Pre-caching finished.');
         })
     );
 });
 
 // ============================================================
-// 3. ACTIVATE — Clean up old caches
+// ACTIVATE — Clean up old caches
 // ============================================================
 self.addEventListener('activate', (e) => {
     e.waitUntil(
         caches.keys().then((keys) =>
             Promise.all(
-                keys
-                    .filter((key) => key !== CACHE_NAME)
-                    .map((key) => caches.delete(key))
+                keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
             )
         ).then(() => self.clients.claim())
     );
 });
 
 // ============================================================
-// 4. FETCH — Smart Caching
+// FETCH — Smart Caching
 // ============================================================
 self.addEventListener('fetch', (e) => {
     if (e.request.method !== 'GET') return;
     const url = new URL(e.request.url);
 
-    // A. Skip APIs and Auth
+    // Skip API and Auth routes
     if (
         url.pathname.startsWith('/api/') ||
         url.pathname.startsWith('/admin/') ||
         url.pathname.includes('/pos/search/') ||
-        url.pathname.includes('/pos/pending/') ||
         url.pathname.includes('/mpesa/') ||
         url.pathname.includes('/accounts/') ||
         url.pathname.includes('/auth/') ||
         url.pathname.includes('/manifest.json') ||
         url.pathname.includes('/sw.js')
     ) {
-        return; // Let the network handle it directly
+        return;
     }
 
-    // B. Static Assets (Cache First)
+    // Static Assets (Cache First)
     if (url.pathname.startsWith('/static/')) {
         e.respondWith(
             caches.match(e.request).then((cached) => {
@@ -102,11 +97,11 @@ self.addEventListener('fetch', (e) => {
         return;
     }
 
-    // C. HTML Pages (Network First, Fallback to Cache)
+    // HTML Pages (Network First, Fallback to Cache)
     e.respondWith(
         fetch(e.request)
             .then((response) => {
-                // Lazy cache HTML pages when visited online
+                // Cache successful HTML pages
                 if (response.ok && e.request.headers.get('accept')?.includes('text/html')) {
                     const clone = response.clone();
                     caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
@@ -114,24 +109,20 @@ self.addEventListener('fetch', (e) => {
                 return response;
             })
             .catch(async () => {
-                // Network failed! Try the cache.
+                // 1. Try to get the exact page from cache
                 const cachedResponse = await caches.match(e.request);
                 if (cachedResponse) {
                     return cachedResponse;
                 }
                 
-                // If that page isn't cached, fallback to the offline page
+                // 2. Fallback to the offline page
                 if (e.request.headers.get('accept')?.includes('text/html')) {
-                    console.log('[SW] Page not cached, falling back to offline page:', e.request.url);
                     const offlinePage = await caches.match('/offline/');
                     if (offlinePage) return offlinePage;
                 }
                 
-                // Absolute final fallback
-                return new Response('You are offline and this page is not cached.', { 
-                    status: 503, 
-                    headers: { 'Content-Type': 'text/plain' }
-                });
+                // 3. Final fallback
+                return new Response('Offline', { status: 503 });
             })
     );
 });
