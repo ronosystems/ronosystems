@@ -583,6 +583,7 @@ SYSTEM_DOMAIN = os.getenv(
     'SYSTEM_DOMAIN',
     'ronosystems.onrender.com' if ON_RENDER else 'localhost:8000',
 )
+OFFLINE_DB_VERSION = int(os.getenv('OFFLINE_DB_VERSION', 5)) 
 
 # ============================================
 # AI ASSISTANT

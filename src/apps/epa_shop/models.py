@@ -865,6 +865,11 @@ class Sale(models.Model):
     branch = models.ForeignKey('companies.Branch', on_delete=models.CASCADE, related_name='sales')
     customer = models.ForeignKey('Customer', on_delete=models.SET_NULL, null=True, blank=True, related_name='sales')
 
+    cashier_pin_id = models.CharField(
+        max_length=100, blank=True,
+        help_text="Hashed PIN of the cashier who made the offline sale."
+    )
+
     sale_number = models.PositiveIntegerField(default=1, editable=False)
     company_sale_id = models.CharField(max_length=50, unique=True, blank=True, editable=False)
     barcode_number = models.CharField(max_length=50, unique=True, null=True, blank=True, db_index=True, editable=False)

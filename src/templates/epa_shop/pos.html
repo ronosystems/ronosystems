@@ -1802,6 +1802,10 @@
 </div>
 <div class="stock-update-indicator" id="stockUpdateIndicator">✅ Stock Updated!</div>
 
+
+
+
+
 <script>
 // ============================================
 // STATE
@@ -2447,26 +2451,33 @@ async function completeSaleInternal(customer) {
             quantity: item.quantity, 
             price: item.price, 
             unit_identifier: item.unit || null,
-            product_kind: item.category === 'Phone' ? 'phone' : item.category === 'Electronics' ? 'electronic' : 'accessory' // Needed for offline sync
+            product_kind: item.category === 'Phone' ? 'phone' : item.category === 'Electronics' ? 'electronic' : 'accessory'
         })),
     };
 
+    // === NEW: Attach the active cashier's PIN ===
+    const activeCashier = await window.OfflineOutbox.getActiveCashier();
+    if (activeCashier) {
+        saleData.cashier_pin_id = activeCashier.pin_hash;
+        saleData.cashier_name = activeCashier.name;
+        console.log('[POS] Sale attributed to:', activeCashier.name);
+    } else {
+        console.warn('[POS] No active cashier - sale will fall back to session user.');
+    }
+    // ===========================================
+
     try {
-        // 1. Try Network First
         const res = await fetch('/epa_shop/sale/process/', { 
             method: 'POST', 
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() }, 
             body: JSON.stringify(saleData) 
         });
         
-        if (!res.ok) {
-            throw new Error(`Server returned ${res.status}`);
-        }
+        if (!res.ok) throw new Error(`Server returned ${res.status}`);
 
         const data = await res.json();
         
         if (data.success) {
-            // Online Success
             showSuccessToast(`✅ Sale completed! Total: KSh ${currentTotal.toLocaleString()}`);
             newTicket(); 
             resetCustomerBlock(); 
@@ -2479,35 +2490,28 @@ async function completeSaleInternal(customer) {
             return false; 
         }
     } catch (err) {
-        // 2. Network Failed -> Queue Offline
         console.warn("Network failed. Saving to Offline Outbox...", err);
         
         if (!window.OfflineOutbox) {
-            alert("Network error, and Offline Mode is not available. Please check your connection.");
+            alert("Network error, and Offline Mode is not available.");
             return false;
         }
 
         try {
-            // Save to IndexedDB
             const offlineMeta = await window.OfflineOutbox.queueSale(saleData);
-            
             showSuccessToast(`📴 Offline Sale Saved: ${offlineMeta.local_receipt_number}`);
-            
-            // Show a prompt to the user so they know it's pending
-            showSuccessToast(`✅ Offline Sale Saved: ${offlineMeta.local_receipt_number}`);
-            
-            // Clean up the cart
             newTicket(); 
             resetCustomerBlock(); 
-            
             return true;
         } catch (offlineErr) {
             console.error("Failed to save offline:", offlineErr);
-            alert("Critical Error: Could not save the sale offline. Please take a screenshot and try again.");
+            alert("Critical Error: Could not save the sale offline.");
             return false;
         }
     }
 }
+
+
 
 function completeSale() {
     if (cart.length === 0) { alert('Ticket is empty.'); return; }
@@ -3207,4 +3211,67 @@ document.addEventListener('DOMContentLoaded', function () {
     searchInput.focus();
 });
 </script>
+
+
+<script>
+document.addEventListener('DOMContentLoaded', async function() {
+    {% if user.role == 'company_cashier' %}
+        // Wait for base.html to cache the PIN
+        await new Promise(resolve => setTimeout(resolve, 200));
+        
+        // Check if a cashier is active
+        const activeCashier = await window.OfflineOutbox.getActiveCashier();
+        
+        if (activeCashier) {
+            console.log('[POS] Active cashier:', activeCashier.name);
+            // POS is ready
+        } else {
+            // No active cashier — check if the user has a PIN in Django context
+            {% if user.get_membership_for_company and user.get_membership_for_company.pos_pin %}
+                // PIN is set in Django, but Dexie doesn't have it yet
+                // Wait a bit more
+                await new Promise(resolve => setTimeout(resolve, 500));
+                const retry = await window.OfflineOutbox.getActiveCashier();
+                if (!retry) {
+                    console.warn('[POS] PIN cached in Django but not in Dexie. Locking terminal.');
+                    showNoPinLockScreen();
+                }
+            {% else %}
+                // No PIN set in Django — lock immediately
+                console.warn('[POS] No POS PIN set in Django.');
+                showNoPinLockScreen();
+            {% endif %}
+        }
+    {% endif %}
+});
+
+function showNoPinLockScreen() {
+    const lockScreen = document.getElementById('terminal-lock-screen');
+    if (!lockScreen) return;
+    
+    lockScreen.style.display = 'flex';
+    
+    const pinPad = lockScreen.querySelector('div[style*="grid-template-columns"]');
+    const pinDots = document.getElementById('pin-dots');
+    const pinError = document.getElementById('pin-error-msg');
+    
+    if (pinPad) pinPad.style.display = 'none';
+    if (pinDots) pinDots.style.display = 'none';
+    if (pinError) {
+        pinError.innerHTML = `
+            <div style="text-align:center; padding:20px; background:#dc3545; color:#fff; border:3px solid #000; border-radius:8px; max-width:400px; margin:0 auto;">
+                <i class="fas fa-exclamation-triangle" style="font-size:2.5rem; margin-bottom:15px;"></i>
+                <br>
+                <strong style="font-size:1.2rem;">No POS PIN Set</strong>
+                <br><br>
+                Your admin must assign a PIN to your account before you can use the POS.
+            </div>
+        `;
+        pinError.style.display = 'block';
+    }
+}
+</script>
+
+
+
 {% endblock %}

@@ -4,55 +4,31 @@
 
 {% block extra_css %}
 <style>
-    /* ============================================
-       EXCEL-LIKE TABLE STYLING
-    ============================================ */
     .table-excel {
         border-collapse: collapse;
         width: 100%;
         font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
     }
-
     .table-excel th,
     .table-excel td {
-        border-left: 1px solid #000000 !important;
-        border-right: 1px solid #000000 !important;
-        border-top: 1px solid #000000 !important;
-        border-bottom: 1px solid #000000 !important;
+        border: 1px solid #000000 !important;
         padding: 8px 12px;
         vertical-align: middle;
     }
-
     .table-excel thead th {
         background-color: #87CEEB !important;
         color: #000000 !important;
         font-weight: 600;
         border-bottom: 2px solid #000000 !important;
-        position: sticky;
-        top: 0;
-        z-index: 10;
     }
-
     .table-excel tbody td {
         background-color: #ffffff;
         color: #000000;
     }
-
     .table-excel tbody tr:hover td {
         background-color: #f5f5f5;
     }
 
-    .table-excel tbody tr:nth-child(even) td {
-        background-color: #f9f9f9;
-    }
-
-    .table-excel tbody tr:nth-child(even):hover td {
-        background-color: #f0f0f0;
-    }
-
-    /* ============================================
-       CARD STYLING
-    ============================================ */
     .card {
         border: 2px solid #000000;
         border-radius: 4px;
@@ -60,9 +36,6 @@
     }
     .card-body { color: #000000; }
 
-    /* ============================================
-       BUTTONS
-    ============================================ */
     .btn-primary {
         background-color: #87CEEB;
         border: 2px solid #000000;
@@ -81,11 +54,6 @@
         border-radius: 4px;
         font-weight: 600;
         background: #f8f9fa;
-    }
-    .btn-outline-secondary:hover {
-        background-color: #e2e6ea;
-        border-color: #000000;
-        color: #000000;
     }
     .btn-outline-info {
         border: 2px solid #000000;
@@ -147,11 +115,19 @@
         border-color: #000000;
         color: #ffffff;
     }
+    .btn-outline-dark {
+        border: 2px solid #000000;
+        color: #000000;
+        border-radius: 4px;
+        font-weight: 600;
+        background: transparent;
+    }
+    .btn-outline-dark:hover {
+        background-color: #000000;
+        color: #ffffff;
+    }
     .btn-sm { padding: 4px 8px; font-size: 12px; }
 
-    /* ============================================
-       BADGES
-    ============================================ */
     .badge {
         padding: 4px 10px;
         border-radius: 50px;
@@ -162,42 +138,7 @@
     }
     .badge.bg-success { background: #d4edda !important; color: #155724 !important; }
     .badge.bg-danger  { background: #f8d7da !important; color: #721c24 !important; }
-
-    /* ============================================
-       RESPONSIVE
-    ============================================ */
-    @media (max-width: 768px) {
-        .table-excel th,
-        .table-excel td {
-            padding: 4px 6px;
-            font-size: 11px;
-        }
-        .table-excel th { font-size: 10px; }
-        .btn-sm { font-size: 9px; padding: 2px 6px; }
-        .badge { font-size: 9px; padding: 2px 6px; }
-        .card-body { padding: 12px; }
-        .d-flex.justify-content-between {
-            flex-direction: column;
-            gap: 10px;
-            align-items: flex-start;
-        }
-        .d-flex.justify-content-between .btn {
-            width: 100%;
-            text-align: center;
-        }
-    }
-
-    @media (max-width: 480px) {
-        .table-excel th,
-        .table-excel td {
-            padding: 3px 4px;
-            font-size: 9px;
-        }
-        .table-excel th { font-size: 8px; }
-        .btn-sm { font-size: 8px; padding: 1px 4px; }
-        .btn-sm i { font-size: 10px; }
-        .badge { font-size: 8px; padding: 1px 4px; }
-    }
+    .badge.bg-cashier { background: #fff3cd !important; color: #856404 !important; }
 </style>
 {% endblock %}
 
@@ -205,9 +146,6 @@
 <div class="row">
     <div class="col-12">
 
-        {# ============================================ #}
-        {# TOOLBAR #}
-        {# ============================================ #}
         <div class="d-flex justify-content-between align-items-center mb-4">
             <div>
                 <h2 class="mb-0 fw-bold">
@@ -220,9 +158,6 @@
             </a>
         </div>
 
-        {# ============================================ #}
-        {# SEARCH BAR #}
-        {# ============================================ #}
         <div class="card mb-4">
             <div class="card-body">
                 <form method="get" class="row g-3 align-items-center">
@@ -239,22 +174,20 @@
             </div>
         </div>
 
-        {# ============================================ #}
-        {# TABLE #}
-        {# ============================================ #}
         <div class="card">
             <div class="card-body p-0">
                 <div class="table-responsive" style="border: 2px solid #000000;">
                     <table class="table-excel table-hover mb-0">
                         <thead>
                             <tr>
-                                <th style="width:20%;">Name</th>
+                                <th style="width:18%;">Name</th>
                                 <th style="width:12%;">Username</th>
                                 <th style="width:18%;">Email</th>
                                 <th style="width:12%;">Role</th>
                                 <th style="width:10%;">Branch</th>
                                 <th style="width:8%;">Status</th>
-                                <th style="width:20%;" class="text-center">Actions</th>
+                                <th style="width:8%;">POS PIN</th>
+                                <th style="width:22%;" class="text-center">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -264,6 +197,9 @@
                                     <a href="{% url 'accounts:staff-detail' membership.id %}" class="text-decoration-none fw-semibold" style="color: #000000;">
                                         {{ membership.user.full_name|default:membership.user.email }}
                                     </a>
+                                    {% if membership.role == 'company_cashier' %}
+                                        <br><small class="badge bg-cashier"><i class="fas fa-key"></i> Cashier</small>
+                                    {% endif %}
                                 </td>
                                 <td><code style="color: #000000;">{{ membership.company_username }}</code></td>
                                 <td>{{ membership.user.email }}</td>
@@ -281,34 +217,44 @@
                                     {% endif %}
                                 </td>
                                 <td class="text-center">
+                                    {% if membership.role == 'company_cashier' and membership.pos_pin_plain %}
+                                        <button type="button" class="btn btn-sm btn-outline-dark" 
+                                                onclick="revealPin('{{ membership.pos_pin_plain }}', '{{ membership.user.full_name|escapejs }}')"
+                                                title="Reveal PIN">
+                                            <i class="fas fa-eye"></i> Reveal
+                                        </button>
+                                    {% else %}
+                                        <span class="text-muted">—</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-center">
                                     <div class="btn-group btn-group-sm" role="group">
-                                        {# View #}
                                         <a href="{% url 'accounts:staff-detail' membership.id %}" class="btn btn-outline-info" title="View">
                                             <i class="fas fa-eye"></i>
                                         </a>
-
-                                        {# Edit #}
                                         <a href="{% url 'accounts:staff-edit' membership.id %}" class="btn btn-outline-primary" title="Edit">
                                             <i class="fas fa-pen"></i>
                                         </a>
-
-                                        {# Re-send invite #}
-                                        <form method="post" action="{% url 'accounts:staff-resend-invite' membership.id %}" style="display:inline;" onsubmit="return confirm('Re-send the invitation email to {{ membership.user.email|escapejs }}?');">
+                                        {% if membership.role == 'company_cashier' and membership.is_active %}
+                                        <form method="post" action="{% url 'accounts:staff-reset-pin' membership.id %}" style="display:inline;">
+                                            {% csrf_token %}
+                                            <button type="submit" class="btn btn-outline-warning" title="Reset POS PIN">
+                                                <i class="fas fa-key"></i>
+                                            </button>
+                                        </form>
+                                        {% endif %}
+                                        <form method="post" action="{% url 'accounts:staff-resend-invite' membership.id %}" style="display:inline;" onsubmit="return confirm('Re-send invite?');">
                                             {% csrf_token %}
                                             <button type="submit" class="btn btn-outline-success" title="Re-send invite">
                                                 <i class="fas fa-paper-plane"></i>
                                             </button>
                                         </form>
-
-                                        {# Toggle active / inactive #}
-                                        <form method="post" action="{% url 'accounts:staff-toggle' membership.id %}" style="display:inline;" onsubmit="return confirm('{% if membership.is_active %}Deactivate{% else %}Activate{% endif %} {{ membership.user.full_name|escapejs }}?');">
+                                        <form method="post" action="{% url 'accounts:staff-toggle' membership.id %}" style="display:inline;" onsubmit="return confirm('Toggle active?');">
                                             {% csrf_token %}
-                                            <button type="submit" class="btn btn-outline-warning" title="{% if membership.is_active %}Deactivate{% else %}Activate{% endif %}">
+                                            <button type="submit" class="btn btn-outline-warning" title="Toggle">
                                                 <i class="fas {% if membership.is_active %}fa-user-slash{% else %}fa-user-check{% endif %}"></i>
                                             </button>
                                         </form>
-
-                                        {# Delete #}
                                         <a href="{% url 'accounts:staff-delete' membership.id %}" class="btn btn-outline-danger" title="Remove">
                                             <i class="fas fa-trash"></i>
                                         </a>
@@ -317,7 +263,7 @@
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="7" class="text-center py-4">
+                                <td colspan="8" class="text-center py-4">
                                     <i class="fas fa-users-slash fa-3x d-block mb-3" style="color: #000000;"></i>
                                     <p style="color: #000000;">No staff members yet.</p>
                                     <a href="{% url 'accounts:staff-create' %}" class="btn btn-primary btn-sm">
@@ -333,4 +279,25 @@
         </div>
     </div>
 </div>
+
+<script>
+function revealPin(pin, name) {
+    const modal = document.createElement('div');
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;';
+    modal.innerHTML = `
+        <div style="background:#fff;border:3px solid #000;border-radius:12px;padding:30px 40px;text-align:center;max-width:420px;width:100%;">
+            <i class="fas fa-key" style="font-size:3rem;color:#fc5c00;margin-bottom:10px;"></i>
+            <h3 style="margin:0 0 10px;font-weight:900;color:#000;">POS PIN</h3>
+            <p style="color:#666;font-size:0.9rem;margin-bottom:20px;">${name}</p>
+            <div style="font-size:3rem;font-weight:900;font-family:monospace;letter-spacing:12px;color:#fc5c00;margin:20px 0;padding:15px;background:#fff3cd;border:2px dashed #856404;border-radius:8px;">${pin}</div>
+            <p style="color:#666;font-size:0.85rem;">Give this to the cashier for POS unlock.</p>
+            <button onclick="this.closest('div[style*=fixed]').remove()" 
+                    style="background:#000;color:#fff;border:2px solid #000;padding:10px 30px;border-radius:6px;font-weight:700;cursor:pointer;margin-top:15px;font-size:1rem;">
+                <i class="fas fa-check"></i> Close
+            </button>
+        </div>
+    `;
+    document.body.appendChild(modal);
+}
+</script>
 {% endblock %}

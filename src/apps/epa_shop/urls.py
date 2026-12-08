@@ -8,6 +8,7 @@ urlpatterns = [
     # API endpoints for syncing sales and orders
     path('sales/sync/', sync_sale, name='sync_sale'),
     path('orders/sync/', sync_order, name='sync_order'),
+    path('offline-price-checker/', views.offline_price_checker, name='offline_price_checker'),
 
     # Dashboard
     path('dashboard/', views.EPADashboardView.as_view(), name='api_dashboard'),

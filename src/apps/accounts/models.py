@@ -1,25 +1,22 @@
 # apps/accounts/models.py
 
-import random
-import string
+import secrets
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.hashers import make_password, check_password
 from django.db import models
 from django.conf import settings as django_settings
+import random
+import string
 
 
 class User(AbstractUser):
     ROLE_CHOICES = (
-        # ─────────────────────────────────────────
         # Platform / System Roles
-        # ─────────────────────────────────────────
         ('guest', 'Guest'),
         ('super_admin', 'Super Admin'),
         ('site_manager', 'Site Manager'),
 
-        # ─────────────────────────────────────────
         # Business Roles (EPA Shop, Kuku, etc.)
-        # ─────────────────────────────────────────
         ('company_admin', 'Company Admin'),
         ('company_manager', 'Company Manager'),
         ('company_cashier', 'Company Cashier'),
@@ -30,9 +27,7 @@ class User(AbstractUser):
         ('customer_care', 'Customer Care'),
         ('company_staff', 'Company Staff'),
 
-        # ─────────────────────────────────────────
         # Chama Specific Roles
-        # ─────────────────────────────────────────
         ('chairperson', 'Chairperson'),
         ('vice_chairperson', 'Vice Chairperson'),
         ('secretary', 'Secretary'),
@@ -43,14 +38,9 @@ class User(AbstractUser):
         ('member', 'Member'),
     )
 
-    # EMAIL IS THE TRUE IDENTIFIER FOR THE MILLIONS OF USERS
     email = models.EmailField(unique=True, blank=False)
-
-    # Username is still required by Django, but we use it as a global unique ID
-    # We do not use this for logging in. We use email or company_username.
     username = models.CharField(max_length=150, unique=True, blank=True)
 
-    # PRIMARY company / role - for backward compatibility
     role = models.CharField(max_length=30, choices=ROLE_CHOICES, default='company_staff')
     company = models.ForeignKey(
         'companies.Company', on_delete=models.SET_NULL,
@@ -79,11 +69,7 @@ class User(AbstractUser):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    # ============================================================
-    # SAVE OVERRIDE
-    # ============================================================
     def save(self, *args, **kwargs):
-        # If no username is provided, use the email prefix or a random string
         if not self.username:
             self.username = self.email.split('@')[0]
             while User.objects.filter(username=self.username).exclude(pk=self.pk).exists():
@@ -103,121 +89,74 @@ class User(AbstractUser):
     # MEMBERSHIP HELPERS
     # ============================================================
     def get_companies(self):
-        """Companies zote ambazo user ni member (active)."""
         return [
             m.company
             for m in self.memberships.select_related('company').filter(is_active=True)
         ]
 
     def get_primary_membership(self):
-        """Membership ambayo ni primary."""
         return self.memberships.filter(
             is_primary=True, is_active=True
         ).select_related('company', 'branch').first()
 
     def get_membership_for_company(self, company):
-        """Membership ya user kwenye company fulani."""
         return self.memberships.filter(
             company=company, is_active=True
         ).select_related('company', 'branch').first()
 
     def has_membership_in(self, company):
-        """Ana ruhusa kwenye hii company?"""
         return self.memberships.filter(company=company, is_active=True).exists()
 
     # ============================================================
-    # ROLE HELPERS (Platform)
+    # ROLE HELPERS
     # ============================================================
     @property
-    def is_guest(self):
-        return self.role == 'guest'
-
+    def is_guest(self): return self.role == 'guest'
     @property
-    def is_super_admin(self):
-        return self.role == 'super_admin'
-
+    def is_super_admin(self): return self.role == 'super_admin'
     @property
-    def is_site_manager(self):
-        return self.role == 'site_manager'
-
+    def is_site_manager(self): return self.role == 'site_manager'
     @property
-    def is_company_admin(self):
-        return self.role == 'company_admin'
-
+    def is_company_admin(self): return self.role == 'company_admin'
     @property
-    def is_company_manager(self):
-        return self.role == 'company_manager'
-
+    def is_company_manager(self): return self.role == 'company_manager'
     @property
-    def is_company_cashier(self):
-        return self.role == 'company_cashier'
-
+    def is_company_cashier(self): return self.role == 'company_cashier'
     @property
-    def is_stock_controller(self):
-        return self.role == 'stock_controller'
-
+    def is_stock_controller(self): return self.role == 'stock_controller'
     @property
-    def is_company_agent(self):
-        return self.role == 'company_agent'
-
+    def is_company_agent(self): return self.role == 'company_agent'
     @property
-    def is_mpesa_agent(self):
-        return self.role == 'mpesa_agent'
-
+    def is_mpesa_agent(self): return self.role == 'mpesa_agent'
     @property
-    def is_company_technician(self):
-        return self.role == 'company_technician'
-
+    def is_company_technician(self): return self.role == 'company_technician'
     @property
-    def is_customer_care(self):
-        return self.role == 'customer_care'
-
+    def is_customer_care(self): return self.role == 'customer_care'
     @property
-    def is_company_staff(self):
-        return self.role == 'company_staff'
-
+    def is_company_staff(self): return self.role == 'company_staff'
     @property
     def is_admin_or_manager(self):
         return self.role in ['super_admin', 'company_admin', 'company_manager']
 
-    # ============================================================
-    # ROLE HELPERS (Chama)
-    # ============================================================
+    # Chama roles
     @property
-    def is_chairperson(self):
-        return self.role == 'chairperson'
-
+    def is_chairperson(self): return self.role == 'chairperson'
     @property
-    def is_vice_chairperson(self):
-        return self.role == 'vice_chairperson'
-
+    def is_vice_chairperson(self): return self.role == 'vice_chairperson'
     @property
-    def is_secretary(self):
-        return self.role == 'secretary'
-
+    def is_secretary(self): return self.role == 'secretary'
     @property
-    def is_vice_secretary(self):
-        return self.role == 'vice_secretary'
-
+    def is_vice_secretary(self): return self.role == 'vice_secretary'
     @property
-    def is_treasurer(self):
-        return self.role == 'treasurer'
-
+    def is_treasurer(self): return self.role == 'treasurer'
     @property
-    def is_loan_officer(self):
-        return self.role == 'loan_officer'
-
+    def is_loan_officer(self): return self.role == 'loan_officer'
     @property
-    def is_coopted_member(self):
-        return self.role == 'coopted_member'
-
+    def is_coopted_member(self): return self.role == 'coopted_member'
     @property
-    def is_member(self):
-        return self.role == 'member'
-
+    def is_member(self): return self.role == 'member'
     @property
     def is_chama_role(self):
-        """Any role that belongs to the Chama app."""
         return self.role in {
             'chairperson', 'vice_chairperson',
             'secretary', 'vice_secretary',
@@ -225,14 +164,9 @@ class User(AbstractUser):
             'coopted_member', 'member',
         }
 
-    # ============================================================
-    # ROLE FLAGS DICTIONARY
-    # ============================================================
     @property
     def role_flags(self):
-        """Serializable dict of role flags for the frontend."""
         return {
-            # Platform
             'is_super_admin': self.is_super_admin,
             'is_site_manager': self.is_site_manager,
             'is_company_admin': self.is_company_admin,
@@ -245,8 +179,6 @@ class User(AbstractUser):
             'is_company_technician': self.is_company_technician,
             'is_customer_care': self.is_customer_care,
             'is_guest': self.is_guest,
-
-            # Chama
             'is_chairperson': self.is_chairperson,
             'is_vice_chairperson': self.is_vice_chairperson,
             'is_secretary': self.is_secretary,
@@ -258,9 +190,6 @@ class User(AbstractUser):
             'is_chama_role': self.is_chama_role,
         }
 
-    # ============================================================
-    # DISPLAY HELPERS
-    # ============================================================
     @property
     def full_name(self):
         return f"{self.first_name} {self.last_name}".strip() or self.username
@@ -269,14 +198,8 @@ class User(AbstractUser):
     def branch_name(self):
         return self.branch.name if self.branch else 'Not Assigned'
 
-    # ============================================================
-    # PROFILE PICTURE URL
-    # ============================================================
     @property
     def profile_picture_url(self):
-        """
-        Fully-formed Cloudinary URL for the profile picture.
-        """
         if not self.profile_picture:
             return None
 
@@ -306,13 +229,7 @@ class User(AbstractUser):
 
 
 # ============================================================
-# MEMBERSHIP - The Bridge
-# One User can belong to MULTIPLE companies, with a DIFFERENT
-# role, UNIQUE company_username and UNIQUE password per company.
-#
-# Login is done against the Membership, not the User row.
-# The custom MembershipBackend resolves company_username + password
-# to the owning User and attaches the matched membership.
+# MEMBERSHIP
 # ============================================================
 class Membership(models.Model):
     ROLE_CHOICES = User.ROLE_CHOICES
@@ -328,13 +245,24 @@ class Membership(models.Model):
         null=True, blank=True, related_name='memberships',
     )
 
-    # This is the specific username for this company profile (e.g., FJ443355)
     company_username = models.CharField(
         max_length=50, unique=True, null=True, blank=True,
         help_text="Auto-generated unique username for this specific company."
     )
 
-    # Password specific to THIS company profile (hashed)
+    # ============================================================
+    # POS PIN
+    # ============================================================
+    pos_pin = models.CharField(
+        max_length=128, blank=True, null=True,
+        help_text="Hashed 4-digit PIN for POS offline unlock."
+    )
+    
+    pos_pin_plain = models.CharField(
+        max_length=4, blank=True, null=True,
+        help_text="Plaintext PIN for admin reveal (less secure)."
+    )
+
     password = models.CharField(
         max_length=128, blank=True,
         help_text="Password for this company-specific login (hashed)."
@@ -351,51 +279,88 @@ class Membership(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Transient field (not saved to DB) - holds raw PIN for display after creation
+    _raw_pin_for_display = None
+
     class Meta:
         db_table = 'rono_memberships'
         ordering = ['-created_at']
         constraints = [
-            models.UniqueConstraint(fields=['user', 'company'], name='unique_user_company_membership'),
+            models.UniqueConstraint(
+                fields=['user', 'company'],
+                name='unique_user_company_membership'
+            ),
         ]
 
     def __str__(self):
         return f"{self.company_username} @ {self.company} ({self.role})"
 
     # ============================================================
-    # PASSWORD HELPERS (per-company password)
+    # PASSWORD HELPERS
     # ============================================================
     def set_password(self, raw_password):
-        """Hash and store the password for THIS company profile."""
         self.password = make_password(raw_password)
 
     def check_password(self, raw_password):
-        """Verify a raw password against this membership's hashed password."""
         if not self.password:
             return False
         return check_password(raw_password, self.password)
 
     # ============================================================
+    # POS PIN HELPERS
+    # ============================================================
+    def set_pos_pin(self, raw_pin):
+        """Hash and set the POS PIN."""
+        self.pos_pin = make_password(raw_pin)
+        self.pos_pin_plain = raw_pin  # Keep plaintext for admin reveal
+
+    def check_pos_pin(self, raw_pin):
+        """Verify a raw PIN against the stored hash."""
+        if not self.pos_pin:
+            return False
+        return check_password(raw_pin, self.pos_pin)
+
+    def generate_unique_pos_pin(self):
+        """
+        Generate a unique 4-digit PIN for this company.
+        Checks against all active memberships in the same company.
+        """
+        for _ in range(100):
+            pin = str(secrets.randbelow(9000) + 1000)  # 1000-9999
+
+            # Check for duplicates
+            is_duplicate = False
+            existing = Membership.objects.filter(
+                company=self.company, is_active=True
+            ).exclude(pk=self.pk if self.pk else 0)
+
+            for m in existing:
+                if m.pos_pin and check_password(pin, m.pos_pin):
+                    is_duplicate = True
+                    break
+
+            if not is_duplicate:
+                return pin
+
+        # Fallback: timestamp-based
+        import time
+        return str(int(time.time()) % 10000).zfill(4)
+
+    # ============================================================
     # USERNAME GENERATION
     # ============================================================
     def generate_company_username(self):
-        """
-        Generates a username like FJ443355.
-        Company Prefix (F) + First Initial (J) + Last Initial (S) + 6 random digits.
-        """
         first_name = self.user.first_name or 'X'
         last_name = self.user.last_name or 'X'
 
         f_initial = first_name[0].upper()
         l_initial = last_name[0].upper()
-
-        # Get Company Prefix (First letter of company name)
         c_prefix = self.company.name[0].upper() if self.company.name else 'C'
 
         while True:
             digits = ''.join(random.choices(string.digits, k=6))
             username = f"{c_prefix}{f_initial}{l_initial}{digits}"
 
-            # Ensure it doesn't exist globally in User model OR Membership model
             if not User.objects.filter(username=username).exists() and \
                not Membership.objects.filter(company_username=username).exists():
                 return username
@@ -404,11 +369,17 @@ class Membership(models.Model):
     # SAVE OVERRIDE
     # ============================================================
     def save(self, *args, **kwargs):
-        # 1. Auto-generate the unique username if it doesn't exist yet
+        # 1. Auto-generate username
         if not self.company_username:
             self.company_username = self.generate_company_username()
 
-        # 2. If this is set as primary, unset all other primary memberships
+        # 2. Auto-generate POS PIN for cashiers
+        if self.role == 'company_cashier' and not self.pos_pin:
+            raw_pin = self.generate_unique_pos_pin()
+            self.set_pos_pin(raw_pin)
+            self._raw_pin_for_display = raw_pin
+
+        # 3. Unset other primary memberships
         if self.is_primary and self.is_active:
             Membership.objects.filter(
                 user=self.user, is_primary=True
@@ -416,12 +387,10 @@ class Membership(models.Model):
 
         super().save(*args, **kwargs)
 
-        # 3. Keep User model in sync when this is the primary membership
+        # 4. Sync User model
         if self.is_primary and self.is_active:
             User.objects.filter(pk=self.user_id).update(
                 company_id=self.company_id,
                 role=self.role,
                 branch_id=self.branch_id,
-                # Do NOT update the global User.username here.
-                # Let the Membership hold the company-specific username.
             )

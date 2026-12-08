@@ -6,6 +6,7 @@
  *  - Assign a local receipt number (e.g., DEV-123456-SALE-1)
  *  - Flush the queue to the server via Session-authenticated API
  *  - Cache products for offline POS usage
+ *  - Store cashier PINs for multi-cashier offline login
  *  - Trigger UI updates on sync status change
  */
 
@@ -31,16 +32,49 @@
         return cookieValue;
     }
 
+    // Helper: SHA-256 hash (for PIN)
+    async function sha256(message) {
+        const msgBuffer = new TextEncoder().encode(message);
+        const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+        const hashArray = Array.from(new Uint8Array(hashBuffer));
+        return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
     // ==========================================
-    // 1. DB SETUP
+    // 1. DYNAMIC DB SETUP & SCHEMA REGISTRY
     // ==========================================
     const db = new Dexie('rono_offline');
-    // NOTE: Bumped to version 3 to fix the schema diff warning when adding 'type'
-    db.version(3).stores({
-        outbox: '++id, client_uuid, status, created_at, type',
-        meta: 'key',
-        products: 'product_code'
-    });
+    
+    // Read the dynamic version injected by Django (fallback to 5 if missing)
+    const dbVersion = parseInt(window.OFFLINE_DB_VERSION || 5, 10);
+    
+    // SCHEMA REGISTRY
+    // When you upgrade to v6, add the 6: { ... } block below.
+    // Dexie requires you to define the schema for EVERY version to ensure safe migrations.
+    const schemas = {
+        4: {
+            outbox: '++id, client_uuid, status, created_at, type',
+            meta: 'key',
+            products: 'product_code'
+        },
+        5: {
+            outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id',
+            meta: 'key',
+            products: 'product_code',
+            cashiers: 'pin_hash, user_id, name, is_active'
+        }
+        // Example future upgrade:
+        // 6: {
+        //     outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, new_col',
+        //     meta: 'key',
+        //     products: 'product_code',
+        //     cashiers: 'pin_hash, user_id, name, is_active',
+        //     shifts: '++id, cashier_id, start_time'
+        // }
+    };
+
+    // Apply the schema dynamically
+    db.version(dbVersion).stores(schemas[dbVersion] || schemas[5]);
 
     const getDeviceId = async () => {
         let deviceId = await db.meta.get('device_id');
@@ -64,7 +98,13 @@
     // 2. PUBLIC API
     // ==========================================
     window.OfflineOutbox = {
-        
+
+        // Expose the DB instance so other pages (like pending-sync.html) can use it
+        db: db,
+
+        // ==========================================
+        // PRODUCTS
+        // ==========================================
         cacheProducts: async function (products) {
             try {
                 await db.products.clear();
@@ -79,44 +119,147 @@
             return await db.products.toArray();
         },
 
+        // ==========================================
+        // CASHIER PIN MANAGEMENT
+        // ==========================================
+
         /**
-         * Queues a sale or order.
-         * @param {Object} payload - The exact JSON you would send to the server.
-         * @param {string} type - 'sale' or 'order'
-         * @returns {Promise<Object>} The offline metadata (uuid, local receipt)
+         * Register a cashier's PIN.
+         * Called after login (online) and after PIN setup.
+         */
+        registerCashier: async function (cashier) {
+            try {
+                const pinHash = await sha256(cashier.pin);
+                await db.cashiers.put({
+                    pin_hash: pinHash,
+                    user_id: cashier.user_id,
+                    name: cashier.name,
+                    role: cashier.role || 'company_cashier',
+                    branch_id: cashier.branch_id || null,
+                    is_active: true,
+                    created_at: new Date().toISOString()
+                });
+                console.log(`[Outbox] Registered cashier: ${cashier.name}`);
+                return pinHash;
+            } catch (err) {
+                console.error('[Outbox] Failed to register cashier:', err);
+                throw err;
+            }
+        },
+
+        /**
+         * Verify a PIN. Returns the cashier record if valid, null otherwise.
+         */
+        verifyPin: async function (pin) {
+            try {
+                const pinHash = await sha256(pin);
+                const cashier = await db.cashiers.get(pinHash);
+                if (cashier && cashier.is_active) {
+                    // Store the active cashier's PIN hash in meta
+                    await db.meta.put({ key: 'active_cashier_pin', value: pinHash });
+                    console.log(`[Outbox] Unlocked by: ${cashier.name}`);
+                    return cashier;
+                }
+                return null;
+            } catch (err) {
+                console.error('[Outbox] Failed to verify PIN:', err);
+                return null;
+            }
+        },
+
+        /**
+         * Get the currently unlocked cashier.
+         */
+        getActiveCashier: async function () {
+            try {
+                const meta = await db.meta.get('active_cashier_pin');
+                if (!meta || !meta.value) return null;
+                return await db.cashiers.get(meta.value);
+            } catch (err) {
+                console.error('[Outbox] Failed to get active cashier:', err);
+                return null;
+            }
+        },
+
+        /**
+         * Lock the terminal (clear the active cashier).
+         */
+        lockTerminal: async function () {
+            try {
+                await db.meta.delete('active_cashier_pin');
+                console.log('[Outbox] Terminal locked');
+                return true;
+            } catch (err) {
+                console.error('[Outbox] Failed to lock terminal:', err);
+                return false;
+            }
+        },
+
+        /**
+         * List all registered cashiers (for admin view).
+         */
+        listCashiers: async function () {
+            return await db.cashiers.where('is_active').equals(1).toArray();
+        },
+
+        /**
+         * Deactivate a cashier (when they leave the company).
+         */
+        deactivateCashier: async function (pinHash) {
+            const cashier = await db.cashiers.get(pinHash);
+            if (cashier) {
+                cashier.is_active = false;
+                await db.cashiers.put(cashier);
+                return true;
+            }
+            return false;
+        },
+
+        // ==========================================
+        // SALES / ORDERS
+        // ==========================================
+
+        /**
+         * Queues a sale or order with the active cashier's PIN attached.
          */
         queueSale: async function (payload, type = 'sale') {
             const deviceId = await getDeviceId();
-            
-            // Use 'ORD' for orders and 'SALE' for sales in the receipt number
             const prefix = type === 'order' ? 'ORD' : 'SALE';
             const counter = await getNextLocalCounter(prefix);
             const localReceipt = `${deviceId}-${prefix}-${counter}`;
-            
             const clientUuid = crypto.randomUUID();
+
+            // Get the active cashier's PIN hash (attribution)
+            const activeCashier = await window.OfflineOutbox.getActiveCashier();
+            const cashierPinId = activeCashier ? activeCashier.pin_hash : null;
+            const cashierName = activeCashier ? activeCashier.name : 'Unknown';
 
             const record = {
                 client_uuid: clientUuid,
                 local_receipt_number: localReceipt,
                 payload: payload,
                 type: type,
+                cashier_pin_id: cashierPinId,
+                cashier_name: cashierName,
                 status: 'pending',
                 created_at: new Date().toISOString(),
                 retries: 0
             };
 
             const id = await db.outbox.add(record);
-            
-            // Fire and forget a sync attempt in the background
             window.OfflineOutbox.flushOutbox();
 
             return {
                 id: id,
                 client_uuid: clientUuid,
-                local_receipt_number: localReceipt
+                local_receipt_number: localReceipt,
+                cashier_name: cashierName
             };
         },
 
+        // ==========================================
+        // SYNC
+        // ==========================================
         flushOutbox: async function () {
             if (!navigator.onLine) return;
 
@@ -129,12 +272,10 @@
 
             for (const item of pending) {
                 try {
-                    // Route to the correct endpoint based on the type
                     const endpoint = item.type === 'order' 
                         ? '/api/epa_shop/orders/sync/' 
                         : '/api/epa_shop/sales/sync/';
                     
-                    // Build base payload
                     let syncPayload = {
                         client_uuid: item.client_uuid,
                         local_receipt_number: item.local_receipt_number,
@@ -145,6 +286,9 @@
                         customer_email: item.payload.customer_email || '',
                         payment_method: item.payload.payment_method || 'cash',
                         payment_reference: item.payload.payment_reference || null,
+                        // NEW: attach cashier PIN for attribution
+                        cashier_pin_id: item.cashier_pin_id || null,
+                        cashier_name: item.cashier_name || null,
                         items: item.payload.items.map(i => ({
                             product_kind: i.product_kind || 'accessory',
                             product_code: i.product_code,
@@ -154,7 +298,6 @@
                         }))
                     };
 
-                    // Add specific fields based on type
                     if (item.type === 'order') {
                         syncPayload.payment_mode = item.payload.payment_mode || 'now';
                     } else {
@@ -163,7 +306,7 @@
 
                     const res = await fetch(endpoint, {
                         method: 'POST',
-                        credentials: 'same-origin', // Send session cookie
+                        credentials: 'same-origin',
                         headers: {
                             'Content-Type': 'application/json',
                             'X-CSRFToken': csrfToken
@@ -185,7 +328,6 @@
                             detail: { local: item.local_receipt_number, server: data.company_sale_id }
                         }));
                     } else if (res.status >= 400 && res.status < 500) {
-                        // Permanent failure (e.g., product deleted, validation error)
                         const errText = await res.text();
                         await db.outbox.update(item.id, {
                             status: 'failed',
@@ -193,20 +335,17 @@
                         });
                         console.error(`[Outbox] Failed permanently: ${item.local_receipt_number}`, errText);
                     } else {
-                        // Server error (500) - retry later
                         await db.outbox.update(item.id, {
                             retries: item.retries + 1
                         });
                     }
                 } catch (err) {
-                    // Network error — retry later
                     await db.outbox.update(item.id, {
                         retries: item.retries + 1
                     });
                 }
             }
 
-            // Notify UI of the updated pending count
             document.dispatchEvent(new Event('outbox:updated'));
         },
 
@@ -229,7 +368,6 @@
         }
     });
 
-    // Fallback: try every 60 seconds while the tab is open
     setInterval(() => {
         window.OfflineOutbox.flushOutbox();
     }, 60000);

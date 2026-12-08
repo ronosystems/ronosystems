@@ -843,5 +843,16 @@ def label_print_html(request, kind):
 
 
 
+from django.shortcuts import render
+from django.contrib.auth.decorators import login_required
 
+@login_required
+def offline_price_checker(request):
+    """
+    A static page that loads even when offline.
+    It reads products from the Dexie cache (offline_outbox.js).
+    """
+    return render(request, 'epa_shop/offline_price_checker.html')
+
+    
     

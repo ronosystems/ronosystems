@@ -7,7 +7,7 @@
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2><i class="fas fa-cloud-upload-alt text-warning"></i> Pending Offline Records</h2>
         <div>
-            <button class="btn btn-primary" onclick="window.OfflineOutbox.flushOutbox()">
+            <button class="btn btn-primary" onclick="forceSyncAll()">
                 <i class="fas fa-sync"></i> Force Sync All
             </button>
             <a href="{% url 'epa_shop:epa-pos' %}" class="btn btn-secondary">
@@ -59,20 +59,17 @@
     async function loadPendingSales() {
         const tbody = document.getElementById('pendingSalesBody');
         
-        if (typeof Dexie === 'undefined') {
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger"><b>Error:</b> Dexie.js is not loaded. Check your internet connection or refresh the page.</td></tr>';
+        // Verify the global DB instance is ready (initialized by offline_outbox.js)
+        if (!window.OfflineOutbox || !window.OfflineOutbox.db) {
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger"><b>Error:</b> Offline database is not initialized. Refresh the page.</td></tr>';
             return;
         }
 
         try {
-            // Connect to the database with version 3
-            const db = new Dexie('rono_offline');
-            db.version(3).stores({
-                outbox: '++id, client_uuid, status, created_at, type',
-                meta: 'key',
-                products: 'product_code'
-            });
-
+            // Use the globally initialized DB instead of creating a new one
+            const db = window.OfflineOutbox.db;
+            
+            // Dexie stores the most recent records first
             const sales = await db.outbox.orderBy('created_at').reverse().toArray();
 
             if (sales.length === 0) {
@@ -156,7 +153,8 @@
         }
         
         try {
-            const db = new Dexie('rono_offline');
+            // Use the global DB instance here too
+            const db = window.OfflineOutbox.db;
             await db.outbox.delete(Number(id));
             loadPendingSales();
             if (typeof updateSyncBadge === 'function') {
@@ -168,7 +166,7 @@
     }
 
     async function viewError(id) {
-        const db = new Dexie('rono_offline');
+        const db = window.OfflineOutbox.db;
         const record = await db.outbox.get(Number(id));
         if (record && record.error) {
             alert(`Error syncing ${record.local_receipt_number}:\n\n${record.error}`);

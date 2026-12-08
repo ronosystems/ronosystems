@@ -1100,6 +1100,18 @@ def super_admin_dashboard(request):
     return render(request, 'superadmin/super_dashboard.html', context)
 
 
+
+
+# ============================================
+# ROLE CONFIGURATION (Single source of truth)
+# ============================================
+# Only this list needs to be updated when new POS-like roles are added.
+# No other file should hardcode these role names.
+POS_ROLES = {
+    'company_cashier',
+    # Add more if needed: 'shop_assistant', 'pos_operator', etc.
+}
+
 @login_required
 def dashboard_router(request):
     from apps.companies.context_processors import _get_effective_company, _is_super_admin
@@ -1108,7 +1120,6 @@ def dashboard_router(request):
 
     # 0. SUPER ADMIN -> dashboard yake mwenyewe
     if _is_super_admin(user):
-        # Kama yuko kwenye Support Mode, mpeleke kwenye dashboard ya hiyo company
         if request.session.get('support_mode'):
             support_id = request.session.get('viewing_company_id') or request.session.get('support_company_id')
             if support_id:
@@ -1120,48 +1131,32 @@ def dashboard_router(request):
                     url_name = (bt.value.get('integration') or {}).get('web_dashboard_url_name') if bt else None
                     if url_name:
                         return redirect(url_name)
-        # Sio support mode -> super admin dashboard
         return redirect('super-admin-dashboard')
 
-    # 1. CUSTOMER LOGIC - kwa Membership, sio user.role
-    # Memberships zote active za huyu user
-    _all_m = list(user.memberships.filter(is_active=True).select_related('company'))
+    # 1. Determine effective company and role (SOURCE OF TRUTH: tenant/membership)
+    _tenant = getattr(request, 'company', None)
     _eff_company = _get_effective_company(request)
+    _all_m = list(user.memberships.filter(is_active=True).select_related('company'))
 
-    # Kama ana Membership 1 tu na ni customer -> nenda moja kwa moja, hakuna selection
-    if len(_all_m) == 1 and _all_m[0].role == 'customer':
-        return redirect('customers:dashboard')
-
-    # Kama ana Memberships > 1 na current company ni customer -> selection page kwanza
-    # (maana hajachagua bado ni company gani anaingia kama customer)
-    if len(_all_m) > 1:
-        _eff_role = getattr(user, 'role', None)
-        if _eff_company:
-            _mm = next((m for m in _all_m if m.company_id == _eff_company.id), None)
-            if _mm and _mm.role:
-                _eff_role = _mm.role
-        if _eff_role == 'customer' and not request.session.get('current_tenant_id'):
-            return redirect('companies:company-list')  # <-- Selection Page yako
-
-    # Fallback: kama effective company ni customer (kama ilivyokuwa)
+    # 2. Determine the effective role for the current company
     _eff_role = getattr(user, 'role', None)
-    if _eff_company:
-        _mm = next((m for m in _all_m if m.company_id == _eff_company.id), None)
+    _active_company = _tenant or _eff_company
+    if _active_company:
+        _mm = next((m for m in _all_m if m.company_id == _active_company.id), None)
         if _mm and _mm.role:
             _eff_role = _mm.role
+
+    # 3. POS Roles -> Offline Price Checker (Dynamic via POS_ROLES)
+    if _eff_role in POS_ROLES:
+        return redirect('epa_shop:offline_price_checker')
+
+    # 4. Customer logic (membership-aware)
     if _eff_role == 'customer':
         return redirect('customers:dashboard')
 
-    # 2. Pata company - SOURCE OF TRUTH: tenant (domain) / support mode / session
-    #    SIO user.company (ni ya zamani, haibadiliki uki-switch)
-    # RULE: Subdomain / custom domain (fieldmax.localhost, kalwal.localhost)
-    #       tayari inajua company - KAMWE usirudi company-list hapa.
-    #       company-list ni kwa SYSTEM DOMAIN pekee (localhost:8000 / ronosystems.onrender.com)
-    _tenant = getattr(request, 'company', None)
+    # 5. Tenant (domain) - source of truth
     if _tenant:
-        # Tenant ipo - tumia hiyo moja kwa moja, usiangalie session/memberships tena
-        company = _tenant
-        slug = getattr(company, 'business_type_slug', None)
+        slug = getattr(_tenant, 'business_type_slug', None)
         bt = BusinessTypeEnum.get_by_slug(slug) if slug else None
         integration = bt.value.get('integration') if bt else None
         url_name = (integration or {}).get('web_dashboard_url_name')
@@ -1169,33 +1164,23 @@ def dashboard_router(request):
             return redirect(url_name)
         return redirect('epa_shop:web-dashboard')
 
-    company = _get_effective_company(request)
+    # 6. Fallback to effective company
+    if _eff_company:
+        slug = getattr(_eff_company, 'business_type_slug', None)
+        bt = BusinessTypeEnum.get_by_slug(slug) if slug else None
+        integration = bt.value.get('integration') if bt else None
+        url_name = (integration or {}).get('web_dashboard_url_name')
+        if url_name:
+            return redirect(url_name)
+        return redirect('epa_shop:web-dashboard')
 
-    # Fallback tu kama tenant haipo
-    if not company:
-        company = getattr(user, 'company', None)
-    if not company:
-        company_id = (
-            request.session.get('current_tenant_id')
-            or request.session.get('current_company_id')
-            or request.session.get('company_id')
-        )
-        if company_id:
-            from apps.companies.models import Company
-            company = Company.objects.filter(id=company_id).first()
-
-    if not company:
-        # Hapa tenant haipo = system domain tu ndiyo inafika hapa
+    # 7. Last fallback: system domain
+    if not _active_company:
         return redirect('companies:company-list')
 
-    # 3. business_type ni FK -> tumia slug
-    slug = getattr(company, 'business_type_slug', None)
-    bt = BusinessTypeEnum.get_by_slug(slug) if slug else None
-    integration = bt.value.get('integration') if bt else None
-    url_name = (integration or {}).get('web_dashboard_url_name')
-
-    if url_name:
-        return redirect(url_name)
-
-    # 4. Fallback
     return redirect('epa_shop:web-dashboard')
+
+
+
+
+    

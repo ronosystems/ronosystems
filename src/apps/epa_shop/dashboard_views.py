@@ -119,9 +119,17 @@ def _payment_totals(qs):
 # ============================================
 # EPA DASHBOARD
 # ============================================
-
 @login_required
 def epa_dashboard(request):
+    # ============================================
+    # REDIRECT CASHIERS TO OFFLINE PRICE CHECKER
+    # ============================================
+    # Cashiers should never see the Admin dashboard.
+    # They must always go to the Price Checker.
+    if request.user.role == 'company_cashier':
+        return redirect('epa_shop:offline_price_checker')
+
+
     # CUSTOMER hapaswi kuwa hapa - EPA ni ya staff tu. Mpeleke Customer Dashboard.
     # Tumia Membership.role wa hii company, sio user.role (ni chairperson wa KALWAL)
     try:

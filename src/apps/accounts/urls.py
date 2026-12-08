@@ -158,6 +158,7 @@ urlpatterns = [
     path('staff/<int:membership_id>/delete/',   staff_views.staff_delete,        name='staff-delete'),
     path('staff/<int:membership_id>/toggle/',   staff_views.staff_toggle_status, name='staff-toggle'),
     path('staff/<int:membership_id>/resend-invite/', staff_views.staff_resend_invite, name='staff-resend-invite'),
+    path('staff/<int:membership_id>/reset-pin/',     staff_views.staff_reset_pin,     name='staff-reset-pin'),
 
     # ---------- Super Admin - Global users (HTML) ----------
     path('manage/users/',                           users_views.user_list,             name='user-list'),

@@ -1,4 +1,5 @@
 from django.urls import path
+from . import views
 from . import pending_sync_views
 from . import storefront
 from . import dashboard_views
@@ -13,12 +14,14 @@ from . import orders_views
 
 
 
+
 app_name = 'epa_shop'
 
 
 
 urlpatterns = [
     path('pending-sync/', pending_sync_views.pending_sync_page, name='pending-sync'),
+    path('offline-price-checker/', views.offline_price_checker, name='offline_price_checker'),
     path('', storefront.epa_storefront, name='epa-storefront'),
     path('shop/product/<str:product_code>/', storefront.public_product_detail, name='public-product-detail'),
     path('dashboard/', dashboard_views.epa_dashboard, name='web-dashboard'),

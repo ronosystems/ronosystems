@@ -4,6 +4,7 @@ const CACHE_NAME = typeof CACHE_VERSION !== 'undefined' ? CACHE_VERSION : 'RSApp
 const CORE_ASSETS = [
     '/',
     '/offline/',
+    '/offline-price-checker/', 
     '/epa_shop/pos/',
     '/epa_shop/orders/create/',
     '/epa_shop/pending-sync/',

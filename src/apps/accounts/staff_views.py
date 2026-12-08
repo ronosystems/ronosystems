@@ -23,23 +23,17 @@ from .models import User, Membership
 # DOMAIN / RESET LINK HELPERS
 # ============================================
 # PRIORITY:
-# 1. Company custom domain verified -> example.shop (inashinda kila kitu)
+# 1. Company custom domain verified -> example.shop
 # 2. Current request domain -> kama uko example.shop, tumia example.shop
-#    kama uko ronosystems.onrender.com, tumia ronosystems.onrender.com
 # 3. MUHIMU: Usiwahi tengeneza {subdomain}.ronosystems.onrender.com
-#    Certificate ya *.onrender.com haifuniki nested subdomain -> ERR_SSL_VERSION_OR_CIPHER_MISMATCH
 
 def _get_reset_link(request, company, uid, token):
-    # 1. PRIORITY: Custom domain ya company
     custom = getattr(company, 'custom_domain', None)
     verified = getattr(company, 'domain_verified', False)
     if custom and verified:
         host = custom.strip().replace('http://', '').replace('https://', '').strip('/')
     else:
-        # 2. FALLBACK: Current request domain
         host = request.get_host()
-        # Safety: nested onrender subdomain inavunja SSL
-        # example.ronosystems.onrender.com -> tumia ronosystems.onrender.com
         if host.endswith('.onrender.com') and host.count('.') > 2:
             host = getattr(settings, 'SYSTEM_DOMAIN', 'ronosystems.onrender.com')
             host = host.replace('http://', '').replace('https://', '').strip('/')
@@ -56,7 +50,6 @@ def _get_reset_link(request, company, uid, token):
 def _send_invite_email(request, company, membership, user, first_name, email, is_new_user):
     """
     Tuma invite email. Inarudisha (success, error_message).
-    Helper moja inayotumika na staff_create na staff_resend_invite.
     """
     try:
         uid = urlsafe_base64_encode(force_bytes(user.pk))
@@ -96,23 +89,14 @@ def _send_invite_email(request, company, membership, user, first_name, email, is
 def staff_list(request):
     """
     READ: List all staff members for the active company.
-
-    Customer sio staff - ana page yake ya Customers.
-    Kwa hiyo Customer / Guest / Super Admin hawaonekani hapa,
-    hata kama wana Membership kwenye hii company.
     """
     company, is_viewing_company = get_active_company(request)
     if not company:
         messages.error(request, "No active company selected.")
         return redirect('/dashboard/')
 
-    # Roles ambazo sio staff - ziko na page zao wenyewe
     NON_STAFF_ROLES = ['customer', 'guest', 'super_admin']
 
-    # Get all active memberships for this company
-    # 1. Ondoa Membership zenye role ya customer/guest
-    # 2. Ondoa pia kama User mwenyewe ni customer (kwa usalama, kama
-    #    Membership role ilikuwa company_staff lakini User.role ni customer)
     memberships = Membership.objects.filter(
         company=company, is_active=True
     ).exclude(
@@ -121,7 +105,6 @@ def staff_list(request):
         user__role__in=NON_STAFF_ROLES
     ).select_related('user', 'branch').order_by('-created_at')
 
-    # Search functionality
     query = request.GET.get('q', '').strip()
     if query:
         memberships = memberships.filter(
@@ -149,6 +132,7 @@ def staff_create(request):
     """
     CREATE: Add a new member to the company.
     Sends an email invite with the generated username.
+    Auto-generates a POS PIN for cashiers and displays it once.
     """
     company, _ = get_active_company(request)
     if not company:
@@ -199,7 +183,7 @@ def staff_create(request):
                     user = User.objects.create_user(
                         email=email,
                         username=email,
-                        password=get_random_string(32),   # unusable; they must reset
+                        password=get_random_string(32),
                         first_name=first_name,
                         last_name=last_name,
                         phone=phone,
@@ -210,7 +194,7 @@ def staff_create(request):
                     messages.warning(request, f"{first_name} is already a member of {company.name}.")
                     return redirect('accounts:staff-list')
 
-                # 2. Create the Membership (auto-generates company_username)
+                # 2. Create the Membership (auto-generates company_username + POS PIN for cashiers)
                 membership = Membership.objects.create(
                     user=user,
                     company=company,
@@ -219,8 +203,7 @@ def staff_create(request):
                     is_active=True,
                 )
 
-                # 👇 CRITICAL FIX: Sync branch + role to the User model
-                #    so filters like request.user.branch work in sale_views etc.
+                # 3. Sync branch + role to the User model
                 user.branch = branch
                 user.role = role
                 user.save(update_fields=['branch', 'role'])
@@ -229,23 +212,45 @@ def staff_create(request):
                     membership.is_primary = True
                     membership.save(update_fields=['is_primary'])
 
-            # 3. Send the Invite Email (outside the DB transaction so a slow
-            #    SMTP call doesn't hold locks / delay rollback on failure)
+            # 4. Send the Invite Email
             success, err = _send_invite_email(
                 request, company, membership, user, first_name, email, is_new_user
             )
-            if success:
-                messages.success(
-                    request,
-                    f"✅ {first_name} added to {company.name}. "
-                    f"An invitation email has been sent to {email}."
-                )
+
+            # 5. Show success + POS PIN (if cashier)
+            if role == 'company_cashier':
+                raw_pin = getattr(membership, '_raw_pin_for_display', None)
+                if raw_pin:
+                    messages.success(
+                        request,
+                        f"✅ {first_name} added as Cashier. "
+                        f"POS PIN: <strong style='font-size: 1.4rem; letter-spacing: 4px; color: #fc5c00;'>{raw_pin}</strong> "
+                        f"<br><small>Write this down and give it to the cashier. "
+                        f"It will NOT be shown again. If lost, contact IT to reset.</small>"
+                    )
+                else:
+                    messages.success(request, f"✅ {first_name} added as Cashier.")
             else:
+                if success:
+                    messages.success(
+                        request,
+                        f"✅ {first_name} added to {company.name}. "
+                        f"An invitation email has been sent to {email}."
+                    )
+                else:
+                    messages.warning(
+                        request,
+                        f"✅ {first_name} added to {company.name}. "
+                        f"However, the email failed to send ({err}). "
+                        f"Please give them their username: {membership.company_username}"
+                    )
+
+            # If PIN was shown, add email warning if email failed
+            if role == 'company_cashier' and not success:
                 messages.warning(
                     request,
-                    f"✅ {first_name} added to {company.name}. "
-                    f"However, the email failed to send ({err}). "
-                    f"Please give them their username: {membership.company_username}"
+                    f"⚠️ Email invite failed to send ({err}). "
+                    f"Give the cashier their username: {membership.company_username}."
                 )
 
             return redirect('accounts:staff-list')
@@ -265,7 +270,6 @@ def staff_create(request):
 def staff_resend_invite(request, membership_id):
     """
     Resend the invitation / password-reset email for an existing membership.
-    Generates a fresh token so the recipient can set a new password.
     """
     company, _ = get_active_company(request)
     if not company:
@@ -277,7 +281,6 @@ def staff_resend_invite(request, membership_id):
     )
     user = membership.user
 
-    # POST-only for safety, even though it's idempotent
     if request.method != 'POST':
         return redirect('accounts:staff-list')
 
@@ -307,6 +310,8 @@ def staff_resend_invite(request, membership_id):
 def staff_edit(request, membership_id):
     """
     UPDATE: Edit an existing staff member's details.
+    If the role changes to 'company_cashier' and no PIN exists,
+    a PIN is generated and displayed.
     """
     company, _ = get_active_company(request)
     membership = get_object_or_404(Membership, id=membership_id, company=company)
@@ -343,20 +348,36 @@ def staff_edit(request, membership_id):
                 if branch_id:
                     new_branch = Branch.objects.filter(id=branch_id, company=company).first()
                     membership.branch = new_branch
-                    # 👇 CRITICAL FIX: Sync the User model's branch
                     user.branch = new_branch
                 else:
                     membership.branch = None
                     user.branch = None
 
-                # 👇 CRITICAL FIX: Sync role too
                 user.role = role
-
                 user.save()
                 membership.save()
 
+            # Show PIN if role is cashier and PIN exists
+            if role == 'company_cashier':
+                # If it was auto-generated during save (from role change)
+                raw_pin = getattr(membership, '_raw_pin_for_display', None)
+                if raw_pin:
+                    messages.success(
+                        request,
+                        f"✅ {user.full_name} updated as Cashier. "
+                        f"NEW POS PIN: <strong style='font-size: 1.4rem; letter-spacing: 4px; color: #fc5c00;'>{raw_pin}</strong> "
+                        f"<br><small>Write this down. It will NOT be shown again.</small>"
+                    )
+                else:
+                    messages.success(
+                        request,
+                        f"✅ {user.full_name} updated. "
+                        f"Their existing POS PIN has been kept."
+                    )
+            else:
                 messages.success(request, f"Successfully updated {user.full_name}.")
-                return redirect('accounts:staff-list')
+
+            return redirect('accounts:staff-list')
         except Exception as e:
             messages.error(request, f"Error updating staff: {str(e)}")
 
@@ -377,9 +398,6 @@ def staff_edit(request, membership_id):
 
 @login_required
 def staff_detail(request, membership_id):
-    """
-    READ: View details of a single staff member.
-    """
     company, _ = get_active_company(request)
     membership = get_object_or_404(Membership, id=membership_id, company=company)
 
@@ -396,26 +414,18 @@ def staff_detail(request, membership_id):
 
 @login_required
 def staff_delete(request, membership_id):
-    """
-    DELETE: Remove a staff member from THIS company.
-    Does not delete the global User account (so they can still log into other companies).
-    """
     company, _ = get_active_company(request)
     membership = get_object_or_404(Membership, id=membership_id, company=company)
 
-    # Prevent the company admin from deleting themselves
     if membership.user == request.user:
         messages.error(request, "You cannot remove yourself from the company.")
         return redirect('accounts:staff-list')
 
     if request.method == 'POST':
         user_name = membership.user.full_name
-        # Deactivate membership instead of hard deleting (preserves transaction history)
         membership.is_active = False
         membership.save()
-
         messages.success(request, f"{user_name} has been removed from {company.name}.")
-
         return redirect('accounts:staff-list')
 
     return render(request, 'accounts/staff_confirm_delete.html', {
@@ -430,9 +440,6 @@ def staff_delete(request, membership_id):
 
 @login_required
 def staff_toggle_status(request, membership_id):
-    """
-    UPDATE: Toggle staff active/inactive status (Soft ban).
-    """
     company, _ = get_active_company(request)
     membership = get_object_or_404(Membership, id=membership_id, company=company)
 
@@ -446,5 +453,42 @@ def staff_toggle_status(request, membership_id):
 
         status_text = "activated" if membership.is_active else "deactivated"
         messages.success(request, f"{membership.user.full_name} has been {status_text}.")
+
+    return redirect('accounts:staff-list')
+
+
+# ============================================
+# STAFF RESET POS PIN (Admin Only)
+# ============================================
+
+@login_required
+def staff_reset_pin(request, membership_id):
+    """
+    Reset a cashier's POS PIN. Generates a new unique PIN and displays it once.
+    """
+    company, _ = get_active_company(request)
+    membership = get_object_or_404(Membership, id=membership_id, company=company)
+
+    if membership.role != 'company_cashier':
+        messages.error(request, "Only cashiers have a POS PIN.")
+        return redirect('accounts:staff-list')
+
+    if request.method != 'POST':
+        return redirect('accounts:staff-list')
+
+    # Clear existing PIN and regenerate
+    membership.pos_pin = None
+    membership.save()  # save() auto-generates a new PIN
+
+    raw_pin = getattr(membership, '_raw_pin_for_display', None)
+    if raw_pin:
+        messages.success(
+            request,
+            f"🔑 POS PIN for {membership.user.full_name} has been reset. "
+            f"NEW PIN: <strong style='font-size: 1.4rem; letter-spacing: 4px; color: #fc5c00;'>{raw_pin}</strong> "
+            f"<br><small>Give this to the cashier. The old PIN no longer works.</small>"
+        )
+    else:
+        messages.error(request, "Failed to regenerate PIN. Please try again.")
 
     return redirect('accounts:staff-list')

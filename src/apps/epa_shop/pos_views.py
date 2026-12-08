@@ -29,6 +29,43 @@ def get_pos_tax_config(company):
         return False, 0.0
 
 
+
+@login_required
+def pos_verify_pin(request):
+    """API endpoint to verify POS PIN via server"""
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Invalid request method'}, status=405)
+    
+    try:
+        data = json.loads(request.body)
+        pin = data.get('pin', '').strip()
+        
+        company, _ = get_active_company(request)
+        if not company:
+            return JsonResponse({'success': False, 'error': 'No company active.'}, status=400)
+
+        membership = request.user.get_membership_for_company(company)
+        
+        if not membership or not membership.pos_pin:
+            return JsonResponse({'success': False, 'error': 'No PIN configured for this account.'}, status=400)
+            
+        # 1. Try standard Django hash check
+        if membership.check_pos_pin(pin):
+            return JsonResponse({'success': True, 'message': 'PIN verified.'})
+            
+        # 2. Fallback: If the DB accidentally saved the raw PIN (e.g. '7600')
+        if membership.pos_pin == pin or membership.pos_pin_plain == pin:
+            # Auto-heal the database by hashing it properly for next time
+            membership.set_pos_pin(pin)
+            membership.save(update_fields=['pos_pin', 'pos_pin_plain'])
+            return JsonResponse({'success': True, 'message': 'PIN verified (and secured).'})
+            
+        return JsonResponse({'success': False, 'error': 'Invalid PIN. Please try again.'}, status=403)
+            
+    except Exception as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+
+
 @login_required
 def pos_dashboard(request):
     """Point of Sale Dashboard"""
@@ -41,6 +78,9 @@ def pos_dashboard(request):
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
 
+    # ============================================
+    # 1. BRANCH LOGIC (Restored)
+    # ============================================
     if is_viewing_company:
         branches = Branch.objects.filter(company=company, is_active=True)
         user_branch = None
@@ -63,19 +103,50 @@ def pos_dashboard(request):
     company_settings = get_company_settings(company)
     receipt_settings = company_settings.get('receipt', {})
 
+    # ============================================
+    # 2. POS PIN GATE LOGIC (Fixed)
+    # ============================================
+    membership = request.user.get_membership_for_company(company)
+    has_pin = bool(membership and membership.pos_pin)
+
+    is_cashier = (request.user.role == 'company_cashier')
+
+    require_pos_pin = bool(
+        is_cashier
+        and has_pin
+        and not is_viewing_company
+    )
+
+    if is_cashier and not is_viewing_company and not has_pin:
+        messages.warning(
+            request,
+            'Your POS PIN is not configured. Ask your administrator to set it '
+            'before using the Point of Sale.'
+        )
+
+    pos_pin_hash = (membership.pos_pin if require_pos_pin else '')
+
+    # ============================================
+    # 3. CONTEXT
+    # ============================================
     context = {
         'company': company,
-        'branches': branches,
+        'branches': branches,           # <--- Now defined
+        'user_branch': user_branch,     # <--- Now defined
         'page_title': 'Point of Sale',
         'page_subtitle': 'Process customer sales',
         'user_role': request.user.role,
-        'user_branch': user_branch,
         'is_viewing_company': is_viewing_company,
         'support_mode': is_viewing_company,
         'enable_tax': enable_tax,
         'tax_rate': tax_rate,
         'auto_print': receipt_settings.get('auto_print', False),
+
+        # >>> POS PIN gate <<<
+        'require_pos_pin': require_pos_pin,
+        'pos_pin_hash': pos_pin_hash,
     }
+    
     return render(request, 'epa_shop/pos.html', context)
 
 
@@ -139,6 +210,7 @@ def pos_search_products(request):
                 'model': phone.model,
                 'category': 'Phone',
                 'price': float(phone.selling_price),
+                'best_price': float(phone.best_price) if phone.best_price else 0, 
                 'stock': len(units_list),
                 'units': [{'identifier': u.identifier, 'status': u.status} for u in units_list],
                 'image': phone.image_url,
@@ -182,6 +254,7 @@ def pos_search_products(request):
                 'model': item.model_number,
                 'category': 'Electronics',
                 'price': float(item.selling_price),
+                'best_price': float(item.best_price) if item.best_price else 0,
                 'stock': len(units_list),
                 'units': [{'identifier': u.identifier, 'status': u.status} for u in units_list],
                 'image': item.image_url,
@@ -230,6 +303,7 @@ def pos_search_products(request):
                 'model': item.model,
                 'category': 'Accessories',
                 'price': float(item.selling_price),
+                'best_price': float(item.best_price) if item.best_price else 0,
                 'stock': display_stock,
                 'units': [],
                 'image': item.image_url,
@@ -310,7 +384,7 @@ def pos_search_barcode(request):
                 'brand': p.brand,
                 'model': p.model,
                 'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else None,
+                'best_price': float(p.best_price) if p.best_price else 0,
                 'stock': stock_qs.count(),
                 'branch_id': u.branch_id,
                 'specs': {
@@ -345,7 +419,7 @@ def pos_search_barcode(request):
                 'brand': p.brand,
                 'model': p.model,
                 'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else None,
+                'best_price': float(p.best_price) if p.best_price else 0,
                 'stock': branch_stock,
                 'branch_id': None,
                 'specs': {
@@ -380,7 +454,7 @@ def pos_search_barcode(request):
                 'brand': p.brand,
                 'model': p.model,
                 'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else None,
+                'best_price': float(p.best_price) if p.best_price else 0,
                 'stock': branch_stock,
                 'branch_id': None,
                 'specs': {
@@ -427,7 +501,7 @@ def pos_search_barcode(request):
                 'brand': p.brand,
                 'model': p.model_number,
                 'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else None,
+                'best_price': float(p.best_price) if p.best_price else 0,
                 'stock': stock_qs.count(),
                 'branch_id': u.branch_id,
                 'specs': {
@@ -461,7 +535,7 @@ def pos_search_barcode(request):
                 'brand': p.brand,
                 'model': p.model_number,
                 'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else None,
+                'best_price': float(p.best_price) if p.best_price else 0,
                 'stock': branch_stock,
                 'branch_id': None,
                 'specs': {
@@ -495,7 +569,7 @@ def pos_search_barcode(request):
                 'brand': p.brand,
                 'model': p.model_number,
                 'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else None,
+                'best_price': float(p.best_price) if p.best_price else 0 ,
                 'stock': branch_stock,
                 'branch_id': None,
                 'specs': {
@@ -552,7 +626,7 @@ def pos_search_barcode(request):
                 'brand': a.brand,
                 'model': a.model,
                 'price': float(a.selling_price),
-                'best_price': float(a.best_price) if a.best_price else None,
+                'best_price': float(a.best_price) if a.best_price else 0,
                 'stock': display_stock,
                 'branch_id': None,
                 'specs': {
@@ -629,6 +703,7 @@ def pos_search_imei(request):
                 'model': unit.phone.model,
                 'category': 'Phone',
                 'price': float(unit.phone.selling_price),
+                'best_price': float(unit.phone.best_price) if unit.phone.best_price else 0,
                 'unit_type': 'IMEI',
                 'specs': f"RAM: {unit.phone.ram} | ROM: {unit.phone.storage_capacity}" if unit.phone.ram and unit.phone.storage_capacity else ''
             })
@@ -650,6 +725,7 @@ def pos_search_imei(request):
                 'model': unit.electronic.model_number,
                 'category': 'Electronics',
                 'price': float(unit.electronic.selling_price),
+                'best_price': float(unit.electronic.best_price) if unit.electronic.best_price else 0,
                 'unit_type': 'Serial',
                 'specs': f"RAM: {unit.electronic.ram} | Storage: {unit.electronic.storage}" if unit.electronic.ram and unit.electronic.storage else ''
             })

@@ -344,7 +344,38 @@
         .top-navbar .user-profile .user-role { font-size: 0.7rem; color: rgba(255,255,255,0.8); }
 
         /* ============================================
-           OFFLINE SYNC BADGE (NEW)
+           ONLINE / OFFLINE STATUS INDICATOR
+        ============================================ */
+        .network-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 700;
+            border: 2px solid #000;
+            margin-right: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            transition: all 0.3s;
+            cursor: default;
+        }
+        .network-status.online {
+            background: #28a745;
+            color: #fff;
+            box-shadow: 0 0 10px rgba(40, 167, 69, 0.4);
+        }
+        .network-status.offline {
+            background: #dc3545;
+            color: #fff;
+            animation: badgePulse 2s infinite;
+            box-shadow: 0 0 10px rgba(220, 53, 69, 0.5);
+        }
+        .network-status i { font-size: 13px; }
+
+        /* ============================================
+           OFFLINE SYNC BADGE
         ============================================ */
         .sync-badge {
             background: #f59e0b;
@@ -455,6 +486,7 @@
         .app-msg-icon.kind-error   { background: #f8d7da; color: #721c24; }
         .app-msg-icon.kind-warning { background: #fff3cd; color: #856404; }
         .app-msg-icon.kind-info    { background: #cce5ff; color: #004085; }
+        .app-msg-icon.kind-debug   { background: #e2e3e5; color: #383d41; }
         .app-msg-title { font-size: 1.15rem; font-weight: 800; margin: 0 0 8px; color: #000; letter-spacing: 0.3px; }
         .app-msg-body { font-size: 0.95rem; line-height: 1.55; color: #333; margin-bottom: 20px; word-wrap: break-word; white-space: pre-wrap; }
         .app-msg-actions { display: flex; justify-content: center; gap: 10px; }
@@ -504,6 +536,10 @@
     <!-- OFFLINE OUTBOX DEPENDENCIES                  -->
     <!-- ============================================ -->
     <script src="https://cdn.jsdelivr.net/npm/dexie@3.2.4/dist/dexie.min.js"></script>
+    <script>
+        // Inject dynamic DB version before loading the outbox script
+        window.OFFLINE_DB_VERSION = parseInt("{{ OFFLINE_DB_VERSION|default:5 }}", 10);
+    </script>
     <script src="{% static 'js/offline_outbox.js' %}"></script>
 
     {% block extra_css %}{% endblock %}
@@ -554,9 +590,7 @@
             <nav class="sidebar-nav">
                 <ul class="nav flex-column">
                     
-                    {# ============================================ #}
-                    {# 1. HOME DASHBOARD                            #}
-                    {# ============================================ #}
+                    {# 1. HOME DASHBOARD #}
                     {% if current_role in "super_admin company_admin company_manager customer_care company_cashier company_agent mpesa_agent stock_controller company_technician" or is_support_mode %}
                     <li class="nav-label">HOME DASHBOARD</li>
                     <li class="nav-item">
@@ -568,6 +602,10 @@
                             <a class="nav-link {% if request.path == '/superadmin/dashboard/' %}active{% endif %}" href="{% url 'super-admin-dashboard' %}">
                                 <i class="fas fa-chart-pie"></i> <span>Home Page</span>
                             </a>
+                        {% elif current_role == 'company_cashier' %}
+                            <a class="nav-link {% if '/epa_shop/offline-price-checker/' in request.path %}active{% endif %}" href="/epa_shop/offline-price-checker/">
+                                <i class="fas fa-tag"></i> <span>Price Checker</span>
+                            </a>
                         {% else %}
                             <a class="nav-link {% if request.path == '/dashboard/' %}active{% endif %}" href="{% url 'dashboard-router' %}">
                                 <i class="fas fa-chart-pie"></i> <span>Home Page</span>
@@ -576,9 +614,7 @@
                     </li>
                     {% endif %}
 
-                    {# ============================================ #}
-                    {# 2. M-PESA SHOP                               #}
-                    {# ============================================ #}
+                    {# 2. M-PESA SHOP #}
                     {% if current_role in "company_admin company_manager customer_care mpesa_agent" or is_support_mode %}
                         {% if is_support_mode %}
                             {% if support_company_subscription and support_company_subscription.is_active_subscription and support_company_subscription.plan.has_treasury %}
@@ -599,9 +635,7 @@
                         {% endif %}
                     {% endif %}
 
-                    {# ============================================ #}
-                    {# 3. WORKSHOP                                  #}
-                    {# ============================================ #}
+                    {# 3. WORKSHOP #}
                     {% if current_role in "company_admin company_technician customer_care stock_controller" or is_support_mode %}
                         {% if is_support_mode %}
                             {% if support_company_subscription and support_company_subscription.is_active_subscription and support_company_subscription.plan.has_workshop %}
@@ -622,16 +656,13 @@
                         {% endif %}
                     {% endif %}
 
-                    {# ============================================ #}
-                    {# 4. SHOP MANAGEMENT (POS, Sales, Orders, etc) #}
-                    {# ============================================ #}
+                    {# 4. SHOP MANAGEMENT #}
                     {% if current_company and current_company.business_type %}
                         {% if 'epa' in current_company.business_type.name.lower or 'electronics' in current_company.business_type.name.lower %}
                             
                             {% if current_role in "company_admin company_manager customer_care company_cashier company_agent stock_controller super_admin" or is_support_mode %}
                             <li class="nav-label">SHOP MANAGEMENT</li>
                             
-                            {# POS & New Order / Sale #}
                             {% if current_role in "company_cashier company_admin super_admin" or is_support_mode %}
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/pos/' in request.path %}active{% endif %}" href="/epa_shop/pos/"><i class="fas fa-cash-register"></i> <span>Shop POS</span></a></li>
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/orders/create/' in request.path %}active{% endif %}" href="/epa_shop/orders/create/"><i class="fas fa-cart-plus"></i> <span>New Order</span></a></li>
@@ -640,34 +671,35 @@
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/sales/single/' in request.path %}active{% endif %}" href="/epa_shop/sales/single/"><i class="fas fa-plus"></i> <span>New Sale</span></a></li>
                             {% endif %}
 
-                            {# Mobiles & Electronics #}
                             {% if current_role in "company_manager super_admin company_agent stock_controller customer_care" or is_support_mode %}
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/units/phones/' in request.path %}active{% endif %}" href="/epa_shop/units/phones/"><i class="fas fa-mobile-alt"></i> <span>Mobiles</span></a></li>
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/units/electronics/' in request.path %}active{% endif %}" href="/epa_shop/units/electronics/"><i class="fas fa-laptop"></i> <span>Electronics</span></a></li>
                             {% endif %}
 
-                            {# Sales & Staff Orders & Customers & Products #}
                             {% if current_role in "company_admin company_manager company_cashier customer_care stock_controller super_admin" or is_support_mode %}
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/sales/' in request.path and '/single/' not in request.path and '/orders/' not in request.path %}active{% endif %}" href="/epa_shop/sales/"><i class="fas fa-shopping-cart"></i> <span>Shop Sales</span></a></li>
 
-                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/pending-sync/' in request.path %}active{% endif %}" href="{% url 'epa_shop:pending-sync' %}"><i class="fas fa-cloud-upload-alt"></i><span>Pending Sync</span><span class="badge bg-warning text-dark" id="sync-count" style="display:none;">0</span></a> </li>
+                            <li class="nav-item">
+                                <a class="nav-link {% if '/epa_shop/pending-sync/' in request.path %}active{% endif %}" href="{% url 'epa_shop:pending-sync' %}">
+                                    <i class="fas fa-cloud-upload-alt"></i><span>Pending Sync</span>
+                                    <span class="badge bg-warning text-dark" id="sidebar-sync-count" style="display:none;">0</span>
+                                </a>
+                            </li>
 
-                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/orders/' in request.path and '/create/' not in request.path %}active{% endif %}" href="/epa_shop/orders/"><i class="fas fa-clipboard-list"></i> <span>Staff Orders</span>{% if orders_pending_count and orders_pending_count > 0 %}<span class="badge bg-warning text-dark">{{ orders_pending_count }}</span>{% endif %}</a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/orders/' in request.path and '/create/' not in request.path %}active{% endif %}" href="/epa_shop/orders/"><i class="fas fa-clipboard-list"></i> <span>Requests Orders</span>{% if orders_pending_count and orders_pending_count > 0 %}<span class="badge bg-warning text-dark">{{ orders_pending_count }}</span>{% endif %}</a></li>
                             
                             {% if company or support_company %}
-                            <li class="nav-item"><a class="nav-link {% if '/losses/' in request.path %}active{% endif %}" href="{% url 'losses:loss_list_entry' support_company.id|default:company.id %}?status=pending"><i class="fas fa-exclamation-triangle"></i> <span>Returns</span>{% if pending_losses_count and pending_losses_count > 0 %}<span class="badge bg-danger">{{ pending_losses_count }}</span>{% endif %}</a></li>
+                            <li class="nav-item"><a class="nav-link {% if '/losses/' in request.path %}active{% endif %}" href="{% url 'losses:loss_list_entry' support_company.id|default:company.id %}?status=pending"><i class="fas fa-exclamation-triangle"></i> <span>Returned Sales</span>{% if pending_losses_count and pending_losses_count > 0 %}<span class="badge bg-danger">{{ pending_losses_count }}</span>{% endif %}</a></li>
                             {% endif %}
                             {% endif %}
                             
-                            {# Client Orders & Set Website #}
                             {% if current_role in "company_admin company_manager company_cashier customer_care" or is_support_mode %}
                                 {% if orders_url_name %}
-                                <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'order-list' %}active{% endif %}" href="{% url orders_url_name %}"><i class="fas fa-globe"></i> <span> Self Orders</span>{% if pending_orders_count > 0 %}<span class="badge bg-danger">{{ pending_orders_count }}</span>{% endif %}</a></li>
+                                <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'order-list' %}active{% endif %}" href="{% url orders_url_name %}"><i class="fas fa-globe"></i> <span>Website Orders</span>{% if pending_orders_count > 0 %}<span class="badge bg-danger">{{ pending_orders_count }}</span>{% endif %}</a></li>
                                 {% endif %}
                             {% endif %}
                             {% endif %}
 
-                            {# STORE MANAGEMENT #}
                             {% if current_role in "company_admin super_admin stock_controller customer_care" or is_support_mode %}
                             <li class="nav-label">STORE MANAGEMENT</li>
                             <li class="nav-item"><a class="nav-link {% if request.path == '/epa_shop/inventory/' %}active{% endif %}" href="/epa_shop/inventory/"><i class="fas fa-warehouse"></i> <span>Inventory</span></a></li>
@@ -681,7 +713,6 @@
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/inventory/bulk-transfer/' in request.path %}active{% endif %}" href="/epa_shop/inventory/bulk-transfer/"><i class="fas fa-exchange-alt"></i> <span>Bulk Transfer</span></a></li>
                             {% endif %}
 
-                            {# MANAGEMENTS #}
                             {% if current_role in "company_admin super_admin stock_controller customer_care" or is_support_mode %}
                             <li class="nav-label">MANAGEMENTS</li>
                             <li class="nav-item"><a class="nav-link {% if 'company-branch' in request.resolver_match.url_name %}active{% endif %}" href="{% url 'companies:company-branches' %}"><i class="fas fa-building"></i> <span>Branches</span></a></li>
@@ -695,7 +726,6 @@
                             {% endif %}
                             {% endif %}
 
-                            {# FINANCE & SETTINGS #}
                             {% if current_role in "company_admin super_admin" or is_support_mode %}
                             <li class="nav-label">FINANCE & SETTINGS</li>
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/finance/' in request.path %}active{% endif %}" href="/epa_shop/finance/"><i class="fas fa-coins"></i> <span>Finance</span></a></li>
@@ -706,9 +736,7 @@
                         {% endif %}
                     {% endif %}
 
-                    {# ============================================ #}
-                    {# 5. SUPER ADMIN SYSTEM LINKS                  #}
-                    {# ============================================ #}
+                    {# 5. SUPER ADMIN SYSTEM LINKS #}
                     {% if user.is_authenticated and current_role == 'super_admin' and not is_support_mode %}
                     <li class="nav-item"><a class="nav-link {% if '/support/' in request.path %}active{% endif %}" href="{% url 'support-selector' %}"><i class="fas fa-headset"></i> <span>Support</span></a></li>
                     <li class="nav-item"><a class="nav-link {% if '/hub/feedback/' in request.path %}active{% endif %}" href="{% url 'admin_contact_messages' %}"><i class="fas fa-inbox"></i> <span>Notifications</span>{% if unread_messages_count and unread_messages_count > 0 %}<span class="badge bg-danger">{{ unread_messages_count }}</span>{% endif %}</a></li>
@@ -777,17 +805,19 @@
 
             <div class="navbar-actions">
 
-                <!-- ============================================ -->
-                <!-- OFFLINE SYNC BADGE                           -->
-                <!-- ============================================ -->
+                <!-- ONLINE / OFFLINE STATUS INDICATOR -->
+                <div id="network-status" class="network-status online">
+                    <i class="fas fa-wifi" id="network-status-icon"></i>
+                    <span id="network-status-text">Online</span>
+                </div>
+
+                <!-- OFFLINE SYNC BADGE -->
                 {% if current_role in "super_admin company_admin company_manager company_cashier stock_controller" %}
                 <a href="{% url 'epa_shop:pending-sync' %}" id="sync-badge" class="sync-badge" style="display:none; text-decoration:none;" title="View pending offline sales">
                     <i class="fas fa-cloud-upload-alt"></i>
                     <span>Pending Sync: <strong id="sync-count">0</strong></span>
                 </a>
                 {% endif %}
-
-                <!-- ============================================ -->
 
                 {% if user.is_authenticated and current_role == 'super_admin' and not is_support_mode %}
                 <a href="{{ system_website_url|default:'/' }}" class="user-profile text-decoration-none me-2" title="Go to system website" rel="noopener">
@@ -840,6 +870,7 @@
                     <li><span class="dropdown-item-text"><strong style="color: #000000;">{{ user.first_name|default:user.username }}</strong></span></li>
                     <li><hr class="dropdown-divider" style="border-top: 2px solid #000000;"></li>
                     <li><a class="dropdown-item" href="/profile/" style="color: #000000; font-weight: 500;"><i class="fas fa-user-circle"></i> Profile</a></li>
+
                     <li><hr class="dropdown-divider" style="border-top: 2px solid #000000;"></li>
                     <li>
                         <form method="post" action="{% url 'web_accounts:logout' %}" class="m-0 p-0">
@@ -1050,8 +1081,7 @@
             setInterval(updateTimer, 1000);
         })();
         {% endif %}
-   
-   </script>
+    </script>
 
     {% if not is_support_mode and not is_embed %}
         {% include 'partials/idle_logout.html' %}
@@ -1144,7 +1174,8 @@
         };
 
         window.closeInstallModal = function () {
-            document.getElementById('customInstallModal').style.display = 'none';
+            const m = document.getElementById('customInstallModal');
+            if (m) m.style.display = 'none';
         };
 
         (function () {
@@ -1239,7 +1270,7 @@
             const meta = STYLES[tag] || STYLES.info;
 
             titleEl.textContent = meta.title;
-            bodyEl.textContent  = msg.text || '';
+            bodyEl.innerHTML  = msg.text || '';
             iconEl.className = 'app-msg-icon kind-' + meta.kind;
             iconEl.innerHTML = '<i class="fas ' + meta.icon + '"></i>';
             current._auto = meta.auto;
@@ -1291,7 +1322,7 @@
 
     <script>
         // ==========================================
-        // OFFLINE SYNC BADGE (SIDEBAR)
+        // OFFLINE SYNC BADGE (sidebar + navbar)
         // ==========================================
         document.addEventListener('DOMContentLoaded', updateSyncBadge);
         document.addEventListener('outbox:updated', updateSyncBadge);
@@ -1301,20 +1332,109 @@
             if (!window.OfflineOutbox) return;
             try {
                 const count = await window.OfflineOutbox.getPendingCount();
-                const countEl = document.getElementById('sync-count');
-                
-                if (countEl) {
+                ['sync-count', 'sidebar-sync-count'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (!el) return;
                     if (count > 0) {
-                        countEl.textContent = count;
-                        countEl.style.display = 'inline-block';
+                        el.textContent = count;
+                        el.style.display = 'inline-block';
                     } else {
-                        countEl.style.display = 'none';
+                        el.style.display = 'none';
                     }
-                }
+                });
             } catch (err) {
                 console.warn('Could not update sync badge', err);
             }
         }
+    </script>
+
+    <script>
+        // ==========================================
+        // DISABLE USER DROPDOWN & WEBSITE LINK WHEN OFFLINE
+        // ==========================================
+        (function() {
+            const profileDropdown = document.querySelector('.top-navbar .user-profile[data-bs-toggle="dropdown"]');
+            const profileDropdownMenu = document.querySelector('.top-navbar .dropdown-menu');
+            const websiteLink = document.querySelector('.top-navbar a[href="/"]');
+
+            if (!profileDropdown) return;
+
+            function setOfflineMode(isOffline) {
+                if (isOffline) {
+                    profileDropdown.removeAttribute('data-bs-toggle');
+                    profileDropdown.style.opacity = '0.5';
+                    profileDropdown.style.cursor = 'not-allowed';
+                    profileDropdown.title = 'Profile is unavailable offline';
+
+                    if (profileDropdownMenu) {
+                        profileDropdownMenu.classList.remove('show');
+                        profileDropdownMenu.style.display = 'none';
+                    }
+
+                    if (websiteLink) {
+                        websiteLink.style.opacity = '0.5';
+                        websiteLink.style.cursor = 'not-allowed';
+                        websiteLink.onclick = (e) => e.preventDefault();
+                    }
+                } else {
+                    profileDropdown.setAttribute('data-bs-toggle', 'dropdown');
+                    profileDropdown.style.opacity = '1';
+                    profileDropdown.style.cursor = 'pointer';
+                    profileDropdown.title = '';
+
+                    if (profileDropdownMenu) {
+                        profileDropdownMenu.style.display = '';
+                    }
+
+                    if (websiteLink) {
+                        websiteLink.style.opacity = '1';
+                        websiteLink.style.cursor = 'pointer';
+                        websiteLink.onclick = null;
+                    }
+                }
+            }
+
+            setOfflineMode(!navigator.onLine);
+
+            window.addEventListener('online', () => setOfflineMode(false));
+            window.addEventListener('offline', () => setOfflineMode(true));
+        })();
+    </script>
+
+    <script>
+        // ==========================================
+        // NETWORK STATUS INDICATOR
+        // ==========================================
+        (function() {
+            const statusEl = document.getElementById('network-status');
+            const statusIcon = document.getElementById('network-status-icon');
+            const statusText = document.getElementById('network-status-text');
+
+            if (!statusEl) return;
+
+            function updateNetworkStatus() {
+                const isOnline = navigator.onLine;
+
+                if (isOnline) {
+                    statusEl.classList.remove('offline');
+                    statusEl.classList.add('online');
+                    statusIcon.className = 'fas fa-wifi';
+                    statusText.textContent = 'Online';
+                    statusEl.title = 'Connected to the internet';
+                } else {
+                    statusEl.classList.remove('online');
+                    statusEl.classList.add('offline');
+                    statusIcon.className = 'fas fa-wifi-slash';
+                    statusText.textContent = 'Offline';
+                    statusEl.title = 'No internet connection — offline mode active';
+                }
+            }
+
+            updateNetworkStatus();
+
+            window.addEventListener('online', updateNetworkStatus);
+            window.addEventListener('offline', updateNetworkStatus);
+        })();
     </script>
 
     {% block extra_js %}{% endblock %}
