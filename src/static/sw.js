@@ -22,7 +22,7 @@ self.addEventListener('install', (e) => {
         caches.open(CACHE_NAME).then(async (cache) => {
             for (const url of CORE_ASSETS) {
                 try {
-                    // Fetch with redirect follow so we capture the final HTML
+                    // Fetch with redirect follow to capture the final HTML
                     const response = await fetch(url, { redirect: 'follow' });
                     if (response.ok) {
                         await cache.put(url, response);
@@ -49,7 +49,7 @@ self.addEventListener('fetch', (e) => {
     if (e.request.method !== 'GET') return;
     const url = new URL(e.request.url);
 
-    // Skip APIs, Admin, Auth
+    // 1. Skip APIs and Auth
     if (
         url.pathname.startsWith('/api/') ||
         url.pathname.startsWith('/admin/') ||
@@ -63,7 +63,7 @@ self.addEventListener('fetch', (e) => {
         return;
     }
 
-    // Static files (Cache First)
+    // 2. Static Assets (Cache First)
     if (url.pathname.startsWith('/static/')) {
         e.respondWith(
             caches.match(e.request).then((cached) => {
@@ -77,11 +77,11 @@ self.addEventListener('fetch', (e) => {
         return;
     }
 
-    // HTML Pages (Network First, Fallback to Cache)
+    // 3. HTML Pages (Network First, Fallback to Cache)
     e.respondWith(
         fetch(e.request)
             .then((response) => {
-                // IMPORTANT: Cache the successful HTML page immediately
+                // Cache the successful HTML page immediately
                 if (response.ok && e.request.headers.get('accept')?.includes('text/html')) {
                     const clone = response.clone();
                     caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
@@ -89,23 +89,42 @@ self.addEventListener('fetch', (e) => {
                 return response;
             })
             .catch(async () => {
-                // 1. Try to find the exact page in the cache
+                // NETWORK FAILED! Try the cache.
                 const cachedResponse = await caches.match(e.request);
                 if (cachedResponse) {
                     return cachedResponse;
                 }
                 
-                // 2. If the page isn't cached, fall back to the offline page
+                // If the requested page isn't cached, fall back to the offline page
                 if (e.request.headers.get('accept')?.includes('text/html')) {
-                    console.log('[SW] Page not cached, falling back to offline:', e.request.url);
+                    console.log('[SW] Page not cached, falling back to offline page:', e.request.url);
+                    
+                    // Try /offline/ first
                     const offlinePage = await caches.match('/offline/');
-                    if (offlinePage) return offlinePage;
+                    if (offlinePage) {
+                        return offlinePage;
+                    }
+                    
+                    // If /offline/ is missing for some reason, try the POS
+                    const posPage = await caches.match('/epa_shop/pos/');
+                    if (posPage) {
+                        return posPage;
+                    }
                 }
                 
-                return new Response('Offline', { status: 503 });
+                // Absolute fallback (will only happen if the cache is completely broken)
+                return new Response('<h1>You are offline</h1><p>Please go to the POS.</p>', { 
+                    status: 503, 
+                    headers: { 'Content-Type': 'text/html' }
+                });
             })
     );
 });
+
+
+
+
+
 
 // ============================================================
 // 5. MESSAGE — Allow page to skip waiting
