@@ -7,8 +7,8 @@
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2><i class="fas fa-cloud-upload-alt text-warning"></i> Pending Offline Records</h2>
         <div>
-            <button class="btn btn-primary" onclick="window.OfflineOutbox.flushOutbox()">
-                <i class="fas fa-sync"></i> Force Sync Now
+            <button class="btn btn-primary" onclick="forceSyncAll()">
+                <i class="fas fa-sync"></i> Force Sync All
             </button>
             <a href="{% url 'epa_shop:epa-pos' %}" class="btn btn-secondary">
                 <i class="fas fa-arrow-left"></i> Back to POS
@@ -59,56 +59,116 @@
     async function loadPendingSales() {
         const tbody = document.getElementById('pendingSalesBody');
         
-        if (!window.OfflineOutbox) {
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Offline engine not loaded. Please refresh.</td></tr>';
+        if (typeof Dexie === 'undefined') {
+            tbody.innerHTML = '<tr><td colspan="8" class="text-center text-danger"><b>Error:</b> Dexie.js is not loaded. Check your internet connection or refresh the page.</td></tr>';
             return;
         }
 
-        const db = new Dexie('rono_offline');
-        const sales = await db.outbox.orderBy('created_at').reverse().toArray();
+        try {
+            const db = new Dexie('rono_offline');
+            db.version(2).stores({
+                outbox: '++id, client_uuid, status, created_at, type',
+                meta: 'key',
+                products: 'product_code'
+            });
 
-        if (sales.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted"><i class="fas fa-check-circle text-success"></i> No pending records found. Everything is synced!</td></tr>';
-            return;
-        }
+            const sales = await db.outbox.orderBy('created_at').reverse().toArray();
 
-        tbody.innerHTML = sales.map(sale => {
-            let statusBadge = '';
-            if (sale.status === 'pending') {
-                statusBadge = '<span class="badge bg-warning text-dark"><i class="fas fa-clock"></i> Pending Sync</span>';
-            } else if (sale.status === 'synced') {
-                statusBadge = '<span class="badge bg-success"><i class="fas fa-check"></i> Synced</span>';
-            } else if (sale.status === 'failed') {
-                statusBadge = `<span class="badge bg-danger" title="${sale.error || 'Unknown error'}"><i class="fas fa-times"></i> Failed</span>`;
+            if (sales.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted"><i class="fas fa-check-circle text-success"></i> No pending records found. Everything is synced!</td></tr>';
+                return;
             }
 
-            const date = new Date(sale.created_at).toLocaleString();
-            const customer = sale.payload.customer_name || 'Walk-in Customer';
-            
-            const recordType = sale.type === 'order' ? 
-                '<span class="badge bg-info text-dark">Order</span>' : 
-                '<span class="badge bg-primary">Sale</span>';
+            tbody.innerHTML = sales.map(sale => {
+                let statusBadge = '';
+                if (sale.status === 'pending') {
+                    statusBadge = '<span class="badge bg-warning text-dark"><i class="fas fa-clock"></i> Pending Sync</span>';
+                } else if (sale.status === 'synced') {
+                    statusBadge = '<span class="badge bg-success"><i class="fas fa-check"></i> Synced</span>';
+                } else if (sale.status === 'failed') {
+                    statusBadge = `<span class="badge bg-danger" title="${sale.error || 'Unknown error'}"><i class="fas fa-times"></i> Failed</span>`;
+                }
 
-            const totalItems = sale.payload.items || [];
-            const total = Number(totalItems.reduce((sum, item) => sum + (Number(item.price) * Number(item.quantity)), 0)).toLocaleString('en-KE', { minimumFractionDigits: 2 });
+                const date = new Date(sale.created_at).toLocaleString();
+                const customer = sale.payload.customer_name || 'Walk-in Customer';
+                
+                const recordType = sale.type === 'order' ? 
+                    '<span class="badge bg-info text-dark">Order</span>' : 
+                    '<span class="badge bg-primary">Sale</span>';
 
-            return `
-                <tr>
-                    <td class="fw-bold font-monospace">${sale.local_receipt_number}</td>
-                    <td>${recordType}</td>
-                    <td>${date}</td>
-                    <td>${customer}</td>
-                    <td class="text-end fw-bold">KSh ${total}</td>
-                    <td>${statusBadge}</td>
-                    <td class="font-monospace text-success">${sale.server_sale_number || '-'}</td>
-                    <td>
-                        ${sale.status === 'failed' ? 
-                            `<button class="btn btn-sm btn-outline-danger" onclick="viewError('${sale.id}')"><i class="fas fa-exclamation-circle"></i> View Error</button>` : 
-                            ''}
-                    </td>
-                </tr>
-            `;
-        }).join('');
+                const totalItems = sale.payload.items || [];
+                const total = Number(totalItems.reduce((sum, item) => sum + (Number(item.price) * Number(item.quantity)), 0)).toLocaleString('en-KE', { minimumFractionDigits: 2 });
+
+                // ==========================================
+                // DYNAMIC ACTION BUTTONS
+                // ==========================================
+                let actionButtons = '';
+                
+                if (sale.status === 'synced') {
+                    // Synced: Allow opening the Receipt or Reversing the Sale
+                    actionButtons = `
+                        <a href="/epa_shop/sale/receipt/${sale.server_sale_id}/" target="_blank" class="btn btn-sm btn-outline-primary me-1" title="View Receipt"><i class="fas fa-receipt"></i></a>
+                        <a href="/epa_shop/sale/${sale.server_sale_id}/reverse/" class="btn btn-sm btn-outline-danger" title="Reverse Sale & Restock"><i class="fas fa-undo"></i> Reverse</a>
+                    `;
+                } else if (sale.status === 'failed') {
+                    // Failed: Show Error and Delete
+                    actionButtons = `
+                        <button class="btn btn-sm btn-outline-danger me-1" onclick="viewError(${sale.id})" title="View error details"><i class="fas fa-exclamation-circle"></i> Error</button>
+                        <button class="btn btn-sm btn-outline-secondary" onclick="deleteRecord(${sale.id})" title="Delete record"><i class="fas fa-trash"></i></button>
+                    `;
+                } else {
+                    // Pending: Show Sync and Delete (Cancel before it hits the server)
+                    actionButtons = `
+                        <button class="btn btn-sm btn-outline-success me-1" onclick="forceSyncAll()" title="Sync now"><i class="fas fa-sync"></i> Sync</button>
+                        <button class="btn btn-sm btn-outline-danger" onclick="deleteRecord(${sale.id})" title="Cancel & Delete"><i class="fas fa-trash"></i></button>
+                    `;
+                }
+
+                return `
+                    <tr>
+                        <td class="fw-bold font-monospace">${sale.local_receipt_number}</td>
+                        <td>${recordType}</td>
+                        <td>${date}</td>
+                        <td>${customer}</td>
+                        <td class="text-end fw-bold">KSh ${total}</td>
+                        <td>${statusBadge}</td>
+                        <td class="font-monospace text-success">${sale.server_sale_number || '-'}</td>
+                        <td>${actionButtons}</td>
+                    </tr>
+                `;
+            }).join('');
+        } catch (err) {
+            console.error("Dexie Error:", err);
+            tbody.innerHTML = `<tr><td colspan="8" class="text-center text-danger"><b>Database Error:</b> ${err.message}</td></tr>`;
+        }
+    }
+
+    async function forceSyncAll() {
+        if (!navigator.onLine) {
+            alert("You are currently offline. Please connect to the internet to sync.");
+            return;
+        }
+        if (window.OfflineOutbox) {
+            await window.OfflineOutbox.flushOutbox();
+            loadPendingSales();
+        }
+    }
+
+    async function deleteRecord(id) {
+        if (!confirm("Are you sure you want to delete this local record? If it is not synced, the sale will be lost permanently.")) {
+            return;
+        }
+        
+        try {
+            const db = new Dexie('rono_offline');
+            await db.outbox.delete(Number(id));
+            loadPendingSales();
+            if (typeof updateSyncBadge === 'function') {
+                updateSyncBadge();
+            }
+        } catch (err) {
+            alert("Error deleting record: " + err.message);
+        }
     }
 
     async function viewError(id) {

@@ -650,7 +650,7 @@
                             {% if current_role in "company_admin company_manager company_cashier customer_care stock_controller super_admin" or is_support_mode %}
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/sales/' in request.path and '/single/' not in request.path and '/orders/' not in request.path %}active{% endif %}" href="/epa_shop/sales/"><i class="fas fa-shopping-cart"></i> <span>Shop Sales</span></a></li>
 
-                            <a href="{% url 'epa_shop:pending-sync' %}" id="sync-badge" class="sync-badge" style="display:none; text-decoration:none;" title="View pending offline sales"><i class="fas fa-cloud-upload-alt"></i><span>Pending Sync: <strong id="sync-count">0</strong></span></a>
+                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/pending-sync/' in request.path %}active{% endif %}" href="{% url 'epa_shop:pending-sync' %}"><i class="fas fa-cloud-upload-alt"></i><span>Pending Sync</span><span class="badge bg-warning text-dark" id="sync-count" style="display:none;">0</span></a> </li>
 
                             <li class="nav-item"><a class="nav-link {% if '/epa_shop/orders/' in request.path and '/create/' not in request.path %}active{% endif %}" href="/epa_shop/orders/"><i class="fas fa-clipboard-list"></i> <span>Staff Orders</span>{% if orders_pending_count and orders_pending_count > 0 %}<span class="badge bg-warning text-dark">{{ orders_pending_count }}</span>{% endif %}</a></li>
                             
@@ -780,10 +780,13 @@
                 <!-- ============================================ -->
                 <!-- OFFLINE SYNC BADGE                           -->
                 <!-- ============================================ -->
-                <div id="sync-badge" class="sync-badge" style="display:none;" title="Offline sales waiting to sync">
+                {% if current_role in "super_admin company_admin company_manager company_cashier stock_controller" %}
+                <a href="{% url 'epa_shop:pending-sync' %}" id="sync-badge" class="sync-badge" style="display:none; text-decoration:none;" title="View pending offline sales">
                     <i class="fas fa-cloud-upload-alt"></i>
                     <span>Pending Sync: <strong id="sync-count">0</strong></span>
-                </div>
+                </a>
+                {% endif %}
+
                 <!-- ============================================ -->
 
                 {% if user.is_authenticated and current_role == 'super_admin' and not is_support_mode %}
@@ -1288,7 +1291,7 @@
 
     <script>
         // ==========================================
-        // OFFLINE SYNC BADGE
+        // OFFLINE SYNC BADGE (SIDEBAR)
         // ==========================================
         document.addEventListener('DOMContentLoaded', updateSyncBadge);
         document.addEventListener('outbox:updated', updateSyncBadge);
@@ -1298,14 +1301,15 @@
             if (!window.OfflineOutbox) return;
             try {
                 const count = await window.OfflineOutbox.getPendingCount();
-                const badge = document.getElementById('sync-badge');
                 const countEl = document.getElementById('sync-count');
                 
-                if (count > 0) {
-                    countEl.textContent = count;
-                    badge.style.display = 'inline-flex';
-                } else {
-                    badge.style.display = 'none';
+                if (countEl) {
+                    if (count > 0) {
+                        countEl.textContent = count;
+                        countEl.style.display = 'inline-block';
+                    } else {
+                        countEl.style.display = 'none';
+                    }
                 }
             } catch (err) {
                 console.warn('Could not update sync badge', err);
