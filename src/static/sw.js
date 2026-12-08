@@ -5,7 +5,6 @@ const CACHE_NAME = typeof CACHE_VERSION !== 'undefined' ? CACHE_VERSION : 'RSApp
 
 // ============================================================
 // 1. CORE ASSETS — Pre-cached during install
-// These are the essential JS/CSS files needed to render the UI.
 // ============================================================
 const CORE_ASSETS = [
     '/',
@@ -14,17 +13,17 @@ const CORE_ASSETS = [
     '/epa_shop/pos/',
     '/epa_shop/orders/create/',
     '/epa_shop/pending-sync/',
-    '/epa_shop/sales/',          // <-- Add Shop Sales
-    '/epa_shop/sales/single/',   // <-- Add New Sale
-    '/epa_shop/orders/',         // <-- Add Staff Orders
-    '/losses/',                  // <-- Add Returns (assuming this is the URL)
+    '/epa_shop/sales/',
+    '/epa_shop/sales/single/',
+    '/epa_shop/orders/',
+    // '/losses/',  <-- UNCOMMENT IF THIS IS THE CORRECT RETURNS URL
     
     // Static Files (CSS/JS)
     '/static/vendor/bootstrap/bootstrap.min.css',
     '/static/vendor/bootstrap/bootstrap.bundle.min.js',
     '/static/vendor/fontawesome/css/all.min.css',
     '/static/vendor/chartjs/chart.umd.min.js',
-    '/static/js/offline_outbox.js', // Outbox engine
+    '/static/js/offline_outbox.js', 
     
     // Icons
     '/static/images/icon-192.png',
@@ -32,18 +31,26 @@ const CORE_ASSETS = [
 ];
 
 // ============================================================
-// 2. INSTALL — Pre-cache core assets
+// 2. INSTALL — Pre-cache core assets robustly
 // ============================================================
 self.addEventListener('install', (e) => {
     self.skipWaiting();
     e.waitUntil(
         caches.open(CACHE_NAME).then((cache) => {
+            console.log('[SW] Pre-caching core assets...');
             return Promise.all(
-                CORE_ASSETS.map((url) =>
-                    cache.add(url).catch((err) => {
-                        console.warn('[SW] Failed to cache core asset:', url, err);
-                    })
-                )
+                CORE_ASSETS.map((url) => {
+                    // Use fetch + put instead of cache.add to prevent failures on redirects
+                    return fetch(url).then(response => {
+                        if (response.ok) {
+                            cache.put(url, response.clone());
+                        } else {
+                            console.warn('[SW] Bad response for:', url, response.status);
+                        }
+                    }).catch(err => {
+                        console.warn('[SW] Could not pre-cache:', url, err);
+                    });
+                })
             );
         })
     );
@@ -68,13 +75,10 @@ self.addEventListener('activate', (e) => {
 // 4. FETCH — Smart Caching
 // ============================================================
 self.addEventListener('fetch', (e) => {
-    // Only handle GET requests
     if (e.request.method !== 'GET') return;
-
     const url = new URL(e.request.url);
 
-    // --- A. SKIP CACHING FOR THESE URLs ---
-    // Never cache APIs, auth, admin, or dynamic data
+    // A. Skip APIs and Auth
     if (
         url.pathname.startsWith('/api/') ||
         url.pathname.startsWith('/admin/') ||
@@ -86,11 +90,10 @@ self.addEventListener('fetch', (e) => {
         url.pathname.includes('/manifest.json') ||
         url.pathname.includes('/sw.js')
     ) {
-        return; // Let the network handle it directly
+        return;
     }
 
-    // --- B. STATIC ASSETS (Cache First) ---
-    // CSS, JS, Images, Fonts never change without a version bump, so load from cache instantly.
+    // B. Static Assets (Cache First)
     if (url.pathname.startsWith('/static/')) {
         e.respondWith(
             caches.match(e.request).then((cached) => {
@@ -104,10 +107,11 @@ self.addEventListener('fetch', (e) => {
         return;
     }
 
-    // --- C. HTML PAGES & EVERYTHING ELSE (Network First, Fallback to Cache) ---
+    // C. HTML Pages (Network First, Fallback to Cache)
     e.respondWith(
         fetch(e.request)
             .then((response) => {
+                // Cache successful HTML pages (200 OK)
                 if (response.ok && e.request.headers.get('accept')?.includes('text/html')) {
                     const clone = response.clone();
                     caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
@@ -121,13 +125,16 @@ self.addEventListener('fetch', (e) => {
                     return cachedResponse;
                 }
                 
-                // If that page isn't cached, fallback to the dashboard or POS
+                // If that specific page isn't cached, fallback to the dashboard or POS
                 if (e.request.headers.get('accept')?.includes('text/html')) {
-                    const fallback = await caches.match('/dashboard/') || await caches.match('/epa_shop/pos/');
+                    console.log('[SW] Page not cached, falling back to shell:', e.request.url);
+                    const fallback = await caches.match('/dashboard/') || 
+                                     await caches.match('/epa_shop/pos/') || 
+                                     await caches.match('/');
                     if (fallback) return fallback;
                 }
                 
-                return new Response('You are offline and this page is not cached.', { 
+                return new Response('Offline', { 
                     status: 503, 
                     headers: { 'Content-Type': 'text/plain' }
                 });
@@ -145,7 +152,7 @@ self.addEventListener('message', (event) => {
 });
 
 // ============================================================
-// 6. PUSH NOTIFICATIONS (Optional)
+// 6. PUSH NOTIFICATIONS
 // ============================================================
 self.addEventListener('push', (event) => {
     let data = { title: 'New Notification', body: 'You have a new message!' };
