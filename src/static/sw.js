@@ -9,11 +9,15 @@ const CACHE_NAME = typeof CACHE_VERSION !== 'undefined' ? CACHE_VERSION : 'RSApp
 // ============================================================
 const CORE_ASSETS = [
     '/',
-    '/dashboard/',              // Critical dashboard page
-    '/epa_shop/dashboard/',     // Critical dashboard page
-    '/epa_shop/pos/',           // Critical POS page
-    '/epa_shop/orders/create/', // Order creation page
-    '/epa_shop/pending-sync/',  // Pending sync page
+    '/dashboard/',
+    '/epa_shop/dashboard/',
+    '/epa_shop/pos/',
+    '/epa_shop/orders/create/',
+    '/epa_shop/pending-sync/',
+    '/epa_shop/sales/',          // <-- Add Shop Sales
+    '/epa_shop/sales/single/',   // <-- Add New Sale
+    '/epa_shop/orders/',         // <-- Add Staff Orders
+    '/losses/',                  // <-- Add Returns (assuming this is the URL)
     
     // Static Files (CSS/JS)
     '/static/vendor/bootstrap/bootstrap.min.css',
@@ -101,35 +105,30 @@ self.addEventListener('fetch', (e) => {
     }
 
     // --- C. HTML PAGES & EVERYTHING ELSE (Network First, Fallback to Cache) ---
-    // This allows the user to load any page they've visited before, even offline.
     e.respondWith(
         fetch(e.request)
             .then((response) => {
-                // Only cache successful HTML pages (200 OK)
                 if (response.ok && e.request.headers.get('accept')?.includes('text/html')) {
                     const clone = response.clone();
                     caches.open(CACHE_NAME).then((cache) => cache.put(e.request, clone));
                 }
                 return response;
             })
-            .catch(async () => { // <--- CRITICAL: Added 'async' here
+            .catch(async () => {
                 // Network failed! Try the cache.
                 const cachedResponse = await caches.match(e.request);
                 if (cachedResponse) {
                     return cachedResponse;
                 }
                 
-                // If they are offline and requesting an HTML page that isn't cached,
-                // send them to the cached Dashboard or POS as a fallback.
+                // If that page isn't cached, fallback to the dashboard or POS
                 if (e.request.headers.get('accept')?.includes('text/html')) {
                     const fallback = await caches.match('/dashboard/') || await caches.match('/epa_shop/pos/');
                     if (fallback) return fallback;
                 }
                 
-                // Final fallback if absolutely nothing is cached
-                return new Response('Offline. Page not cached.', { 
+                return new Response('You are offline and this page is not cached.', { 
                     status: 503, 
-                    statusText: 'Offline',
                     headers: { 'Content-Type': 'text/plain' }
                 });
             })
