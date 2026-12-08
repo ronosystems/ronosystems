@@ -35,7 +35,8 @@
     // 1. DB SETUP
     // ==========================================
     const db = new Dexie('rono_offline');
-    db.version(2).stores({
+    // NOTE: Bumped to version 3 to fix the schema diff warning when adding 'type'
+    db.version(3).stores({
         outbox: '++id, client_uuid, status, created_at, type',
         meta: 'key',
         products: 'product_code'
