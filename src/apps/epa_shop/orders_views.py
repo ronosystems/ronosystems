@@ -15,7 +15,7 @@ from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-
+from django.db.models import Q, Sum, Case, When, Value, IntegerField
 from apps.companies.models import Branch
 from apps.companies.support_utils import get_active_company
 from apps.mpesa.models import MpesaTransaction
@@ -539,6 +539,9 @@ def order_delete_draft(request, draft_id):
 # ============================================
 # ORDER LIST PAGE
 # ============================================
+# ============================================
+# ORDER LIST PAGE
+# ============================================
 
 @login_required
 def order_list(request):
@@ -559,12 +562,24 @@ def order_list(request):
         or request.user.is_staff
     )
 
+    # ---- Cashier role ----
+    is_cashier = (request.user.role == 'company_cashier')
+
     qs = Sale.objects.filter(company=company)
 
-    if not is_admin and request.user.branch:
+    # ---- Cashier: see ONLY own orders ----
+    if is_cashier:
+        qs = qs.filter(sold_by=request.user)
+    elif not is_admin and request.user.branch:
         qs = qs.filter(branch=request.user.branch)
 
+    # ---- Status - LAZIMA IWE HAPA, NJE YA IF YOYOTE ----
     status = (request.GET.get('status') or '').strip()
+
+    # Cashiers: if no explicit status was requested, force 'pending'
+    if is_cashier and not status:
+        status = 'pending'
+
     if status in ('pending', 'paid', 'refunded'):
         qs = qs.filter(payment_status=status)
 
@@ -573,7 +588,7 @@ def order_list(request):
         qs = qs.filter(branch_id=int(branch_id))
 
     date_from = (request.GET.get('from') or '').strip()
-    date_to   = (request.GET.get('to') or '').strip()
+    date_to = (request.GET.get('to') or '').strip()
     if date_from:
         qs = qs.filter(sale_date__date__gte=date_from)
     if date_to:
@@ -587,7 +602,16 @@ def order_list(request):
             | Q(company_sale_id__icontains=search)
         )
 
-    qs = qs.order_by('-sale_date')
+    # ---- Pending first, then paid, then refunded; newest first within each ----
+    qs = qs.annotate(
+        status_priority=Case(
+            When(payment_status='pending', then=Value(0)),
+            When(payment_status='paid', then=Value(1)),
+            When(payment_status='refunded', then=Value(2)),
+            default=Value(3),
+            output_field=IntegerField(),
+        )
+    ).order_by('status_priority', '-sale_date')
 
     stats = {
         'count': qs.count(),
@@ -614,6 +638,7 @@ def order_list(request):
             company=company, is_active=True
         ).order_by('name'),
         'is_viewing_company': is_viewing_company,
+        'is_cashier': is_cashier,
         'page_title': 'Orders',
         'page_subtitle': 'Submitted orders',
     }

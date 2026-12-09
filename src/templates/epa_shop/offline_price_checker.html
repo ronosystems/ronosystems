@@ -5,10 +5,73 @@
 
 {% block extra_css %}
 <style>
+    /* ============================================
+       RUNNING (MARQUEE) BANNER — company + branch
+    ============================================ */
+    .price-checker-banner {
+        background: linear-gradient(135deg, #00e1ff 0%, #00ffff 100%);
+        border: 3px solid #000;
+        border-radius: 12px;
+        padding: 22px 20px;
+        margin-bottom: 22px;
+        overflow: hidden;
+        box-shadow: 0 6px 22px rgba(0,0,0,0.18);
+        text-align: center;
+        position: relative;
+    }
+    .price-checker-branch-wrapper {
+        width: 100%;
+        overflow: hidden;
+        padding: 6px 0;
+        position: relative;
+    }
+    .price-checker-branch-name {
+        display: inline-block;
+        white-space: nowrap;
+        font-size: clamp(1.8rem, 4vw, 3.2rem);
+        font-weight: 900;
+        text-transform: uppercase;
+        text-shadow: 2px 2px 0 #000;
+        letter-spacing: 3px;
+        color: #fc5c00;
+        animation: priceCheckerMarquee 22s linear infinite;
+        padding-left: 100%;
+    }
+    .price-checker-branch-wrapper:hover .price-checker-branch-name {
+        animation-play-state: paused;
+    }
+    @keyframes priceCheckerMarquee {
+        0%   { transform: translateX(0); }
+        100% { transform: translateX(-100%); }
+    }
+    .price-checker-pill {
+        display: inline-block;
+        margin-top: 10px;
+        background: #000;
+        color: #fff;
+        font-weight: 800;
+        font-size: 0.68rem;
+        letter-spacing: 1.5px;
+        text-transform: uppercase;
+        padding: 5px 16px;
+        border-radius: 50px;
+        border: 2px solid #000;
+    }
+
+    /* ============================================
+       LAYOUT — checker + sidebar
+    ============================================ */
+    .price-checker-layout {
+        display: grid;
+        grid-template-columns: 1fr 280px;
+        gap: 20px;
+        align-items: start;
+        max-width: 2000px;
+        margin: 0 auto;
+    }
+
     .price-checker-box {
-        max-width: 700px;
-        margin: 50px auto;
-        padding: 40px;
+        padding: 30px;
         border: 3px solid #000;
         border-radius: 12px;
         background: linear-gradient(135deg, #00e1ff 0%, #00ffff 100%);
@@ -20,8 +83,13 @@
         text-shadow: 2px 2px 0 #000;
         color: #fff;
         text-align: center;
-        margin-bottom: 30px;
+        margin-bottom: 24px;
+        font-size: clamp(1.4rem, 3vw, 2rem);
     }
+
+    /* ============================================
+       SEARCH INPUT
+    ============================================ */
     .offline-scan-input-wrap {
         display: flex;
         gap: 8px;
@@ -34,11 +102,12 @@
     .offline-scan-input {
         flex: 1;
         border: 2px solid #000;
-        font-size: 1.2rem;
+        font-size: 1.1rem;
         font-weight: 700;
         padding: 10px 14px;
         border-radius: 6px;
         font-family: monospace;
+        min-width: 0;
     }
     .offline-scan-btn {
         border: 2px solid #000;
@@ -48,9 +117,15 @@
         padding: 0 22px;
         border-radius: 6px;
         text-transform: uppercase;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
     }
-    
-    /* Result Card */
+
+    /* ============================================
+       RESULT CARD
+    ============================================ */
     .offline-scan-result {
         display: none;
         margin-top: 20px;
@@ -59,26 +134,99 @@
         border-radius: 12px;
         overflow: hidden;
     }
-    .offline-scan-result.show {
-        display: block;
+    .offline-scan-result.show { display: block; }
+
+    .csr-head {
+        display: flex; justify-content: space-between;
+        padding: 10px 16px; background: #fc5c00; color: #fff;
+        border-bottom: 3px solid #000; font-weight: 800;
     }
-    
-    .csr-head { display: flex; justify-content: space-between; padding: 10px 16px; background: #fc5c00; color: #fff; border-bottom: 3px solid #000; font-weight: 800; }
     .csr-body { display: flex; gap: 18px; padding: 18px; }
-    .csr-img-placeholder { width: 130px; height: 130px; border-radius: 10px; border: 3px solid #000; background: #e9ecef; display: flex; align-items: center; justify-content: center; font-size: 2.8rem; flex-shrink: 0; }
+    .csr-img-placeholder {
+        width: 130px; height: 130px; border-radius: 10px;
+        border: 3px solid #000; background: #e9ecef;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 2.8rem; flex-shrink: 0;
+    }
     .csr-info { flex: 1; min-width: 0; }
-    .csr-name { font-size: 1.5rem; font-weight: 900; margin: 0 0 4px; color: #000; word-break: break-word; }
+    .csr-name { font-size: 1.4rem; font-weight: 900; margin: 0 0 4px; color: #000; word-break: break-word; }
     .csr-prices { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
-    
-    .csr-price-box { background: #f0faff; border: 3px solid #000; border-radius: 10px; padding: 10px 16px; flex: 1; min-width: 120px; }
+
+    .csr-price-box {
+        background: #f0faff; border: 3px solid #000;
+        border-radius: 10px; padding: 10px 16px; flex: 1; min-width: 120px;
+    }
     .csr-price-box.best { background: #d4edda; border-color: #155724; }
     .csr-price-box.best.locked { background: #333; border-color: #000; cursor: pointer; color: #ffcc00; }
-    
-    .csr-price-label { font-size: 0.75rem; font-weight: 700; color: #333; text-transform: uppercase; margin-bottom: 4px; }
-    .csr-price-value { font-size: 1.2rem; font-weight: 900; color: #000; }
+
+    .csr-price-label { font-size: 0.72rem; font-weight: 700; color: #333; text-transform: uppercase; margin-bottom: 4px; }
+    .csr-price-value { font-size: 1.15rem; font-weight: 900; color: #000; }
     .csr-price-box.best.locked .csr-price-value { color: #ffcc00; }
 
-    /* PIN Modal */
+    /* ============================================
+       SIDEBAR
+    ============================================ */
+    .checker-sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+    }
+    .sidebar-card {
+        background: #fff;
+        border: 3px solid #000;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 6px 18px rgba(0,0,0,0.12);
+    }
+    .sidebar-card-head {
+        background: #fc5c00;
+        color: #fff;
+        font-weight: 800;
+        padding: 10px 16px;
+        border-bottom: 3px solid #000;
+        text-transform: uppercase;
+        font-size: 0.8rem;
+        letter-spacing: 1px;
+    }
+    .sidebar-card-body {
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+    .sidebar-nav-btn {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        padding: 14px 16px;
+        border: 3px solid #000;
+        border-radius: 10px;
+        font-weight: 800;
+        text-transform: uppercase;
+        text-decoration: none;
+        color: #000;
+        font-size: 0.95rem;
+        letter-spacing: 0.5px;
+        box-shadow: 0 4px 0 rgba(0,0,0,0.35);
+        transition: transform 0.08s ease, box-shadow 0.08s ease;
+    }
+    .sidebar-nav-btn:hover { transform: translateY(-1px); box-shadow: 0 5px 0 rgba(0,0,0,0.4); color: #000; text-decoration: none; }
+    .sidebar-nav-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 rgba(0,0,0,0.35); }
+    .sidebar-nav-btn i { font-size: 1.2rem; }
+    .sidebar-nav-btn.btn-pos { background: #87CEEB; }
+    .sidebar-nav-btn.btn-sales { background: #d4edda; }
+
+    .sidebar-hint {
+        font-size: 0.72rem;
+        color: #555;
+        text-align: center;
+        padding: 0 6px;
+    }
+
+    /* ============================================
+       PIN MODAL
+    ============================================ */
     .pin-modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 9999; align-items: center; justify-content: center; }
     .pin-modal-overlay.show { display: flex; }
     .pin-modal { background: #fff; border: 3px solid #000; border-radius: 12px; width: 100%; max-width: 360px; overflow: hidden; }
@@ -88,49 +236,110 @@
     .pin-modal-actions .btn { flex: 1; padding: 10px; border: 2px solid #000; font-weight: 800; cursor: pointer; }
     .pin-btn-cancel { background: #f8f9fa; }
     .pin-btn-submit { background: #28a745; color: #fff; }
+
+    /* ============================================
+       RESPONSIVE
+    ============================================ */
+    @media (max-width: 900px) {
+        .price-checker-layout { grid-template-columns: 1fr; }
+        .checker-sidebar { flex-direction: row; flex-wrap: wrap; }
+        .sidebar-card { flex: 1 1 200px; }
+    }
+    @media (max-width: 600px) {
+        .price-checker-box { padding: 20px 16px; }
+        .offline-scan-input-wrap { flex-direction: column; }
+        .offline-scan-btn { padding: 12px; justify-content: center; }
+        .csr-body { flex-direction: column; align-items: center; }
+        .csr-img-placeholder { width: 100%; max-width: 200px; height: 150px; }
+        .csr-prices { width: 100%; flex-direction: column; }
+        .csr-price-box { width: 100%; }
+        .checker-sidebar { flex-direction: column; }
+    }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="container-fluid py-4">
-    <div class="price-checker-box">
-        <h1><i class="fas fa-barcode"></i> Product Price Checker</h1>
-        <p class="text-center text-white font-weight-bold mb-4">
-            Scan a barcode or type a product name. Works offline using local data.
-        </p>
 
-        <div class="offline-scan-input-wrap" style="position: relative;">
-            
-            <!-- DUMMY FIELDS (Hidden) - Chrome will autofill THESE instead of the real input -->
-            <input type="email" name="fake_email" autocomplete="username" 
-                   style="position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0;" 
-                   tabindex="-1" aria-hidden="true">
-            <input type="password" name="fake_password" autocomplete="current-password" 
-                   style="position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0;" 
-                   tabindex="-1" aria-hidden="true">
+    <!-- RUNNING COMPANY + BRANCH BANNER -->
+    <div class="price-checker-banner">
+        <div class="price-checker-branch-wrapper">
+            <div class="price-checker-branch-name">
+                <i class="fas fa-store"></i>
+                WELCOME TO {{ user.company.name|default:"COMPANY" }}
+                {% if user.branch %} : {{ user.branch.name }} BRANCH{% endif %}
+            </div>
+        </div>
+        <div class="price-checker-pill">
+            <i class="fas fa-barcode"></i> CASHIER OFFLINE PRICE CHECKER
+        </div>
+    </div>
 
-            <!-- THE REAL SCANNER FIELD -->
-            <input type="text" id="pos_barcode_scanner_input" class="offline-scan-input" 
-                   placeholder="Scan barcode / IMEI / product name..."
-                   autocomplete="off"
-                   autocorrect="off"
-                   autocapitalize="off"
-                   spellcheck="false"
-                   name="scan_code_field"
-                   aria-autocomplete="none">
-                   
-            <button type="button" id="offlineScanBtn" class="offline-scan-btn">
-                <i class="fas fa-search"></i> Check
-            </button>
+    <!-- CHECKER + SIDEBAR -->
+    <div class="price-checker-layout">
+
+        <!-- LEFT: PRICE CHECKER -->
+        <div class="price-checker-box">
+            <h1><i class="fas fa-barcode"></i> PRICE CHECKER</h1>
+            <p class="text-center text-white font-weight-bold mb-4">
+                Scan a barcode / IMEI / serial or type a product name. Works offline using local data.
+            </p>
+
+            <div class="offline-scan-input-wrap" style="position: relative;">
+
+                <!-- DUMMY FIELDS — stop Chrome autofill on the real input -->
+                <input type="email" name="fake_email" autocomplete="username"
+                       style="position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0;"
+                       tabindex="-1" aria-hidden="true">
+                <input type="password" name="fake_password" autocomplete="current-password"
+                       style="position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0;"
+                       tabindex="-1" aria-hidden="true">
+
+                <!-- REAL SCANNER FIELD -->
+                <input type="text" id="pos_barcode_scanner_input" class="offline-scan-input"
+                       placeholder="Scan barcode / IMEI / serial / product name..."
+                       autocomplete="off"
+                       autocorrect="off"
+                       autocapitalize="off"
+                       spellcheck="false"
+                       name="scan_code_field"
+                       aria-autocomplete="none">
+
+                <button type="button" id="offlineScanBtn" class="offline-scan-btn">
+                    <i class="fas fa-search"></i> Check
+                </button>
+            </div>
+
+            <div id="offlineScanResult" class="offline-scan-result">
+                <!-- Results injected here -->
+            </div>
         </div>
 
-        <div id="offlineScanResult" class="offline-scan-result">
-            <!-- Results will be injected here -->
+        <!-- RIGHT: SIDEBAR CARD WITH BUTTONS -->
+        <div class="checker-sidebar">
+            <div class="sidebar-card">
+                <div class="sidebar-card-head"><i class="fas fa-bolt"></i> Quick Links</div>
+                <div class="sidebar-card-body">
+                    <a href="/epa_shop/pos/" class="sidebar-nav-btn btn-pos">
+                        <i class="fas fa-cash-register"></i> GO TO POS
+                    </a>
+                    <a href="/epa_shop/sales/" class="sidebar-nav-btn btn-sales">
+                        <i class="fas fa-shopping-cart"></i> GO TO SALES
+                    </a>
+                    <a href="/epa_shop/orders/" class="sidebar-nav-btn btn-sales">
+                        <i class="fas fa-shopping-cart"></i> GO TO ORDERS
+                    </a>
+                </div>
+            </div>
+            <div class="sidebar-hint">
+                <i class="fas fa-wifi"></i> Search works offline using cached data.
+            </div>
         </div>
+
     </div>
 </div>
 
-<!-- PIN Modal -->
+<!-- PIN MODAL -->
 <div id="pinModalOverlay" class="pin-modal-overlay">
     <div class="pin-modal">
         <div class="pin-modal-head">
@@ -169,33 +378,33 @@
         const pinSubmit = document.getElementById('pinSubmitBtn');
         let pendingBox = null;
 
-        function openPinModal(box) { 
-            pendingBox = box; 
-            pinInput.value = ''; 
-            pinError.style.display = 'none'; 
-            pinOverlay.classList.add('show'); 
-            setTimeout(() => pinInput.focus(), 60); 
+        function openPinModal(box) {
+            pendingBox = box;
+            pinInput.value = '';
+            pinError.style.display = 'none';
+            pinOverlay.classList.add('show');
+            setTimeout(() => pinInput.focus(), 60);
         }
         function closePinModal() { pinOverlay.classList.remove('show'); pendingBox = null; }
-        function revealBestPrice(box) { 
-            const val = parseFloat(box.getAttribute('data-reveal-price')); 
-            box.classList.remove('locked'); 
-            box.innerHTML = '<div class="csr-price-label">Best Price</div><div class="csr-price-value">' + fmtMoney(val) + '</div>'; 
+        function revealBestPrice(box) {
+            const val = parseFloat(box.getAttribute('data-reveal-price'));
+            box.classList.remove('locked');
+            box.innerHTML = '<div class="csr-price-label">Best Price</div><div class="csr-price-value">' + fmtMoney(val) + '</div>';
         }
-        function submitPin() { 
-            if (pinInput.value.trim() === BEST_PRICE_PIN) { 
-                if (pendingBox) revealBestPrice(pendingBox); 
-                closePinModal(); 
-            } else { 
-                pinError.style.display = 'block'; 
-                pinInput.value = ''; 
-                pinInput.focus(); 
-            } 
+        function submitPin() {
+            if (pinInput.value.trim() === BEST_PRICE_PIN) {
+                if (pendingBox) revealBestPrice(pendingBox);
+                closePinModal();
+            } else {
+                pinError.style.display = 'block';
+                pinInput.value = '';
+                pinInput.focus();
+            }
         }
 
-        pinSubmit.addEventListener('click', submitPin); 
-        pinCancel.addEventListener('click', closePinModal); 
-        pinClose.addEventListener('click', closePinModal); 
+        pinSubmit.addEventListener('click', submitPin);
+        pinCancel.addEventListener('click', closePinModal);
+        pinClose.addEventListener('click', closePinModal);
         pinInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitPin(); } });
 
         // ==========================================
@@ -206,14 +415,16 @@
 
         function renderMatch(m) {
             resultBox.classList.add('show');
-            const img = m.image ? '<img src="'+esc(m.image)+'" class="csr-img-placeholder" style="object-fit:cover;">' : '<div class="csr-img-placeholder"><i class="fas fa-image"></i></div>';
-            
-            // Show Best Price if it exists (locked)
-            const bestBox = (m.best_price && m.best_price > 0) ? 
-                '<div class="csr-price-box best locked" data-reveal-price="'+esc(m.best_price)+'">' +
-                    '<div class="csr-price-label">Best Price</div>' +
-                    '<div class="csr-price-value"><i class="fas fa-lock"></i> LOCKED</div>' +
-                '</div>' : '';
+            const img = m.image
+                ? '<img src="' + esc(m.image) + '" class="csr-img-placeholder" style="object-fit:cover;">'
+                : '<div class="csr-img-placeholder"><i class="fas fa-image"></i></div>';
+
+            const bestBox = (m.best_price && m.best_price > 0)
+                ? '<div class="csr-price-box best locked" data-reveal-price="' + esc(m.best_price) + '">' +
+                      '<div class="csr-price-label">Best Price</div>' +
+                      '<div class="csr-price-value"><i class="fas fa-lock"></i> LOCKED</div>' +
+                  '</div>'
+                : '';
 
             resultBox.innerHTML = `
                 <div class="csr-head">
@@ -224,7 +435,7 @@
                     ${img}
                     <div class="csr-info">
                         <div class="csr-name">${esc(m.name)}</div>
-                        <div class="small text-muted mb-2">Code: ${esc(m.product_code)}</div>
+                        <div class="small text-muted mb-2">Code: ${esc(m.product_code || '—')}</div>
                         <div class="csr-prices">
                             <div class="csr-price-box">
                                 <div class="csr-price-label">Selling Price</div>
@@ -241,8 +452,34 @@
         }
 
         // ==========================================
-        // SEARCH LOGIC
+        // OFFLINE SEARCH
         // ==========================================
+        // Matches:
+        //  - direct fields: identifier, imei, serial_number, barcode,
+        //    product_code, name, display_name
+        //  - array fields: identifiers[], units[] (each unit.identifier)
+        // Case-insensitive, partial (substring) match.
+        function productMatches(p, q) {
+            const fields = [
+                p.identifier,
+                p.imei,
+                p.serial_number,
+                p.barcode,
+                p.product_code,
+                p.name,
+                p.display_name,
+            ];
+            if (Array.isArray(p.identifiers)) {
+                fields.push(...p.identifiers);
+            }
+            if (Array.isArray(p.units)) {
+                for (const u of p.units) {
+                    if (u && u.identifier) fields.push(u.identifier);
+                }
+            }
+            return fields.some(f => f && String(f).toLowerCase().includes(q));
+        }
+
         async function searchOffline(query) {
             if (!query) return;
 
@@ -262,18 +499,13 @@
                 }
 
                 const q = query.toLowerCase();
-                const matches = cached.filter(p => 
-                    (p.identifier && p.identifier.toLowerCase().includes(q)) || 
-                    (p.product_code && p.product_code.toLowerCase().includes(q)) ||
-                    (p.name && p.name.toLowerCase().includes(q))
-                );
+                const matches = cached.filter(p => productMatches(p, q));
 
                 if (matches.length === 0) {
                     resultBox.innerHTML = `<p class="p-4 text-danger font-weight-bold text-center">No products found for "${esc(query)}".</p>`;
                     return;
                 }
 
-                // Show the first match
                 renderMatch(matches[0]);
 
             } catch (err) {
