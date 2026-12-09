@@ -1,11 +1,12 @@
 /**
  * RonoSystems Offline Outbox
- * 
+ *
  * Responsibilities:
  *  - Queue sales/orders in IndexedDB when the network is down
  *  - Assign a local receipt number (e.g., DEV-123456-SALE-1)
  *  - Flush the queue to the server via Session-authenticated API
  *  - Cache products for offline POS usage
+ *  - Cache receipt settings so offline receipts match the online template
  *  - Store cashier PINs for multi-cashier offline login
  *  - Trigger UI updates on sync status change
  */
@@ -44,10 +45,10 @@
     // 1. DYNAMIC DB SETUP & SCHEMA REGISTRY
     // ==========================================
     const db = new Dexie('rono_offline');
-    
+
     // Read the dynamic version injected by Django (fallback to 5 if missing)
     const dbVersion = parseInt(window.OFFLINE_DB_VERSION || 5, 10);
-    
+
     // SCHEMA REGISTRY
     // When you upgrade to v6, add the 6: { ... } block below.
     // Dexie requires you to define the schema for EVERY version to ensure safe migrations.
@@ -65,7 +66,7 @@
         }
         // Example future upgrade:
         // 6: {
-        //     outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, new_col',
+        //     outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, local_receipt_number',
         //     meta: 'key',
         //     products: 'product_code',
         //     cashiers: 'pin_hash, user_id, name, is_active',
@@ -117,6 +118,37 @@
 
         getCachedProducts: async function () {
             return await db.products.toArray();
+        },
+
+        // ==========================================
+        // RECEIPT SETTINGS (drives offline receipt layout)
+        // ==========================================
+        cacheReceiptSettings: async function (settings) {
+            try {
+                if (!settings || typeof settings !== 'object') {
+                    console.warn('[Outbox] cacheReceiptSettings called with invalid data.');
+                    return;
+                }
+                await db.meta.put({
+                    key: 'receipt_settings',
+                    value: settings,
+                    cached_at: new Date().toISOString()
+                });
+                console.log('[Outbox] Receipt settings cached.');
+            } catch (err) {
+                console.error('[Outbox] Failed to cache receipt settings:', err);
+                throw err;
+            }
+        },
+
+        getCachedReceiptSettings: async function () {
+            try {
+                const record = await db.meta.get('receipt_settings');
+                return record ? record.value : null;
+            } catch (err) {
+                console.error('[Outbox] Failed to read cached receipt settings:', err);
+                return null;
+            }
         },
 
         // ==========================================
@@ -272,10 +304,10 @@
 
             for (const item of pending) {
                 try {
-                    const endpoint = item.type === 'order' 
-                        ? '/api/epa_shop/orders/sync/' 
+                    const endpoint = item.type === 'order'
+                        ? '/api/epa_shop/orders/sync/'
                         : '/api/epa_shop/sales/sync/';
-                    
+
                     let syncPayload = {
                         client_uuid: item.client_uuid,
                         local_receipt_number: item.local_receipt_number,
@@ -286,7 +318,7 @@
                         customer_email: item.payload.customer_email || '',
                         payment_method: item.payload.payment_method || 'cash',
                         payment_reference: item.payload.payment_reference || null,
-                        // NEW: attach cashier PIN for attribution
+                        // Attach cashier PIN for attribution
                         cashier_pin_id: item.cashier_pin_id || null,
                         cashier_name: item.cashier_name || null,
                         items: item.payload.items.map(i => ({
@@ -323,7 +355,7 @@
                             synced_at: new Date().toISOString()
                         });
                         console.log(`[Outbox] Synced ${item.local_receipt_number} -> ${data.company_sale_id}`);
-                        
+
                         document.dispatchEvent(new CustomEvent('outbox:synced', {
                             detail: { local: item.local_receipt_number, server: data.company_sale_id }
                         }));
@@ -351,6 +383,64 @@
 
         getPendingCount: async function () {
             return await db.outbox.where('status').equals('pending').count();
+        },
+
+        // ==========================================
+        // SYNCED-SALE LOOKUPS (for re-print of official receipt)
+        // ==========================================
+
+        /**
+         * Look up a synced sale by its offline receipt number.
+         * Returns { status, server_sale_id, server_sale_number, ... } or null.
+         */
+        getSyncedSaleByLocalReceipt: async function (localReceipt) {
+            try {
+                const record = await db.outbox
+                    .where('local_receipt_number').equals(localReceipt)
+                    .first();
+                if (!record) return null;
+                return {
+                    status: record.status,
+                    local_receipt_number: record.local_receipt_number,
+                    server_sale_id: record.server_sale_id || null,
+                    server_sale_number: record.server_sale_number || null,
+                    cashier_name: record.cashier_name || null,
+                    created_at: record.created_at || null,
+                    synced_at: record.synced_at || null
+                };
+            } catch (err) {
+                console.error('[Outbox] Lookup failed:', err);
+                return null;
+            }
+        },
+
+        /**
+         * List the most recent synced offline sales.
+         * Used by the Pending/Offline Sales tab to show re-printable receipts.
+         */
+        listSyncedOfflineSales: async function (limit = 50) {
+            try {
+                const rows = await db.outbox
+                    .where('status').equals('synced')
+                    .reverse()
+                    .limit(limit)
+                    .toArray();
+                return rows.map(r => ({
+                    local_receipt_number: r.local_receipt_number,
+                    server_sale_id: r.server_sale_id || null,
+                    server_sale_number: r.server_sale_number || null,
+                    cashier_name: r.cashier_name || null,
+                    created_at: r.created_at || null,
+                    synced_at: r.synced_at || null,
+                    total: ((r.payload && r.payload.items) || []).reduce(
+                        (sum, i) => sum + (parseFloat(i.price) * parseInt(i.quantity, 10)),
+                        0
+                    )
+                }));
+            } catch (err) {
+                console.error('[Outbox] listSyncedOfflineSales failed:', err);
+                return [];
+            }
         }
     };
 
@@ -371,5 +461,11 @@
     setInterval(() => {
         window.OfflineOutbox.flushOutbox();
     }, 60000);
+
+    // ==========================================
+    // 4. DEBUG EXPORTS (optional, handy in DevTools)
+    // ==========================================
+    window.OfflineOutbox._sha256 = sha256;
+    window.OfflineOutbox._getDeviceId = getDeviceId;
 
 })();

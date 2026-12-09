@@ -90,6 +90,10 @@ def pos_dashboard(request):
         'tax_rate': tax_rate,
         'auto_print': receipt_settings.get('auto_print', False),
 
+
+        'receipt_settings': receipt_settings,                          # the whole dict
+        'site_logo_url': company.receipt_logo_url or company.logo_url or '',
+
         # PIN gate variables (now disabled)
         'require_pos_pin': require_pos_pin,
         'pos_pin_hash': pos_pin_hash,
