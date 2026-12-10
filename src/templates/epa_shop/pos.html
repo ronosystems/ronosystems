@@ -725,8 +725,8 @@
         <button class="fn-btn fn-blue" onclick="focusScanner()">
             <div class="fn-icon"><i class="fas fa-search"></i></div><span class="fn-key">[F10]</span><span class="fn-label">Search</span>
         </button>
-        <button class="fn-btn fn-gray" id="printerBtn" onclick="connectPrinter()">
-            <div class="fn-icon"><i class="fas fa-print" id="printerIcon"></i></div><span class="fn-key">[F11]</span><span class="fn-label" id="printerLabel">Printer</span>
+        <button class="fn-btn fn-red" onclick="exitPOS()">
+            <div class="fn-icon"><i class="fas fa-sign-out-alt"></i></div><span class="fn-key">[F11]</span> <span class="fn-label">Exit POS</span>
         </button>
         <button class="fn-btn fn-gray" id="fullscreenBtn" onclick="toggleFullscreen()">
             <div class="fn-icon"><i class="fas fa-expand" id="fullscreenIcon"></i></div><span class="fn-key">[F12]</span><span class="fn-label" id="fullscreenLabel">Fullscreen</span>
@@ -4394,6 +4394,26 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 })();
 
+
+// ============================================
+// EXIT POS (F11) — Smart exit based on role
+// ============================================
+function exitPOS() {
+    if (cart.length > 0) {
+        const confirmExit = confirm('You have items in the ticket. Are you sure you want to exit?');
+        if (!confirmExit) return;
+    }
+
+    const userRole = "{{ request.user.role|escapejs }}";
+
+    if (userRole === 'company_cashier') {
+        // Cashiers go to the home page
+        window.location.href = '/';
+    } else {
+        // Admins go to the dashboard
+        window.location.href = '/dashboard/';
+    }
+}
 
 </script>
 
