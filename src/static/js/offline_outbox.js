@@ -1,5 +1,5 @@
 /**
- * RonoSystems Offline Outbox - FULL POS EDITION
+ * RonoSystems Offline Outbox - FULL POS EDITION (v2.2)
  *
  * Responsibilities:
  *  - Queue sales/orders in IndexedDB when the network is down
@@ -9,6 +9,13 @@
  *  - Store cashier PINs for multi-cashier offline login
  *  - Maintain a local history of sales (Today's Sales) and Drafts (Held Carts)
  *  - Trigger UI updates on sync status change
+ *
+ * FIXES APPLIED:
+ *  - Added generateUUID() polyfill for non-secure HTTP contexts.
+ *  - Added sha256() fallback for non-secure HTTP contexts.
+ *  - Enhanced error logging so empty exceptions don't hide root causes.
+ *  - FORCED parseFloat() and fallbacks for sale totals in saveLocalSale.
+ *  - Added guaranteed local_receipt_number generation.
  */
 
 (function () {
@@ -17,7 +24,44 @@
         return;
     }
 
-    // Helper to get CSRF token from cookies
+    // ==========================================
+    // 0. CRYPTO POLYFILLS (For non-HTTPS/Localhost)
+    // ==========================================
+    
+    function generateUUID() {
+        if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+            try {
+                return crypto.randomUUID();
+            } catch (e) {
+                // Fall through to polyfill
+            }
+        }
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+            const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+            return v.toString(16);
+        });
+    }
+
+    async function sha256(message) {
+        try {
+            if (crypto && crypto.subtle && crypto.subtle.digest) {
+                const msgBuffer = new TextEncoder().encode(message);
+                const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+                const hashArray = Array.from(new Uint8Array(hashBuffer));
+                return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+            }
+        } catch (e) {
+            console.warn('[Outbox] crypto.subtle failed, using fallback hash.', e);
+        }
+        let hash = 0;
+        for (let i = 0; i < message.length; i++) {
+            const char = message.charCodeAt(i);
+            hash = ((hash << 5) - hash) + char;
+            hash = hash & hash;
+        }
+        return 'fallback-' + Math.abs(hash).toString(16).padStart(64, '0');
+    }
+
     function getCsrfToken() {
         let cookieValue = null;
         if (document.cookie && document.cookie !== '') {
@@ -33,24 +77,12 @@
         return cookieValue;
     }
 
-    // Helper: SHA-256 hash (for PIN)
-    async function sha256(message) {
-        const msgBuffer = new TextEncoder().encode(message);
-        const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
-        const hashArray = Array.from(new Uint8Array(hashBuffer));
-        return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-    }
-
     // ==========================================
     // 1. DYNAMIC DB SETUP & SCHEMA REGISTRY
     // ==========================================
     const db = new Dexie('rono_offline');
-
-    // Read the dynamic version injected by Django (fallback to 6 if missing)
     const dbVersion = parseInt(window.OFFLINE_DB_VERSION || 6, 10);
 
-    // SCHEMA REGISTRY
-    // You must define the schema for EVERY version to ensure safe migrations.
     const schemas = {
         4: {
             outbox: '++id, client_uuid, status, created_at, type',
@@ -64,20 +96,18 @@
             cashiers: 'pin_hash, user_id, name, is_active'
         },
         6: {
-            // v6 - Full POS Upgrade
             outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, local_receipt_number',
             meta: 'key',
-            products: 'product_code, name, category', // Added indexes for faster search
+            products: 'product_code, name, category',
             cashiers: 'pin_hash, user_id, name, is_active',
-            customers: 'phone, name, email, loyalty_points', // NEW: Customer Directory
-            local_sales: '++id, receipt_number, sale_date, total, payment_method, customer_phone, sync_status', // NEW: Today's Sales Cache
-            drafts: '++id, draft_id, customer_name, customer_phone, created_at', // NEW: Held Carts
-            branches: 'id, name', // NEW: Branch Cache
-            price_checks: '++id, query, result, timestamp' // NEW: Recent Price Checks
+            customers: 'phone, name, email, loyalty_points',
+            local_sales: '++id, receipt_number, sale_date, total, payment_method, customer_phone, sync_status',
+            drafts: '++id, draft_id, customer_name, customer_phone, created_at',
+            branches: 'id, name',
+            price_checks: '++id, query, result, timestamp'
         }
     };
 
-    // Apply the schema dynamically
     db.version(dbVersion).stores(schemas[dbVersion] || schemas[6]);
 
     const getDeviceId = async () => {
@@ -103,7 +133,6 @@
     // ==========================================
     window.OfflineOutbox = {
 
-        // Expose the DB instance so other pages (like pending-sync.html) can use it
         db: db,
 
         // ==========================================
@@ -124,7 +153,6 @@
         },
 
         searchProducts: async function (query) {
-            // Simple local search
             const q = query.toLowerCase();
             return await db.products.filter(p => 
                 (p.name && p.name.toLowerCase().includes(q)) || 
@@ -133,7 +161,7 @@
         },
 
         // ==========================================
-        // CUSTOMERS (NEW)
+        // CUSTOMERS
         // ==========================================
         cacheCustomers: async function (customers) {
             try {
@@ -154,7 +182,7 @@
         },
 
         // ==========================================
-        // BRANCHES (NEW)
+        // BRANCHES
         // ==========================================
         cacheBranches: async function (branches) {
             try {
@@ -254,29 +282,29 @@
         },
 
         // ==========================================
-        // LOCAL SALES (For Today's Sales Tab)
+        // LOCAL SALES (Today's Sales)
         // ==========================================
-        
-        /**
-         * Saves a completed sale to the local database.
-         * Call this EVERY time a sale is completed (online or offline).
-         */
         saveLocalSale: async function (saleData) {
             try {
-                // Ensure sale_date is a string for indexing
                 if (!saleData.sale_date) {
                     saleData.sale_date = new Date().toISOString();
                 }
                 
-                // Add to local_sales table
+                // CRITICAL FIX: Force total to be a valid float, fallback to 0
+                let safeTotal = parseFloat(saleData.total);
+                if (isNaN(safeTotal)) safeTotal = 0;
+
+                // CRITICAL FIX: Ensure receipt number is never null/undefined
+                let safeReceipt = saleData.receipt_number || ('LOCAL-' + Date.now());
+
                 const id = await db.local_sales.add({
-                    receipt_number: saleData.receipt_number,
+                    receipt_number: safeReceipt,
                     sale_date: saleData.sale_date,
-                    total: parseFloat(saleData.total),
+                    total: safeTotal,
                     payment_method: saleData.payment_method || 'cash',
                     customer_name: saleData.customer_name || 'Walk-in',
                     customer_phone: saleData.customer_phone || '',
-                    sync_status: saleData.sync_status || 'synced', // 'synced' or 'pending'
+                    sync_status: saleData.sync_status || 'synced',
                     payload: saleData.items || [],
                     cashier_name: saleData.cashier_name || 'Unknown'
                 });
@@ -286,9 +314,6 @@
             }
         },
 
-        /**
-         * Updates the sync status of a local sale when it gets pushed to the server.
-         */
         markLocalSaleSynced: async function (localReceiptNumber) {
             try {
                 const sale = await db.local_sales.where('receipt_number').equals(localReceiptNumber).first();
@@ -300,14 +325,9 @@
             }
         },
 
-        /**
-         * Retrieves all sales for a specific date (defaults to today).
-         * Used by the "Today's Sales" tab.
-         */
         getTodaySales: async function () {
             try {
-                const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
-                // Use startWith to match any time on that day
+                const today = new Date().toISOString().split('T')[0];
                 return await db.local_sales
                     .where('sale_date')
                     .startsWithIgnoreCase(today)
@@ -324,13 +344,13 @@
         // ==========================================
         saveDraft: async function (draftData) {
             try {
-                const draftId = draftData.draft_id || crypto.randomUUID();
+                const draftId = draftData.draft_id || generateUUID();
                 await db.drafts.put({
                     draft_id: draftId,
                     customer_name: draftData.customer_name || 'Walk-in',
                     customer_phone: draftData.customer_phone || '',
                     created_at: new Date().toISOString(),
-                    payload: draftData.cart // The full cart array
+                    payload: draftData.cart
                 });
                 return draftId;
             } catch (err) {
@@ -355,11 +375,16 @@
             const prefix = type === 'order' ? 'ORD' : 'SALE';
             const counter = await getNextLocalCounter(prefix);
             const localReceipt = `${deviceId}-${prefix}-${counter}`;
-            const clientUuid = crypto.randomUUID();
+            
+            const clientUuid = generateUUID();
 
             const activeCashier = await window.OfflineOutbox.getActiveCashier();
             const cashierPinId = activeCashier ? activeCashier.pin_hash : null;
             const cashierName = activeCashier ? activeCashier.name : 'Unknown';
+
+            // CRITICAL FIX: Safely parse the total from the payload
+            let safeTotal = parseFloat(payload.total);
+            if (isNaN(safeTotal)) safeTotal = 0;
 
             const record = {
                 client_uuid: clientUuid,
@@ -375,12 +400,10 @@
 
             const id = await db.outbox.add(record);
             
-            // Also save to local_sales immediately so it shows in "Today's Sales"
-            // even before it syncs to the server.
             await window.OfflineOutbox.saveLocalSale({
                 receipt_number: localReceipt,
                 sale_date: new Date().toISOString(),
-                total: payload.total || 0,
+                total: safeTotal, // Pass the safe total here
                 payment_method: payload.payment_method || 'cash',
                 customer_name: payload.customer_name || 'Walk-in',
                 customer_phone: payload.customer_phone || '',
@@ -464,7 +487,6 @@
                             synced_at: new Date().toISOString()
                         });
                         
-                        // Update the local_sales table to mark it as synced
                         await window.OfflineOutbox.markLocalSaleSynced(item.local_receipt_number);
 
                         console.log(`[Outbox] Synced ${item.local_receipt_number} -> ${data.company_sale_id}`);
@@ -499,7 +521,7 @@
         },
 
         // ==========================================
-        // CLEANUP (Prevent DB from growing forever)
+        // CLEANUP
         // ==========================================
         cleanupOldRecords: async function (daysToKeep = 7) {
             try {
@@ -507,13 +529,11 @@
                 cutoff.setDate(cutoff.getDate() - daysToKeep);
                 const cutoffStr = cutoff.toISOString();
 
-                // Delete synced outbox records older than X days
                 await db.outbox
                     .where('status').equals('synced')
                     .and(item => item.synced_at < cutoffStr)
                     .delete();
 
-                // Delete synced local sales older than X days
                 await db.local_sales
                     .where('sync_status').equals('synced')
                     .and(item => item.sale_date < cutoffStr)
@@ -540,12 +560,10 @@
         }
     });
 
-    // Flush every 60 seconds
     setInterval(() => {
         window.OfflineOutbox.flushOutbox();
     }, 60000);
 
-    // Run cleanup once a day
     setInterval(() => {
         window.OfflineOutbox.cleanupOldRecords(7);
     }, 24 * 60 * 60 * 1000);
@@ -553,6 +571,7 @@
     // ==========================================
     // 4. DEBUG EXPORTS
     // ==========================================
+    window.OfflineOutbox._generateUUID = generateUUID;
     window.OfflineOutbox._sha256 = sha256;
     window.OfflineOutbox._getDeviceId = getDeviceId;
 

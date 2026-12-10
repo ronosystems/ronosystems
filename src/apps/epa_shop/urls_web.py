@@ -93,6 +93,8 @@ urlpatterns = [
     path('pos/branches/', sale_views.get_branches, name='epa-pos-branches'),
     path('pos/pending/', sale_views.pos_pending_payments, name='pos-pending-payments'),
     path('pos/api/today-sales/', pos_views.pos_today_sales, name='pos_today_sales'),
+    path('pos/api/pending-sales/', pos_views.pos_pending_sales, name='pos_pending_sales'),
+    path('pos/api/company-sales/', pos_views.pos_company_sales_history, name='pos_company_sales_history'),
     path('api/customers/', pos_views.pos_customer_list, name='pos_customer_list'),
 
 
@@ -120,6 +122,7 @@ urlpatterns = [
     path('sale/<int:sale_id>/reverse/', product_views.unit_reverse_sale, name='epa-sale-reverse'),
     path('sale/<str:company_sale_id>/reverse/', product_views.unit_reverse_sale, name='epa-sale-reverse-by-id'),
     path('sale/<int:pk>/delete-pending/', sale_views.sale_delete_pending, name='epa-sale-delete-pending'),
+    path('pos/api/sale-receipt/<str:pk>/', sale_views.sale_receipt_data_json, name='pos_sale_receipt_data'),
 
 
 

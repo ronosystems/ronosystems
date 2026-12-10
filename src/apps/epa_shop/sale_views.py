@@ -677,6 +677,58 @@ def sale_receipt_by_id(request, company_sale_id):
     return render(request, 'epa_shop/sale_receipt.html', context)
 
 
+
+import json
+from django.http import JsonResponse
+from .models import Sale
+
+@login_required
+def sale_receipt_data_json(request, pk):
+    """Fetch raw sale data for the POS to build the receipt."""
+    company, is_viewing_company = get_active_company(request)
+    if not company:
+        return JsonResponse({'error': 'No company assigned'}, status=400)
+
+    # Try to find the sale by company_sale_id or id
+    sale = None
+    if str(pk).isdigit():
+        sale = Sale.objects.filter(id=int(pk), company=company).first()
+    if not sale:
+        sale = Sale.objects.filter(company_sale_id=pk, company=company).first()
+    if not sale:
+        return JsonResponse({'error': 'Sale not found'}, status=404)
+
+    # Extract cashier name
+    cashier_name = 'System'
+    if sale.sold_by:
+        cashier_name = sale.sold_by.get_full_name() or sale.sold_by.username
+
+    # Build items list
+    items = []
+    for item in sale.items.all():
+        items.append({
+            'name': item.item_name or item.item_sku,
+            'product_code': item.item_sku,
+            'quantity': item.quantity,
+            'price': float(item.unit_price),
+            'unit': item.unit.identifier if item.unit else '',
+        })
+
+    return JsonResponse({
+        'receipt_number': sale.company_sale_id,
+        'sale_date': sale.sale_date.isoformat(),
+        'customer_name': sale.customer_name or 'Walk-in',
+        'customer_phone': sale.customer_phone or '',
+        'cashier_name': cashier_name,
+        'payment_method': sale.payment_method,
+        'payment_reference': getattr(sale, 'payment_reference', ''),
+        'branch_name': sale.branch.name if sale.branch else 'Main',
+        'total': float(sale.net_amount),
+        'items': items,
+    })
+
+
+
 # ============================================
 # GET BRANCHES FOR POS
 # ============================================

@@ -181,10 +181,8 @@
         .payment-status.success { display: block; background: #d4edda; color: #155724; }
         .payment-status.error { display: block; background: #f8d7da; color: #721c24; }
         .payment-status.pending { display: block; background: #fff3cd; color: #856404; }
-        .success-toast { position: fixed; bottom: 20px; right: 20px; background: #009900; color: #fff; padding: 10px 18px; border: 2px solid; border-color: #66ff66 #003300 #003300 #66ff66; font-weight: 700; font-size: 13px; z-index: 10000; display: none; box-shadow: 3px 3px 10px rgba(0,0,0,0.4); }
         .stock-update-indicator { position: fixed; top: 15px; right: 15px; background: #009900; color: #fff; padding: 8px 16px; border: 2px solid; border-color: #66ff66 #003300 #003300 #66ff66; font-weight: 700; font-size: 12px; z-index: 10001; display: none; }
-        .stock-update-indicator.error { background: #cc0000; }
-        
+        .stock-update-indicator.error { background: #cc0000; }       
         .barcode-results { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 2px solid #000080; max-height: 260px; overflow-y: auto; z-index: 500; display: none; box-shadow: 3px 3px 10px rgba(0,0,0,0.3); margin-top: 2px; }
         .barcode-results.active { display: block; }
         .barcode-result-item { padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #ccc; font-size: 12px; }
@@ -197,7 +195,6 @@
         .barcode-result-item .badge-tag.barcode { background: #e2d9f3; }
         .barcode-result-item .badge-tag.sku { background: #fff3cd; }
         .barcode-no-match { padding: 12px; text-align: center; color: #cc0000; }
-
         .unit-search-container { position: relative; }
         .unit-results { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 2px solid #000080; max-height: 150px; overflow-y: auto; z-index: 100; display: none; }
         .unit-results.active { display: block; }
@@ -207,8 +204,11 @@
         .unit-result-item .unit-status.available { color: #009900; font-weight: 700; }
         .selected-unit { background: #e7f1ff; padding: 8px 12px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; }
         .selected-unit .unit-remove { background: #cc0000; color: #fff; border: none; cursor: pointer; font-weight: 700; padding: 2px 8px; }
-
         .grid-msg { grid-column: 1 / -1; text-align: center; padding: 40px 10px; font-size: 13px; color: #333; }
+        .success-toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#090;color:#fff;padding:14px 28px;border:2px solid;border-color:#6f6 #030 #030 #6f6;font-weight:700;font-size:15px;z-index:10000;display:none;box-shadow:3px 3px 12px rgba(0,0,0,.5);text-align:center;min-width:240px;max-width:90vw}
+        .stock-update-indicator{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:#090;color:#fff;padding:12px 24px;border:2px solid;border-color:#6f6 #030 #030 #6f6;font-weight:700;font-size:14px;z-index:10001;display:none;box-shadow:3px 3px 12px rgba(0,0,0,.5);text-align:center;min-width:200px;max-width:90vw}
+        .stock-update-indicator.error{background:#c00;border-color:#f66 #600 #600 #f66}
+
 
         /* ============================================
            RESPONSIVE
@@ -494,15 +494,16 @@
                             <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
                                 <thead style="background: #333; color: #fff; position: sticky; top: 0;">
                                     <tr>
-                                        <th style="padding: 8px; text-align: left;">Time</th>
+                                        <th style="padding: 8px; text-align: left;">Date/Time</th>
                                         <th style="padding: 8px; text-align: left;">Receipt #</th>
                                         <th style="padding: 8px; text-align: left;">Customer</th>
+                                        <th style="padding: 8px; text-align: left;">Cashier</th> 
                                         <th style="padding: 8px; text-align: right;">Total</th>
                                         <th style="padding: 8px; text-align: center;">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody id="pendingSalesBody">
-                                    <tr><td colspan="5" style="text-align: center; padding: 20px; color: #888;">Loading pending sales...</td></tr>
+                                    <tr><td colspan="6" style="text-align: center; padding: 20px; color: #888;">Loading pending sales...</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -515,7 +516,7 @@
                         <span class="groupbox-title">Offline Price Checker</span>
                         
                         <div style="display:flex; gap:8px; margin-bottom: 15px;">
-                            <input type="text" id="pc_search_input" class="pos-input" style="flex:1; height: 40px; font-size: 16px;" placeholder="Scan barcode / IMEI / type name..." autocomplete="off">
+                            <input type="text" id="pc_search_input" class="pos-input" style="flex:1; height: 40px; font-size: 16px;" placeholder="Scan barcode / IMEI / type name..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault(); runPriceCheck();}">
                             <button class="btn-3d" style="height: 40px; background: #3366cc; color: #fff;" onclick="runPriceCheck()"><i class="fas fa-search"></i> Search</button>
                         </div>
 
@@ -638,15 +639,16 @@
                             <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
                                 <thead style="background: #333; color: #fff; position: sticky; top: 0;">
                                     <tr>
-                                        <th style="padding: 8px; text-align: left;">Time</th>
+                                        <th style="padding: 8px; text-align: left;">Date / Time</th>
                                         <th style="padding: 8px; text-align: left;">Receipt #</th>
                                         <th style="padding: 8px; text-align: left;">Customer</th>
+                                        <th style="padding: 8px; text-align: left;">Cashier</th>
                                         <th style="padding: 8px; text-align: right;">Total</th>
                                         <th style="padding: 8px; text-align: center;">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody id="todaySalesBody">
-                                    <tr><td colspan="5" style="text-align: center; padding: 20px; color: #888;">Loading today's sales...</td></tr>
+                                    <tr><td colspan="6" style="text-align: center; padding: 20px; color: #888;">Loading today's sales...</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -673,13 +675,14 @@
                                         <th style="padding: 8px; text-align: left;">Type</th>
                                         <th style="padding: 8px; text-align: left;">Date</th>
                                         <th style="padding: 8px; text-align: left;">Customer</th>
+                                        <th style="padding: 8px; text-align: left;">Cashier</th>
                                         <th style="padding: 8px; text-align: right;">Total</th>
                                         <th style="padding: 8px; text-align: center;">Status</th>
                                         <th style="padding: 8px; text-align: center;">Action</th>
                                     </tr>
                                 </thead>
                                 <tbody id="pendingSyncBody">
-                                    <tr><td colspan="7" style="text-align: center; padding: 20px; color: #888;">Loading pending records...</td></tr>
+                                    <tr><td colspan="8" style="text-align: center; padding: 20px; color: #888;">Loading pending records...</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -1293,15 +1296,6 @@
     </div>
 </div>
 
-<!-- Toasts -->
-<div class="success-toast" id="successToast">
-    <span id="successMessage">Sale completed!</span>
-</div>
-<div class="stock-update-indicator" id="stockUpdateIndicator">✅ Stock Updated!</div>
-
-
-
-
 
 
 <script>
@@ -1732,11 +1726,6 @@ async function viewLocalSaleReceipt(receiptNumber) {
         alert('Could not open receipt: ' + err.message);
     }
 }
-
-
-
-
-
 
 
 // ============================================
@@ -2303,7 +2292,7 @@ async function completeSaleInternal(customer) {
             
             return true;
         } catch (offlineErr) {
-            console.error('Failed to save offline:', offlineErr);
+            console.error('Failed to save offline:', offlineErr, offlineErr && offlineErr.name, offlineErr && offlineErr.stack);
             alert('Critical Error: Could not save the sale offline.');
             return false;
         }
@@ -2828,117 +2817,184 @@ function openPendingSalesModal() {
     loadPendingSalesList();
     requestAnimationFrame(() => { if (lookupInput) { lookupInput.value = ''; lookupInput.focus(); } });
 }
+
 function closePendingSalesModal() { document.getElementById('pendingSalesModal').classList.remove('active'); searchInput.focus(); }
 
-async function loadPendingSalesList() {
-    // 1. Populate the F8 Modal List
-    const list = document.getElementById('pendingSalesList');
-    if (list) list.innerHTML = '<em style="color:#888;">Loading pending sales…</em>';
-    
-    // 2. Populate the Tab Table
-    const tbody = document.getElementById('pendingSalesBody');
-    const totalEl = document.getElementById('pendingSalesTotal');
-    if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 20px; color: #888;">Loading...</td></tr>';
 
-    let pending = [];
-    let isOffline = false;
+// ============================================
+// PEDNDING  SALES  PAYMENTS
+// ============================================
+
+async function loadPendingSalesList() {
+    const tbody = document.getElementById('pendingSalesBody');
+    const totalDisplay = document.getElementById('pendingSalesTotal');
+    
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px;">Loading...</td></tr>';
+    if (totalDisplay) totalDisplay.textContent = 'Total Pending: KSh 0.00';
 
     try {
-        // --- TRY NETWORK FIRST ---
-        const res = await fetch('/epa_shop/pos/pending/');
-        if (!res.ok) throw new Error('Network response was not ok');
-        const data = await res.json();
-        pending = data.pending || [];
-    } catch (err) {
-        console.warn('[POS] Network failed for pending sales. Loading from local DB...', err);
-        isOffline = true;
+        // Fetch from the exact URL from your urls.py
+        const response = await fetch('/epa_shop/pos/api/pending-sales/');
+        
+        // DEBUG: Log the status to see if it's 200 OK
+        console.log("Pending API Status:", response.status);
+        
+        if (!response.ok) throw new Error('Network response was not ok');
+        const data = await response.json();
+        
+        // DEBUG: Log the raw data from Django
+        console.log("Pending API Data:", data);
 
-        // --- FALLBACK TO LOCAL INDEXEDDB ---
-        try {
-            if (window.OfflineOutbox) {
-                const localRecords = await window.OfflineOutbox.db.outbox
-                    .where('status').equals('pending')
-                    .toArray();
+        // Handle both Array and Wrapped Object
+        const salesArray = Array.isArray(data) ? data : (data.sales || []);
 
-                // Map local outbox records into the shape the UI expects
-                pending = localRecords.map(r => ({
-                    id: r.id,
-                    company_sale_id: r.local_receipt_number, // Use local receipt number
-                    customer_name: r.payload?.customer_name || 'Walk-in',
-                    customer_phone: r.payload?.customer_phone || '',
-                    net_amount: (r.payload?.items || []).reduce(
-                        (sum, i) => sum + (parseFloat(i.price) * parseInt(i.quantity, 10)), 0
-                    ),
-                    sale_date: r.created_at,
-                    is_local: true // Flag so we can style it differently if needed
-                }));
-            }
-        } catch (dbErr) {
-            console.error('[POS] Failed to read local pending sales:', dbErr);
+        if (!salesArray || salesArray.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No pending sales found.</td></tr>';
+            return;
         }
-    }
 
-    // --- RENDER F8 MODAL ---
-    if (list) {
-        if (!pending.length) {
-            list.innerHTML = '<em style="color:#888;">No pending sales.</em>';
-        } else {
-            list.innerHTML = pending.map(p => `
-                <div class="pending-list-item" style="padding:6px; border-bottom:1px solid #ccc; cursor:pointer; display:flex; justify-content:space-between;" onclick="selectPendingSale(${p.id}, ${p.is_local || false})">
-                    <span>
-                        <b>#${p.company_sale_id}</b> — ${p.customer_name || 'Walk-in'} 
-                        ${p.customer_phone ? '(' + p.customer_phone + ')' : ''}
-                        ${p.is_local ? '<span style="color:#cc0000; font-size:10px;">(Offline)</span>' : ''}
-                    </span>
-                    <span style="color:#cc8800; font-weight:700;">KSh ${parseFloat(p.net_amount).toFixed(2)}</span>
-                </div>
-            `).join('');
-        }
-    }
+        let html = '';
+        let grandTotal = 0;
 
-    // --- RENDER TAB TABLE ---
-    if (tbody) {
-        if (!pending.length) {
-            tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 20px; color: #888;">
-                No pending sales found${isOffline ? ' (Offline)' : ''}.
-            </td></tr>`;
-            if (totalEl) totalEl.textContent = 'Total Pending: KSh 0.00';
-        } else {
-            // Calculate total
-            const grandTotal = pending.reduce((sum, p) => sum + parseFloat(p.net_amount || 0), 0);
-            if (totalEl) {
-                totalEl.textContent = `Total Pending: KSh ${grandTotal.toLocaleString('en-KE', {minimumFractionDigits: 2})}`
-                    + (isOffline ? ' (Offline)' : '');
+        salesArray.forEach(sale => {
+            const saleTotal = parseFloat(sale.total) || 0;
+            grandTotal += saleTotal;
+
+            let dateDisplay = 'N/A';
+            if (sale.sale_date) {
+                const d = new Date(sale.sale_date);
+                dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
             }
 
-            // Build rows
-            tbody.innerHTML = pending.map(p => {
-                const dateObj = new Date(p.sale_date);
-                const timeStr = isNaN(dateObj) ? '-' : dateObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-                
-                return `
-                <tr style="border-bottom: 1px solid #eee;">
-                    <td style="padding: 8px;">${timeStr}</td>
-                    <td style="padding: 8px; font-weight: 700; color: #000080;">
-                        #${p.company_sale_id}
-                        ${p.is_local ? '<br><span style="color:#cc0000; font-size:9px; font-weight:400;">Unsynced</span>' : ''}
+            const cashier = sale.cashier_name || 'System';
+            const receiptNo = sale.receipt_number || '—';
+
+            html += `
+                <tr>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${receiptNo}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">
+                        ${sale.customer_name || 'Walk-in'}
+                        ${sale.customer_phone ? `<br><small style="color:#666;">${sale.customer_phone}</small>` : ''}
                     </td>
-                    <td style="padding: 8px;">
-                        <div>${p.customer_name || 'Walk-in'}</div>
-                        <div style="font-size: 10px; color: #666;">${p.customer_phone || '-'}</div>
-                    </td>
-                    <td style="padding: 8px; text-align: right; font-weight: 700;">KSh ${parseFloat(p.net_amount).toFixed(2)}</td>
-                    <td style="padding: 8px; text-align: center;">
-                        <button class="btn-3d" style="height: 26px; font-size: 11px; background: #cc8800; color: #fff;" 
-                                onclick="selectPendingSale(${p.id}, ${p.is_local || false})">
-                            <i class="fas fa-cash-register"></i> Pay
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${cashier}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                        <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #ff8800; color: #fff;" onclick="openPendingSaleModal('${sale.id}')">
+                            <i class="fas fa-money-bill"></i> Pay
                         </button>
                     </td>
-                </tr>`;
-            }).join('');
-        }
+                </tr>
+            `;
+        });
+        tbody.innerHTML = html;
+        if (totalDisplay) totalDisplay.textContent = `Total Pending: ${money(grandTotal)}`;
+
+    } catch (error) {
+        console.error("Pending sales fetch failed:", error);
+        tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding:20px;">Failed to load pending sales.</td></tr>';
     }
 }
+
+// Helper for rendering Server Pending Sales
+function renderServerPendingSales(data) {
+    const tbody = document.getElementById('pendingSalesBody');
+    const totalDisplay = document.getElementById('pendingSalesTotal');
+    
+    // Handle Array vs Wrapped Object
+    const salesArray = Array.isArray(data) ? data : (data.sales || []);
+
+    if (!salesArray || salesArray.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No pending sales found.</td></tr>';
+        if (totalDisplay) totalDisplay.textContent = 'Total Pending: KSh 0.00';
+        return;
+    }
+
+    let html = '';
+    let grandTotal = 0;
+
+    salesArray.forEach(sale => {
+        const saleTotal = parseFloat(sale.total) || 0;
+        grandTotal += saleTotal;
+
+        let dateDisplay = 'N/A';
+        if (sale.sale_date) {
+            const d = new Date(sale.sale_date);
+            dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        const cashier = sale.cashier_name || 'System';
+        const receiptNo = sale.receipt_number || '—';
+
+        html += `
+            <tr>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${receiptNo}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">
+                    ${sale.customer_name || 'Walk-in'}
+                    ${sale.customer_phone ? `<br><small style="color:#666;">${sale.customer_phone}</small>` : ''}
+                </td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${cashier}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                    <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #ff8800; color: #fff;" onclick="openPendingSaleModal('${sale.id}')">
+                        <i class="fas fa-money-bill"></i> Pay
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+    tbody.innerHTML = html;
+    if (totalDisplay) totalDisplay.textContent = `Total Pending: ${money(grandTotal)}`;
+}
+
+// Helper for rendering Local Offline Pending Sales
+function renderLocalPendingSales(pendingRecords) {
+    const tbody = document.getElementById('pendingSalesBody');
+    const totalDisplay = document.getElementById('pendingSalesTotal');
+    
+    let html = '';
+    let grandTotal = 0;
+
+    pendingRecords.forEach(record => {
+        const payload = record.payload || {};
+        const saleTotal = parseFloat(payload.total) || 0;
+        grandTotal += saleTotal;
+
+        let dateDisplay = 'N/A';
+        if (record.created_at) {
+            const d = new Date(record.created_at);
+            dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        // The cashier name saved in the outbox
+        const cashier = record.cashier_name || payload.cashier_name || 'Unknown';
+        const receiptNo = record.local_receipt_number || '—';
+        const customerName = payload.customer_name || 'Walk-in';
+        const customerPhone = payload.customer_phone || '';
+
+        html += `
+            <tr>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${receiptNo}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">
+                    ${customerName}
+                    ${customerPhone ? `<br><small style="color:#666;">${customerPhone}</small>` : ''}
+                </td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${cashier}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                    <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #ff8800; color: #fff;" onclick="openPendingSaleModal('${receiptNo}')">
+                        <i class="fas fa-money-bill"></i> Pay
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+    tbody.innerHTML = html;
+    if (totalDisplay) totalDisplay.textContent = `Total Pending: ${money(grandTotal)}`;
+}
+
 
 async function selectPendingSale(saleId, isLocal = false) {
     const errEl = document.getElementById('pendingLookupError');
@@ -3327,7 +3383,18 @@ function updateFullscreenButton(isFs) {
 function switchTab(tab) {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === 'tab-' + tab));
+
+    // Trigger the data loaders when specific tabs are clicked
+    if (tab === 'todaysales') {
+        loadTodaySales();
+    } else if (tab === 'pending') {
+        loadPendingSalesList();
+    } else if (tab === 'sync') {
+        loadPendingSync();
+    }
 }
+
+
 function onF8Click() { if (cart.length === 0) openPendingSalesModal(); else payLater(); }
 function updateF8Button() {
     const label = document.getElementById('f8Label');
@@ -3586,6 +3653,7 @@ function deleteSpecificDraft(draftId) {
 }
 
 
+
 // ============================================
 // TODAY'S SALES LOGIC
 // ============================================
@@ -3598,10 +3666,13 @@ switchTab = function(tab) {
     }
 };
 
-
 async function loadTodaySales() {
     const tbody = document.getElementById('todaySalesBody');
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">Loading...</td></tr>';
+    const totalDisplay = document.getElementById('todaySalesTotal');
+    
+    // Updated colspan to 6 to match your new table headers
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px;">Loading...</td></tr>';
+    totalDisplay.textContent = 'Total: KSh 0.00';
 
     try {
         // 1. Try to fetch from the server
@@ -3618,108 +3689,215 @@ async function loadTodaySales() {
         // 2. Fallback to Local Database
         try {
             const localSales = await window.OfflineOutbox.getTodaySales();
-            if (localSales.length > 0) {
-                // You might need a slightly different render function for local data
+            if (localSales && localSales.length > 0) {
                 renderLocalTodaySales(localSales); 
             } else {
-                tbody.innerHTML = '<tr><td colspan="5" class="grid-msg">No sales recorded today (Offline).</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No sales recorded today (Offline).</td></tr>';
             }
         } catch (dbErr) {
             console.error("Local DB read failed:", dbErr);
-            tbody.innerHTML = '<tr><td colspan="5" style="color:red; text-align:center;">Failed to load sales. Check network or local storage.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding: 20px;">Failed to load sales. Check network or local storage.</td></tr>';
         }
     }
 }
 
-function renderLocalTodaySales(sales) {
-    const tbody = document.getElementById('todaySalesBody');
-    const totalEl = document.getElementById('todaySalesTotal');
-
-    if (!sales || sales.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" class="grid-msg">No sales recorded today (Offline).</td></tr>';
-        if (totalEl) totalEl.textContent = 'Total: KSh 0.00 (Offline)';
-        return;
-    }
-
-    let grandTotal = 0;
-    tbody.innerHTML = sales.map(sale => {
-        const total = parseFloat(sale.total) || 0;
-        grandTotal += total;
-        const timeStr = new Date(sale.sale_date).toLocaleTimeString('en-GB', {
-            hour: '2-digit', minute: '2-digit'
-        });
-        const pendingBadge = sale.sync_status === 'pending'
-            ? '<span style="color:#cc0000; font-size:10px; font-weight:400;">(Unsynced)</span>'
-            : '';
-
-        return `
-        <tr style="border-bottom: 1px solid #eee;">
-            <td style="padding: 8px;">${timeStr}</td>
-            <td style="padding: 8px; font-weight: 700; color: #000080;">
-                #${sale.receipt_number} ${pendingBadge}
-            </td>
-            <td style="padding: 8px;">
-                <div>${sale.customer_name || 'Walk-in'}</div>
-                <div style="font-size: 10px; color: #666;">${sale.customer_phone || '-'}</div>
-            </td>
-            <td style="padding: 8px; text-align: right; font-weight: 700;">KSh ${total.toFixed(2)}</td>
-            <td style="padding: 8px; text-align: center;">
-                <button class="btn-3d" style="height: 26px; font-size: 11px; background: #3366cc; color: #fff;"
-                        onclick="viewLocalSaleReceipt('${sale.receipt_number}')">
-                    <i class="fas fa-receipt"></i> View
-                </button>
-            </td>
-        </tr>`;
-    }).join('');
-
-    if (totalEl) {
-        totalEl.textContent = `Total: KSh ${grandTotal.toLocaleString('en-KE', { minimumFractionDigits: 2 })} (Offline)`;
-    }
-}
+// ============================================
+// HELPER: Render Server Data
+// ============================================
 
 function renderTodaySales(data) {
     const tbody = document.getElementById('todaySalesBody');
-    const totalEl = document.getElementById('todaySalesTotal');
+    const totalDisplay = document.getElementById('todaySalesTotal');
+    
+    // DEBUG: Check exactly what the server sent
+    console.log("Data received from server:", data);
 
-    // Server may return { sales: [] } or just []
-    const sales = Array.isArray(data) ? data : (data.sales || []);
+    // Handle both raw arrays and wrapped objects
+    let salesArray = [];
+    if (Array.isArray(data)) {
+        salesArray = data;
+    } else if (data && Array.isArray(data.sales)) {
+        salesArray = data.sales;
+    }
 
-    if (!sales.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="grid-msg">No sales recorded today.</td></tr>';
-        if (totalEl) totalEl.textContent = 'Total: KSh 0.00';
+    if (!salesArray || salesArray.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No sales recorded today.</td></tr>';
+        totalDisplay.textContent = 'Total: KSh 0.00';
         return;
     }
 
+    let html = '';
     let grandTotal = 0;
-    tbody.innerHTML = sales.map(s => {
-        const total = parseFloat(s.net_amount || s.total || 0);
-        grandTotal += total;
-        const timeStr = s.sale_date
-            ? new Date(s.sale_date).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-            : '-';
-        const receipt = s.company_sale_id || s.receipt_number || s.id;
 
-        return `
-        <tr style="border-bottom: 1px solid #eee;">
-            <td style="padding: 8px;">${timeStr}</td>
-            <td style="padding: 8px; font-weight: 700; color: #000080;">#${receipt}</td>
-            <td style="padding: 8px;">
-                <div>${s.customer_name || 'Walk-in'}</div>
-                <div style="font-size: 10px; color: #666;">${s.customer_phone || '-'}</div>
-            </td>
-            <td style="padding: 8px; text-align: right; font-weight: 700;">KSh ${total.toFixed(2)}</td>
-            <td style="padding: 8px; text-align: center;">
-                <button class="btn-3d" style="height: 26px; font-size: 11px; background: #3366cc; color: #fff;"
-                        onclick="openReceiptModal(${s.id})">
-                    <i class="fas fa-receipt"></i> View
-                </button>
-            </td>
-        </tr>`;
-    }).join('');
+    salesArray.forEach(sale => {
+        // 1. Format Date & Time
+        let dateDisplay = 'N/A';
+        if (sale.sale_date) {
+            const d = new Date(sale.sale_date);
+            if (!isNaN(d)) {
+                dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            }
+        }
 
-    if (totalEl) {
-        totalEl.textContent = `Total: KSh ${grandTotal.toLocaleString('en-KE', { minimumFractionDigits: 2 })}`;
+        // 2. Safely Parse Total
+        const saleTotal = parseFloat(sale.total) || 0;
+        grandTotal += saleTotal;
+
+        // 3. Determine Cashier Name
+        const cashier = sale.cashier_name || sale.cashier || sale.served_by || 'System';
+
+        // 4. Fallback for missing receipt number
+        const receiptNo = sale.receipt_number || sale.company_sale_id || sale.sale_id || sale.invoice_number || '—';
+
+        html += `
+            <tr>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${receiptNo}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">
+                    ${sale.customer_name || 'Walk-in'}
+                    ${sale.customer_phone ? `<br><small style="color:#666;">${sale.customer_phone}</small>` : ''}
+                </td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${cashier}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                    <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff;" onclick="viewSaleReceipt('${sale.id || receiptNo}')">
+                        <i class="fas fa-eye"></i> View
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+    tbody.innerHTML = html;
+    totalDisplay.textContent = `Total: ${money(grandTotal)}`;
+}
+
+
+async function viewSaleReceipt(saleId) {
+    const modal = document.getElementById('receiptModal');
+    const iframe = document.getElementById('receiptIframe');
+    
+    if (!modal || !iframe) {
+        console.error('Receipt modal elements missing');
+        return;
     }
+
+    // Show the modal with a loading message
+    modal.classList.add('active');
+    iframe.srcdoc = `
+        <html>
+        <body style="display:flex; justify-content:center; align-items:center; height:100vh; font-family:Tahoma, sans-serif;">
+            <h3 style="color:#555;">Loading Receipt...</h3>
+        </body>
+        </html>
+    `;
+
+    try {
+        // 1. Fetch the JSON data for the sale
+        const response = await fetch(`/epa_shop/pos/api/sale-receipt/${saleId}/`);
+        if (!response.ok) throw new Error(`Server returned ${response.status}`);
+        
+        const saleData = await response.json();
+        
+        // 2. Prepare the data for buildOfflineReceiptHTML
+        const offlineMeta = {
+            local_receipt_number: saleData.receipt_number,
+        };
+
+        // 3. Build the receipt HTML
+        const html = await buildOfflineReceiptHTML(offlineMeta, saleData, saleData.items || []);
+        
+        // 4. Load it into the iframe
+        iframe.srcdoc = html;
+        
+        // 5. Store for the print function
+        window._lastOfflineReceiptHTML = html;
+
+    } catch (err) {
+        console.error("Failed to load receipt:", err);
+        iframe.srcdoc = `
+            <html>
+            <body style="display:flex; flex-direction:column; justify-content:center; align-items:center; height:100vh; font-family:Tahoma, sans-serif; background:#f8d7da; color:#721c24;">
+                <h3>⚠️ Could not load receipt</h3>
+                <p>${err.message}</p>
+            </body>
+            </html>
+        `;
+    }
+}
+
+
+// ============================================
+// HELPER: Render Local IndexedDB Data
+// ============================================
+function renderLocalTodaySales(data) {
+    const tbody = document.getElementById('todaySalesBody');
+    const totalDisplay = document.getElementById('todaySalesTotal');
+    
+    let html = '';
+    let grandTotal = 0;
+
+    // 1. Determine who is currently using the terminal
+    // (Using the global activeCashier variable you defined at the top of your script)
+    const currentCashierName = (typeof activeCashier !== 'undefined' && activeCashier) ? activeCashier.name : null;
+    const isCashier = (typeof activeCashier !== 'undefined' && activeCashier && activeCashier.role === 'company_cashier');
+
+    // 2. Filter the data for offline viewing based on role
+    const filteredData = data.filter(sale => {
+        // If not a cashier (e.g., admin/manager), show all offline sales for this device
+        if (!isCashier) return true;
+        
+        // If a cashier, only show sales made by them
+        return sale.cashier_name === currentCashierName;
+    });
+
+    if (filteredData.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No offline sales recorded for you today.</td></tr>';
+        totalDisplay.textContent = 'Total: KSh 0.00';
+        return;
+    }
+
+    // 3. Render the filtered data
+    filteredData.forEach(sale => {
+        // Format the Date/Time
+        let dateDisplay = 'N/A';
+        if (sale.sale_date) {
+            const d = new Date(sale.sale_date);
+            if (!isNaN(d)) {
+                dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            }
+        }
+
+        // Safely Parse Total
+        const saleTotal = parseFloat(sale.total) || 0;
+        grandTotal += saleTotal;
+
+        // Get the cashier name
+        const cashier = sale.cashier_name || 'Unknown';
+
+        // Fallback for missing receipt number
+        const receiptNo = sale.receipt_number || '—';
+
+        html += `
+            <tr>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${receiptNo}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">
+                    ${sale.customer_name || 'Walk-in'}
+                    ${sale.customer_phone ? `<br><small style="color:#666;">${sale.customer_phone}</small>` : ''}
+                </td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${cashier}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                    <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff;" onclick="viewLocalSaleReceipt('${receiptNo}')">
+                        <i class="fas fa-eye"></i> View
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+    
+    tbody.innerHTML = html;
+    totalDisplay.textContent = `Total: ${money(grandTotal)}`;
 }
 
 // ============================================
@@ -3839,21 +4017,50 @@ async function refreshProductsAfterSale() {
     } catch (err) { console.error(err); }
     finally { isRefreshing = false; }
 }
-function showSuccessToast(msg) {
-    const t = document.getElementById('successToast');
-    document.getElementById('successMessage').textContent = msg;
-    t.style.display = 'block';
-    setTimeout(() => { t.style.display = 'none'; }, 3500);
+function showSuccessToast(message) {
+    const toast = document.getElementById('successToast');
+    if (!toast) {
+        console.warn('Success toast element not found in DOM. Message:', message);
+        return;
+    }
+    toast.textContent = message;
+    toast.style.display = 'block';
+    
+    // Hide it after 3 seconds
+    setTimeout(() => {
+        toast.style.display = 'none';
+    }, 3000);
 }
-function showIndicator(msg, isError = false) {
-    const i = document.getElementById('stockUpdateIndicator');
-    i.textContent = msg;
-    i.classList.toggle('error', isError);
-    i.style.display = 'block';
-    setTimeout(() => { i.style.display = 'none'; }, 2000);
+function showIndicator(message, isError = false) {
+    // 1. Try to find the indicator element
+    const indicator = document.getElementById('stockUpdateIndicator');
+    
+    // 2. If it doesn't exist, just log it to the console and stop (prevents the crash)
+    if (!indicator) {
+        console.warn('Stock indicator element missing. Message:', message);
+        return;
+    }
+
+    // 3. Update the text and styling
+    indicator.textContent = message;
+    
+    if (isError) {
+        indicator.classList.add('error');
+    } else {
+        indicator.classList.remove('error');
+    }
+    
+    indicator.style.display = 'block';
+
+    // 4. Hide it after 3 seconds
+    if (window._indicatorTimeout) {
+        clearTimeout(window._indicatorTimeout);
+    }
+    window._indicatorTimeout = setTimeout(() => {
+        indicator.style.display = 'none';
+    }, 3000);
 }
 function focusScanner() { searchInput.focus(); searchInput.select(); }
-
 function onCustomerTypeChange() {
     const isWalkin = document.getElementById('custTypeWalkin').checked;
     const isNamed = document.getElementById('custTypeNamed').checked;
@@ -4135,107 +4342,142 @@ document.getElementById('checkoutModal').addEventListener('click', function (e) 
 // ============================================
 // OFFLINE PRICE CHECKER
 // ============================================
+
 async function runPriceCheck() {
-    const queryInput = document.getElementById('pc_search_input');
-    const query = queryInput.value.trim();
-    const resultBox = document.getElementById('pc_results');
+    const input = document.getElementById('pc_search_input');
+    const resultsDiv = document.getElementById('pc_results');
+    
+    if (!input || !resultsDiv) return;
+
+    const query = input.value.trim();
     
     if (!query) {
-        resultBox.innerHTML = '<div style="text-align: center; color: #888; margin-top: 20px;">Please enter a search term.</div>';
+        resultsDiv.innerHTML = '<div style="text-align: center; color: #888; margin-top: 20px;">Please enter or scan a barcode.</div>';
         return;
     }
 
-    resultBox.innerHTML = '<div style="text-align: center; color: #555; margin-top: 20px;"><i class="fas fa-spinner fa-spin"></i> Searching...</div>';
-
-    if (!window.OfflineOutbox) {
-        resultBox.innerHTML = '<div style="text-align: center; color: #cc0000; margin-top: 20px;">Offline engine not loaded. Refresh the page.</div>';
-        return;
-    }
+    resultsDiv.innerHTML = '<div style="text-align: center; color: #555; margin-top: 20px;">Searching...</div>';
 
     try {
-        let matches = [];
-        let source = 'Network';
-
-        // 1. Try Network First (to get the most up-to-date price)
-        try {
-            const res = await fetch(`/epa_shop/pos/search/?q=${encodeURIComponent(query)}`);
-            if (res.ok) {
-                const data = await res.json();
-                if (data.products && data.products.length > 0) {
-                    matches = data.products;
-                }
-            }
-        } catch (netErr) {
-            console.warn("[PriceCheck] Network failed, falling back to local cache...");
-        }
-
-        // 2. Fallback to Local Cache if Network failed or returned nothing
-        if (matches.length === 0) {
-            source = 'Local Cache';
-            const cached = await window.OfflineOutbox.getCachedProducts();
-            
-            if (!cached || cached.length === 0) {
-                resultBox.innerHTML = '<div style="text-align: center; color: #cc0000; margin-top: 20px;">No offline products found. Please sync while online first.</div>';
-                return;
-            }
-
-            const q = query.toLowerCase();
-            matches = cached.filter(p => 
-                (p.name && p.name.toLowerCase().includes(q)) || 
-                (p.product_code && p.product_code.toLowerCase().includes(q)) ||
-                (p.brand && p.brand.toLowerCase().includes(q)) ||
-                (p.barcode && p.barcode.toLowerCase().includes(q)) ||
-                (p.units && Array.isArray(p.units) && p.units.some(u => u.identifier && u.identifier.toLowerCase().includes(q)))
-            );
-        }
-
-        // 3. Render the results
-        if (matches.length === 0) {
-            resultBox.innerHTML = `<div style="text-align: center; color: #cc0000; margin-top: 20px;">No products found for "${query}".</div>`;
+        const response = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(query)}`);
+        if (!response.ok) throw new Error('Search failed');
+        
+        const data = await response.json();
+        
+        if (!data.match && (!data.units || data.units.length === 0)) {
+            resultsDiv.innerHTML = `
+                <div style="text-align: center; color: #cc0000; margin-top: 20px;">
+                    <i class="fas fa-times-circle" style="font-size: 24px; margin-bottom: 10px;"></i><br>
+                    No product found for "<b>${query}</b>".
+                </div>
+            `;
             return;
         }
 
-        // Render a list of matches
-        const resultsHtml = matches.map(m => {
-            const img = m.image 
-                ? `<img src="${m.image}" style="width: 80px; height: 80px; object-fit: contain; border: 2px solid #ccc; border-radius: 8px;">` 
-                : `<div style="width: 80px; height: 80px; background: #eee; border: 2px solid #ccc; display: flex; align-items: center; justify-content: center; font-size: 30px; border-radius: 8px;">📦</div>`;
+        if (data.match) {
+            const m = data.match;
             
-            return `
-                <div style="display: flex; gap: 15px; border: 2px solid #000; border-radius: 8px; padding: 15px; background: #f9f9f9; margin-bottom: 10px;">
-                    ${img}
-                    <div style="flex: 1;">
-                        <h3 style="margin: 0 0 5px 0; font-size: 15px;">${m.name}</h3>
-                        <div style="color: #666; font-size: 11px; margin-bottom: 8px;">
-                            Code: <b>${m.product_code}</b> | Stock: <b>${m.stock}</b>
-                        </div>
-                        <div style="display: flex; gap: 10px;">
-                            <div style="background: #fff; border: 2px solid #000; border-radius: 6px; padding: 5px 10px; flex: 1;">
-                                <div style="font-size: 9px; font-weight: 700; text-transform: uppercase; color: #555;">Selling Price</div>
-                                <div style="font-size: 16px; font-weight: 900;">KSh ${(m.price || 0).toFixed(2)}</div>
-                            </div>
-                            <div style="background: #fff; border: 2px solid #000; border-radius: 6px; padding: 5px 10px; flex: 1;">
-                                <div style="font-size: 9px; font-weight: 700; text-transform: uppercase; color: #555;">Best Price</div>
-                                <div style="font-size: 16px; font-weight: 900;">KSh ${(m.best_price || m.price || 0).toFixed(2)}</div>
-                            </div>
-                        </div>
-                    </div>
+            // Check if best_price exists
+            const hasBestPrice = m.best_price && parseFloat(m.best_price) > 0;
+            
+            // --- LEFT COLUMN: Details ---
+            const leftColumn = `
+                <div style="flex: 1; border-right: 2px solid #eee; padding-right: 15px;">
+                    <h3 style="margin: 0 0 5px 0; font-size: 16px; color: #000;">${m.name}</h3>
+                    <div style="font-size: 11px; color: #555; margin-bottom: 2px;"><strong>Brand:</strong> ${m.brand || 'N/A'} | <strong>Model:</strong> ${m.model || 'N/A'}</div>
+                    <div style="font-size: 11px; color: #555; margin-bottom: 2px;"><strong>SKU:</strong> ${m.product_code}</div>
+                    <div style="font-size: 11px; color: #555;"><strong>Stock:</strong> <span style="color: #009900; font-weight: 700;">${m.stock}</span></div>
                 </div>
             `;
-        }).join('');
 
-        resultBox.innerHTML = `
-            <div style="font-size: 10px; color: #666; margin-bottom: 8px; text-align: right;">
-                Source: <b>${source}</b> | Found: ${matches.length} result(s)
-            </div>
-            ${resultsHtml}
-        `;
+            // --- CENTER COLUMN: Selling Price ---
+            const centerColumn = `
+                <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; border-right: 2px solid #eee; padding: 0 15px;">
+                    <div style="font-size: 10px; color: #555; text-transform: uppercase; margin-bottom: 5px;">Selling Price</div>
+                    <div style="font-size: 28px; font-weight: 900; color: #3366cc;">${money(m.price)}</div>
+                </div>
+            `;
+
+            // --- RIGHT COLUMN: Best Price (Toggle) ---
+            let rightColumn = '';
+            if (hasBestPrice) {
+                rightColumn = `
+                    <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding-left: 15px;">
+                        <div id="bestPriceBtn" style="cursor: pointer; background: #fff8e1; border: 2px solid #ffcc66; padding: 8px 12px; border-radius: 4px; text-align: center; width: 100%;" onclick="document.getElementById('bestPriceBtn').style.display='none'; document.getElementById('bestPriceBox').style.display='block';">
+                            <div style="font-size: 10px; color: #cc8800; font-weight: 700;"><i class="fas fa-lock"></i> BEST PRICE</div>
+                            <div style="font-size: 12px; color: #cc8800; margin-top: 2px;">Click to Reveal</div>
+                        </div>
+                        <div id="bestPriceBox" style="display: none; cursor: pointer; background: #e8f5e9; border: 2px solid #009900; padding: 8px 12px; border-radius: 4px; text-align: center; width: 100%;" onclick="document.getElementById('bestPriceBtn').style.display='block'; document.getElementById('bestPriceBox').style.display='none';">
+                            <div style="font-size: 10px; color: #009900; font-weight: 700;"><i class="fas fa-eye-slash"></i> CLICK TO HIDE</div>
+                            <div style="font-size: 24px; font-weight: 900; color: #009900; margin-top: 2px;">${money(m.best_price)}</div>
+                        </div>
+                    </div>
+                `;
+            } else {
+                rightColumn = `
+                    <div style="flex: 1; display: flex; justify-content: center; align-items: center; padding-left: 15px; color: #aaa; font-size: 11px;">
+                        No Best Price
+                    </div>
+                `;
+            }
+
+            // --- COMBINE INTO ONE CARD ---
+            resultsDiv.innerHTML = `
+                <div style="background: #f8f9fa; border: 2px solid #808080; padding: 15px; border-radius: 4px; display: flex; align-items: stretch; min-height: 100px;">
+                    ${leftColumn}
+                    ${centerColumn}
+                    ${rightColumn}
+                </div>
+            `;
+        } else {
+            // If multiple results, list them cleanly
+            let html = '<div style="display: flex; flex-direction: column; gap: 10px;">';
+            data.units.forEach(u => {
+                const hasBestPrice = u.best_price && parseFloat(u.best_price) > 0;
+                
+                html += `
+                    <div style="border: 1px solid #ccc; padding: 10px; background: #fff; display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <div style="font-weight: 700; font-size: 14px;">${u.name}</div>
+                            <div style="font-size: 11px; color: #666;">${u.product_code} | ${u.brand} ${u.model} | Stock: ${u.stock}</div>
+                        </div>
+                        <div style="text-align: right;">
+                            <div style="font-weight: 700; color: #3366cc; font-size: 16px;">${money(u.price)}</div>
+                            ${hasBestPrice ? `<div style="font-size: 11px; color: #009900; font-weight: 700;">Best: ${money(u.best_price)}</div>` : ''}
+                        </div>
+                    </div>
+                `;
+            });
+            html += '</div>';
+            resultsDiv.innerHTML = html;
+        }
 
     } catch (err) {
-        console.error(err);
-        resultBox.innerHTML = `<div style="text-align: center; color: #cc0000; margin-top: 20px;">Error: ${err.message}</div>`;
+        console.error("Price check error:", err);
+        resultsDiv.innerHTML = `
+            <div style="text-align: center; color: #cc0000; margin-top: 20px;">
+                <i class="fas fa-exclamation-triangle" style="font-size: 24px; margin-bottom: 10px;"></i><br>
+                Error searching for "<b>${query}</b>". Please try again.
+            </div>
+        `;
     }
 }
+
+function toggleBestPrice() {
+    const btn = document.getElementById('bestPriceBtn');
+    const box = document.getElementById('bestPriceBox');
+    
+    if (btn && box) {
+        if (box.style.display === 'none') {
+            box.style.display = 'block';
+            btn.style.display = 'none'; // Hide the yellow button
+        } else {
+            box.style.display = 'none';
+            btn.style.display = 'block'; // Show the yellow button again
+        }
+    }
+}
+
 
 // Auto-run price check on Enter key
 const pcInput = document.getElementById('pc_search_input');
@@ -4252,62 +4494,117 @@ if (pcInput) {
 // ============================================
 // PENDING SYNC TAB LOGIC
 // ============================================
+// ============================================
+
+// ============================================
+// PENDING SYNC TAB LOGIC
+// ============================================
 async function loadPendingSync() {
     const tbody = document.getElementById('pendingSyncBody');
-    if (!tbody) return;
-    
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 20px; color: #888;">Loading...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 20px;">Loading records...</td></tr>';
 
-    if (!window.OfflineOutbox || !window.OfflineOutbox.db) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 20px; color: #cc0000;">Offline DB not initialized. Refresh the page.</td></tr>';
-        return;
+    // 1. ALWAYS try the server first if we are online
+    if (navigator.onLine) {
+        try {
+            const response = await fetch('/epa_shop/pos/api/company-sales/');
+            if (!response.ok) throw new Error('Network response was not ok');
+            const data = await response.json();
+            
+            console.log("Server Data for Pending Sync:", data);
+
+            if (!data || data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 20px; color: #888;">No records found on the server.</td></tr>';
+                return;
+            }
+
+            let html = '';
+            data.forEach(record => {
+                // Format Date
+                let dateDisplay = 'N/A';
+                if (record.created_at) {
+                    const d = new Date(record.created_at);
+                    dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+                }
+
+                // Status Badge
+                let statusBadge = record.status === 'Synced' 
+                    ? '<span style="background:#d4edda; color:#155724; padding:2px 6px; border-radius:4px; font-size:11px;">Synced</span>'
+                    : '<span style="background:#fff3cd; color:#856404; padding:2px 6px; border-radius:4px; font-size:11px;">Pending</span>';
+
+                html += `
+                    <tr>
+                        <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${record.local_receipt_number || '—'}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #eee;">${record.type || 'Sale'}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #eee;">
+                            ${record.customer_name || 'Walk-in'}
+                        </td>
+                        <td style="padding: 8px; border-bottom: 1px solid #eee;">${record.cashier_name || 'System'}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(record.total)}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">${statusBadge}</td>
+                        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                            <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff;" onclick="viewSaleReceipt('${record.id}')">
+                                <i class="fas fa-eye"></i> View
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            });
+            tbody.innerHTML = html;
+            return; // Exit here if successful
+
+        } catch (err) {
+            console.error("Server fetch failed, falling back to local:", err);
+            // If the server fails, we let it fall through to the local database block below
+        }
     }
 
+    // 2. LOCAL FALLBACK (Only used if offline or if the server call failed)
     try {
-        const db = window.OfflineOutbox.db;
-        const sales = await db.outbox.orderBy('created_at').reverse().toArray();
-
-        if (sales.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 20px; color: #009900;"><i class="fas fa-check-circle"></i> No pending records found. Everything is synced!</td></tr>';
+        const pendingRecords = await window.OfflineOutbox.db.outbox.toArray();
+        if (!pendingRecords || pendingRecords.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 20px; color: #009900;">✅ No local pending records found. Everything is synced!</td></tr>';
             return;
         }
 
-        tbody.innerHTML = sales.map(sale => {
-            const statusBadge = sale.status === 'pending' ? '<span class="badge bg-warning text-dark">Pending</span>'
-                             : sale.status === 'synced'  ? '<span class="badge bg-success">Synced</span>'
-                             : `<span class="badge bg-danger">Failed</span>`;
+        let html = '';
+        pendingRecords.forEach(record => {
+            const payload = record.payload || {};
             
-            const date = new Date(sale.created_at).toLocaleString();
-            const customer = (sale.payload && sale.payload.customer_name) || 'Walk-in Customer';
-            const recordType = sale.type === 'order'
-                ? '<span class="badge bg-info text-dark">Order</span>'
-                : '<span class="badge bg-primary">Sale</span>';
-            const total = Number(((sale.payload && sale.payload.items) || []).reduce(
-                (s,i) => s + (Number(i.price) * Number(i.quantity)), 0
-            )).toLocaleString('en-KE',{minimumFractionDigits:2});
-
-            let actions = '';
-            if(sale.status === 'synced'){
-                actions = `<button class="btn-3d" style="height: 24px; font-size: 10px; background: #000080; color: #fff;" onclick="openReceiptModal(${sale.server_sale_id})">Receipt</button>`;
-            } else if(sale.status === 'failed'){
-                actions = `<button class="btn-3d" style="height: 24px; font-size: 10px; background: #cc0000; color: #fff;" onclick="deleteRecord(${sale.id})">Delete</button>`;
-            } else {
-                actions = `<button class="btn-3d" style="height: 24px; font-size: 10px; background: #009900; color: #fff;" onclick="forceSyncAll()">Sync</button>`;
+            let dateDisplay = 'N/A';
+            if (record.created_at) {
+                const d = new Date(record.created_at);
+                dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
             }
+            
+            let statusBadge = record.status === 'synced' 
+                ? '<span style="background:#d4edda; color:#155724; padding:2px 6px; border-radius:4px; font-size:11px;">Synced</span>'
+                : '<span style="background:#fff3cd; color:#856404; padding:2px 6px; border-radius:4px; font-size:11px;">Pending</span>';
 
-            return `<tr style="border-bottom: 1px solid #eee;">
-                <td style="padding: 8px; font-family: monospace; font-weight: 700;">${sale.local_receipt_number}</td>
-                <td style="padding: 8px;">${recordType}</td>
-                <td style="padding: 8px;">${date}</td>
-                <td style="padding: 8px;">${customer}</td>
-                <td style="padding: 8px; text-align: right; font-weight: 700;">KSh ${total}</td>
-                <td style="padding: 8px; text-align: center;">${statusBadge}</td>
-                <td style="padding: 8px; text-align: center;"><div style="display: flex; gap: 4px; justify-content: center;">${actions}</div></td>
-            </tr>`;
-        }).join('');
-    } catch (err) {
-        console.error(err);
-        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #cc0000;">Error: ${err.message}</td></tr>`;
+            html += `
+                <tr>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${record.local_receipt_number || '—'}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${record.type || 'Sale'}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">
+                        ${payload.customer_name || 'Walk-in'}
+                    </td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${record.cashier_name || 'System'}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(payload.total)}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">${statusBadge}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                        <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff;" onclick="viewLocalSaleReceipt('${record.local_receipt_number}')">
+                            <i class="fas fa-eye"></i> Receipt
+                        </button>
+                    </td>
+                </tr>
+            `;
+        });
+        tbody.innerHTML = html;
+
+    } catch (dbErr) {
+        console.error("Local DB read failed:", dbErr);
+        tbody.innerHTML = '<tr><td colspan="8" style="color:red; text-align:center; padding:20px;">Failed to read local storage.</td></tr>';
     }
 }
 
@@ -4416,6 +4713,8 @@ function exitPOS() {
 }
 
 </script>
+<div id="stockUpdateIndicator" class="stock-update-indicator"></div>
+<div id="successToast" class="success-toast"></div>
 
 </body>
 

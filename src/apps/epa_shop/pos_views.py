@@ -830,38 +830,152 @@ def pos_today_sales(request):
         if not company:
             return JsonResponse({'error': 'No company assigned'}, status=400)
 
-        # Get today's date
         today = timezone.now().date()
         
-        # Filter sales for today and the active company
+        # Start with today's sales for the company
         sales_qs = Sale.objects.filter(
             company=company,
             sale_date__date=today
         ).order_by('-sale_date')
 
-        # If cashier, limit to their branch
-        if request.user.role == 'company_cashier' and request.user.branch:
-            sales_qs = sales_qs.filter(branch=request.user.branch)
+        # ============================================
+        # ROLE-BASED FILTERING
+        # ============================================
+        if getattr(request.user, 'role', '') == 'company_cashier':
+            # 1. A cashier should ONLY see sales they personally processed
+            sales_qs = sales_qs.filter(sold_by=request.user)
+            
+            # 2. And restrict to their assigned branch (if they have one)
+            if getattr(request.user, 'branch', None):
+                sales_qs = sales_qs.filter(branch=request.user.branch)
+                
+        elif getattr(request.user, 'role', '') != 'super_admin':
+            # Optional: Managers/Admins might be restricted to their branch, 
+            # but can see all cashiers' sales within that branch.
+            if getattr(request.user, 'branch', None):
+                sales_qs = sales_qs.filter(branch=request.user.branch)
 
         sales_data = []
         for s in sales_qs:
+            # Pull the name from 'sold_by'
+            cashier_name = 'System'
+            if s.sold_by:
+                if hasattr(s.sold_by, 'get_full_name'):
+                    cashier_name = s.sold_by.get_full_name() or s.sold_by.username
+                else:
+                    cashier_name = str(s.sold_by)
+
             sales_data.append({
                 'id': s.id,
-                'company_sale_id': s.company_sale_id,
-                'sale_time': s.sale_date.strftime('%H:%M'),
+                'receipt_number': s.company_sale_id,
+                'sale_date': s.sale_date.isoformat(), 
                 'customer_name': s.customer_name or 'Walk-in',
                 'customer_phone': s.customer_phone or '',
+                'cashier_name': cashier_name,
                 'total': float(s.net_amount),
                 'payment_method': s.payment_method,
                 'status': s.payment_status,
             })
 
-        return JsonResponse({'sales': sales_data, 'total_count': len(sales_data)})
+        return JsonResponse(sales_data, safe=False)
+
+    except Exception as e:
+        import traceback
+        print("=== POS TODAY SALES ERROR ===")
+        print(traceback.format_exc())
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@login_required
+def pos_pending_sales(request):
+    """Fetch pending sales from the server."""
+    try:
+        company, is_viewing_company = get_active_company(request)
+        if not company:
+            return JsonResponse({'error': 'No company assigned'}, status=400)
+
+        # Filter for sales that are NOT paid
+        sales_qs = Sale.objects.filter(
+            company=company,
+            payment_status__in=['pending', 'unpaid', 'partially_paid']
+        ).order_by('-sale_date')
+
+        # Apply role-based filtering
+        if getattr(request.user, 'role', '') == 'company_cashier':
+            sales_qs = sales_qs.filter(sold_by=request.user)
+            if getattr(request.user, 'branch', None):
+                sales_qs = sales_qs.filter(branch=request.user.branch)
+        elif getattr(request.user, 'role', '') != 'super_admin':
+            if getattr(request.user, 'branch', None):
+                sales_qs = sales_qs.filter(branch=request.user.branch)
+
+        sales_data = []
+        for s in sales_qs:
+            # Get cashier name
+            cashier_name = 'System'
+            if s.sold_by:
+                if hasattr(s.sold_by, 'get_full_name'):
+                    cashier_name = s.sold_by.get_full_name() or s.sold_by.username
+                else:
+                    cashier_name = str(s.sold_by)
+
+            sales_data.append({
+                'id': s.id,
+                'receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
+                'sale_date': s.sale_date.isoformat(), 
+                'customer_name': s.customer_name or 'Walk-in',
+                'customer_phone': s.customer_phone or '',
+                'cashier_name': cashier_name,
+                'total': float(s.net_amount),
+                'payment_method': s.payment_method,
+                'status': s.payment_status,
+            })
+
+        return JsonResponse(sales_data, safe=False)
 
     except Exception as e:
         import traceback
         print(traceback.format_exc())
-        return JsonResponse({'error': str(e), 'sales': []}, status=500)
+        return JsonResponse({'error': str(e)}, status=500)
+
+
+@login_required
+def pos_company_sales_history(request):
+    """Fetch all sales (synced and pending) for Admins/Managers."""
+    try:
+        company, is_viewing_company = get_active_company(request)
+        if not company:
+            return JsonResponse({'error': 'No company assigned'}, status=400)
+
+        # Fetch ALL sales, both paid (synced) and pending
+        sales_qs = Sale.objects.filter(company=company).order_by('-sale_date')
+
+        sales_data = []
+        for s in sales_qs:
+            cashier_name = 'System'
+            if s.sold_by:
+                cashier_name = s.sold_by.get_full_name() or s.sold_by.username
+
+            # Map 'paid' to 'Synced', otherwise 'Pending'
+            status = 'Synced' if s.payment_status == 'paid' else 'Pending'
+
+            sales_data.append({
+                'id': s.id,
+                'local_receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
+                'type': 'Sale',
+                'created_at': s.sale_date.isoformat(),
+                'customer_name': s.customer_name or 'Walk-in',
+                'total': float(s.net_amount),
+                'status': status,
+                'cashier_name': cashier_name,
+            })
+
+        return JsonResponse(sales_data, safe=False)
+
+    except Exception as e:
+        import traceback
+        print(traceback.format_exc())
+        return JsonResponse({'error': str(e)}, status=500)
 
 
 @login_required
