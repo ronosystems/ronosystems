@@ -1,9 +1,8 @@
 {% extends "web_base.html" %}
 {% load static %}
-{% load socialaccount %}
 
 {% block title %}Sign Up{% endblock %}
-{% block marquee_text %}Get Account With {{ system_name|default:"RONOSYSTEMS" }} To Manage Your Business {% endblock %}
+{% block marquee_text %}Create Your Account With {{ system_name|default:"RONOSYSTEMS" }}{% endblock %}
 {% block breadcrumb %}Sign Up{% endblock %}
 
 {% block content %}
@@ -13,7 +12,6 @@
     </div>
     <div class="panel-body">
 
-        <!-- ALERTS -->
         {% if messages %}
             {% for message in messages %}
                 <div class="alert {% if message.tags == 'success' %}success{% elif message.tags == 'info' %}info{% endif %}">
@@ -24,82 +22,10 @@
             {% endfor %}
         {% endif %}
 
-        <!-- REGISTER CARD -->
         <div class="register-card">
-
-            <!-- LEFT PANEL — Registration form -->
+            
+            <!-- LEFT PANEL: Welcome (Matches Login Page) -->
             <div class="register-left">
-                <h2 class="form-title">Sign Up</h2>
-
-                <form method="post" action="{% url 'account_signup' %}" id="registerForm">
-                    {% csrf_token %}
-
-                    <!-- ROW 1: Email (Full Width) -->
-                    <div class="register-grid-1">
-                        <div class="register-field">
-                            <input type="email" name="email" placeholder="EMAIL" required
-                                   value="{{ form.email.value|default:'' }}" autofocus autocomplete="email">
-                            <i class="fas fa-envelope field-icon"></i>
-                        </div>
-                    </div>
-
-                    <!-- ROW 2: Passwords side-by-side -->
-                    <div class="register-grid-2">
-                        <div class="register-field">
-                            <input type="password" name="password1" id="password" placeholder="NEW PASSWORD" required
-                                   minlength="8" autocomplete="new-password">
-                            <button class="password-toggle" type="button" id="togglePassword" tabindex="-1">
-                                <i class="fas fa-lock"></i>
-                            </button>
-                        </div>
-
-                        <div class="register-field">
-                            <input type="password" name="password2" id="confirmPassword" placeholder="CONFIRM PASSWORD" required
-                                   autocomplete="new-password">
-                            <button class="password-toggle" type="button" id="toggleConfirmPassword" tabindex="-1">
-                                <i class="fas fa-lock"></i>
-                            </button>
-                        </div>
-                    </div>
-                    <small class="password-feedback" id="strengthFeedback" style="margin-top:-6px;"></small>
-
-                    <!-- Errors -->
-                    {% if form.errors %}
-                        <div class="alert" style="background:#fee2e2;color:#991b1b;border:1px solid #fecaca; margin-top:12px;">
-                            <i class="fas fa-exclamation-circle"></i>
-                            <span>
-                                {% for field, errors in form.errors.items %}
-                                    {% for error in errors %}{{ error }}<br>{% endfor %}
-                                {% endfor %}
-                            </span>
-                        </div>
-                    {% endif %}
-
-                    <!-- ROW 3: Register Button -->
-                    <button type="submit" class="btn-register-gradient" id="registerBtn">
-                        Sign Up
-                    </button>
-
-                    <!-- ROW 4: Divider -->
-                    <div class="divider-text">or sign up with social platforms</div>
-
-                    <!-- ROW 5: Social Buttons -->
-                    <div class="socials">
-                        <a href="{% provider_login_url 'google' %}" class="social-btn" title="Sign up with Google">
-                            <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" alt="Google">
-                        </a>
-                        <a href="{% provider_login_url 'facebook' %}" class="social-btn" title="Sign up with Facebook">
-                            <i class="fab fa-facebook-f"></i>
-                        </a>
-                        <a href="{% provider_login_url 'apple' %}" class="social-btn" title="Sign up with Apple">
-                            <i class="fab fa-apple"></i>
-                        </a>
-                    </div>
-                </form>
-            </div>
-
-            <!-- RIGHT PANEL — Welcome Back + Login -->
-            <div class="register-right">
                 <div class="logo-wrap">
                     {% if site_logo_url %}
                         <img src="{{ site_logo_url }}" alt="{{ system_name|default:'RonoSystems' }}">
@@ -107,307 +33,296 @@
                         <i class="fas fa-rocket"></i>
                     {% endif %}
                 </div>
-                <h1 class="welcome-title">Welcome Back!</h1>
-                <p class="welcome-sub">Already have an Account</p>
-                <a href="{% url 'account_login' %}" class="btn-login-outline">Sign in</a>
+                <h1 class="welcome-title">Hello, Welcome</h1>
+                <p class="welcome-sub">Create an account to get started</p>
+                <a href="{% url 'account_login' %}" class="btn-outline">Already have an account?</a>
+            </div>
+
+            <!-- RIGHT PANEL: Form (Matches Login Page) -->
+            <div class="register-right">
+                <h2 class="form-title">Sign Up</h2>
+
+                <form method="post" action="{% url 'account_signup' %}" id="registerForm">
+                    {% csrf_token %}
+
+                    <!-- Full Name -->
+                    <div class="input-group">
+                        <input type="text" name="full_name" id="full_name" placeholder="FULL NAME" required autocomplete="name">
+                        <i class="fas fa-user input-icon"></i>
+                    </div>
+
+                    <!-- Email -->
+                    <div class="input-group">
+                        <input type="email" name="email" id="email" placeholder="EMAIL ADDRESS" required autocomplete="email">
+                        <i class="fas fa-envelope input-icon"></i>
+                    </div>
+
+                    <!-- Password -->
+                    <div class="input-group">
+                        <input type="password" name="password1" id="password" placeholder="PASSWORD" required minlength="8">
+                        <button class="password-toggle" type="button" id="togglePassword" tabindex="-1">
+                            <i class="fas fa-lock"></i>
+                        </button>
+                    </div>
+
+                    <!-- Confirm Password -->
+                    <div class="input-group">
+                        <input type="password" name="password2" id="confirmPassword" placeholder="CONFIRM PASSWORD" required>
+                        <button class="password-toggle" type="button" id="toggleConfirmPassword" tabindex="-1">
+                            <i class="fas fa-lock"></i>
+                        </button>
+                    </div>
+
+                    <!-- Feedback -->
+                    <div style="display: flex; justify-content: space-between; width: 100%; margin-bottom: 15px; padding: 0 5px;">
+                        <small class="feedback" id="strengthFeedback"></small>
+                        <small class="feedback" id="matchFeedback"></small>
+                    </div>
+
+                    <!-- Errors -->
+                    {% if form.errors %}
+                        <div style="width: 100%; background:#fee2e2; color:#991b1b; padding: 10px; border-radius: 8px; margin-bottom: 15px; font-size: 0.8rem; text-align: left;">
+                            {% for field, errors in form.errors.items %}
+                                {% for error in errors %}{{ error }}<br>{% endfor %}
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+
+                    <button type="submit" class="btn-submit" id="registerBtn">
+                        Sign Up
+                    </button>
+                </form>
             </div>
 
         </div>
-
     </div>
 </div>
 {% endblock %}
 
 {% block extra_css %}
-/* ============================================
-   REGISTER PANEL — with background image
-============================================ */
-.register-bg-panel {
-    position: relative;
-    background-color: #ffffff;
-    border: 1px solid var(--ff-border);
-    margin-bottom: 25px;
-    box-shadow: 0 1px 3px rgb(0, 0, 0);
-    overflow: hidden;
-    border-radius: 4px;
-}
-
-.register-bg-panel::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    {% if login_background_url %}
-        background: url('{{ login_background_url }}') center center / cover no-repeat;
-    {% else %}
-        background: linear-gradient(135deg, #e8f2f7 0%, #d5e6ef 100%);
-    {% endif %}
-}
-
-.register-bg-panel::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: 0;
-    background: linear-gradient(135deg, rgba(240, 244, 247, 0.15) 0%, rgba(240, 244, 247, 0.35) 100%);
-    pointer-events: none;
-}
-
-.register-bg-panel > * { position: relative; z-index: 1; }
-
-.register-bg-panel .panel-header {
-    background: rgba(230, 230, 230, 0.85);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
-    padding: 8px 15px;
-    border-bottom: 1px solid var(--ff-border);
-    font-weight: 700;
-    font-size: 12px;
-    text-transform: uppercase;
-    color: #333;
-}
-
-.register-bg-panel .panel-body { padding: 30px 20px 40px; }
-
-/* ============================================
-   REGISTER CARD (Matched to Login size: 900x500)
-============================================ */
-.register-card {
-    display: flex;
-    width: 100%;
-    max-width: 900px;       /* Matched to Login */
-    min-height: 500px;      /* Matched to Login */
-    margin: 0 auto;
-    background: rgba(255, 255, 255, 0.96);
-    border: 1px solid rgba(255, 255, 255, 0.6);
-    border-radius: 0;
-    box-shadow:
-        0 20px 50px rgb(0, 0, 0),
-        0 5px 15px rgb(0, 0, 0);
-    overflow: hidden;
-    position: relative;
-    z-index: 2;
-    backdrop-filter: blur(2px);
-    -webkit-backdrop-filter: blur(2px);
-}
-
-/* LEFT PANEL */
-.register-left {
-    flex: 1;
-    padding: 40px 45px;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    background: #ffffff;
-    overflow-y: auto;
-    overflow-x: hidden; /* Prevents horizontal scrollbar */
-}
-
-.register-left .form-title {
-    font-size: 1.9rem;
-    font-weight: 800;
-    color: var(--nav-bg-bottom);
-    text-align: center;
-    margin: 0 0 24px 0;
-}
-
-/* 1-Column Grid (Full width) */
-.register-grid-1 {
-    display: block;
-    margin-bottom: 14px;
-}
-
-/* 2-Column Grids */
-.register-grid-2 {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-    margin-bottom: 14px;
-}
-
-/* Force grid items to shrink if needed to prevent horizontal scroll */
-.register-grid-2 > .register-field {
-    min-width: 0;
-}
-
-.register-field {
-    display: flex;
-    align-items: center;
-    background: #f3f4f6;
-    border-radius: 10px;
-    padding: 12px 14px; /* Reduced padding to fit side-by-side */
-    transition: box-shadow 0.2s ease, border-color 0.2s ease;
-    border: 1px solid transparent;
-}
-.register-field:focus-within {
-    background: #f9fafb;
-    border-color: var(--nav-bg-top);
-    box-shadow: 0 0 0 3px rgba(45, 95, 124, 0.15);
-}
-.register-field input {
-    flex: 1; 
-    border: none; 
-    background: transparent;
-    font-family: 'Open Sans', Arial, sans-serif; 
-    font-size: 0.85rem; /* Slightly smaller to fit */
-    color: #1f2937; 
-    outline: none; 
-    min-width: 0; 
-    width: 100%;
-}
-.register-field input::placeholder { 
-    color: #9ca3af; 
-    font-weight: 600; 
-    font-size: 0.8rem;
-    letter-spacing: 0.5px;
-}
-.register-field .field-icon { color: #4b5563; font-size: 1rem; margin-left: 8px; flex-shrink: 0; }
-.register-field .password-toggle {
-    background: transparent; border: none; color: #4b5563;
-    cursor: pointer; padding: 0; margin-left: 6px; font-size: 1rem;
-}
-.register-field .password-toggle:hover { color: var(--nav-bg-bottom); }
-
-.password-feedback {
-    display: none;
-    font-size: 0.72rem;
-    margin: -8px 4px 14px;
-    font-weight: 500;
-}
-.password-feedback.show { display: block; }
-.password-feedback.match { color: #059669; }
-.password-feedback.mismatch { color: #dc2626; }
-
-.btn-register-gradient {
-    width: 100%; padding: 14px; border: none; border-radius: 50px;
-    background: linear-gradient(90deg, var(--nav-bg-bottom) 0%, var(--nav-bg-top) 100%);
-    color: #ffffff; font-family: 'Open Sans', Arial, sans-serif;
-    font-weight: 700; font-size: 1rem; text-transform: capitalize;
-    cursor: pointer; transition: all 0.25s ease;
-    display: flex; align-items: center; justify-content: center; gap: 8px;
-    margin-top: 10px;
-    box-shadow: 0 6px 18px rgba(30, 78, 109, 0.25);
-}
-.btn-register-gradient:hover { transform: translateY(-1px); box-shadow: 0 12px 26px rgba(30, 78, 109, 0.35); }
-.btn-register-gradient:active { transform: translateY(0); }
-.btn-register-gradient:disabled { opacity: 0.55; cursor: not-allowed; transform: none; box-shadow: none; }
-
-.divider-text { text-align: center; color: #6b7280; font-size: 0.82rem; margin: 22px 0 16px; }
-
-.socials { display: flex; justify-content: center; gap: 14px; }
-.social-btn {
-    width: 46px; height: 46px; border-radius: 6px;
-    border: 1px solid #d1d5db; background: #ffffff;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 1.15rem; color: #1f2937; text-decoration: none;
-    transition: all 0.2s ease;
-}
-.social-btn:hover {
-    border-color: var(--nav-bg-top); background: #f0f7fa;
-    transform: translateY(-2px);
-    box-shadow: 0 4px 10px rgba(45, 95, 124, 0.15);
-    color: var(--nav-bg-bottom);
-}
-.social-btn img { width: 22px; height: 22px; object-fit: contain; }
-
-/* RIGHT PANEL */
-.register-right {
-    flex: 1;
-    background: linear-gradient(160deg, var(--nav-bg-top) 0%, var(--nav-bg-bottom) 100%);
-    color: #ffffff;
-    display: flex; flex-direction: column; justify-content: center; align-items: center;
-    padding: 40px 30px; text-align: center;
-    position: relative; z-index: 1;
-    border-top-left-radius: 55% 100%;
-    border-bottom-left-radius: 55% 100%;
-}
-.register-right .logo-wrap {
-    width: 90px; height: 90px;
-    display: flex; align-items: center; justify-content: center;
-    margin-bottom: 18px;
-    background: #ffffff; border-radius: 16px; padding: 8px;
-    box-shadow: 0 6px 18px rgba(0,0,0,0.15);
-}
-.register-right .logo-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; }
-.register-right .logo-wrap i { font-size: 2.2rem; color: var(--nav-bg-bottom); }
-
-.register-right .welcome-title { font-size: 2.1rem; font-weight: 800; margin: 0 0 8px 0; color: #ffffff; }
-.register-right .welcome-sub { font-size: 0.95rem; font-weight: 400; opacity: 0.95; margin-bottom: 26px; color: #ffffff; }
-.register-right .btn-login-outline {
-    display: inline-block; padding: 12px 48px;
-    border: 2px solid #ffffff; border-radius: 50px;
-    color: #ffffff; font-weight: 700; font-size: 0.95rem;
-    text-decoration: none; background: transparent;
-    transition: all 0.25s ease;
-}
-.register-right .btn-login-outline:hover {
-    background: var(--nav-border-green); border-color: var(--nav-border-green);
-    color: var(--nav-bg-bottom); transform: translateY(-2px);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
-}
-
-/* Alerts */
-.alert {
-    padding: 10px 14px; border-radius: 10px; font-size: 0.82rem;
-    margin-bottom: 16px; display: flex; align-items: center; gap: 8px;
-    background: #fee2e2; color: #991b1b; border: 1px solid #fecaca;
-}
-.alert.success { background: #d1fae5; color: #065f46; border-color: #a7f3d0; }
-.alert.info    { background: #dbeafe; color: #1e40af; border-color: #bfdbfe; }
-.alert .btn-close {
-    margin-left: auto; background: transparent; border: none;
-    cursor: pointer; color: inherit; font-size: 1rem; opacity: 0.6;
-}
-.alert .btn-close:hover { opacity: 1; }
-
-/* ============================================
-   MOBILE RESPONSIVENESS
-============================================ */
-@media (max-width: 768px) {
-    /* Stack the grids to single column */
-    .register-grid-2 { 
-        grid-template-columns: 1fr; 
-        gap: 14px; 
+<style>
+    /* Background and Layout */
+    .register-bg-panel {
+        background: #fff;
+        border: 1px solid var(--ff-border);
+        box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        border-radius: 4px;
+        overflow: hidden;
+    }
+    .register-bg-panel .panel-header {
+        background: #e6e6e6;
+        padding: 8px 15px;
+        border-bottom: 1px solid #dcdcdc;
+        font-weight: 700;
+        font-size: 12px;
+        text-transform: uppercase;
+        color: #333;
+    }
+    .register-bg-panel .panel-body {
+        padding: 40px 20px;
+        background: url('{% if login_background_url %}{{ login_background_url }}{% else %}https://via.placeholder.com/1200x600?text=Background{% endif %}') center center / cover no-repeat;
+        position: relative;
     }
 
-    /* Panel adjustments */
-    .register-bg-panel .panel-body { padding: 20px 12px 25px; }
+    /* The Main Card */
+    .register-card {
+        display: flex;
+        width: 100%;
+        max-width: 950px;
+        min-height: 550px;
+        margin: 0 auto;
+        background: #fff;
+        border-radius: 12px;
+        box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+        overflow: hidden;
+        position: relative;
+        z-index: 2;
+    }
+
+    /* Left Panel - Curved Welcome */
+    .register-left {
+        flex: 1;
+        background: linear-gradient(160deg, #2d5f7c 0%, #1e4e6d 100%);
+        color: #fff;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        padding: 40px 30px;
+        text-align: center;
+        /* The magic curve you liked */
+        border-top-right-radius: 50% 100%;
+        border-bottom-right-radius: 50% 100%;
+        position: relative;
+        z-index: 2;
+    }
+    .register-left .logo-wrap {
+        width: 80px;
+        height: 80px;
+        background: #fff;
+        border-radius: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 20px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    .register-left .logo-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .register-left .logo-wrap i { font-size: 2rem; color: #1e4e6d; }
     
-    /* Card flips: Right panel (Welcome) goes on top, Left panel (Form) goes below */
-    .register-card { 
-        flex-direction: column-reverse; 
-        max-width: 440px; 
-        min-height: auto; 
-        border-radius: 22px; /* Match login mobile radius */
+    .register-left .welcome-title { font-size: 2rem; font-weight: 800; margin: 0 0 8px; }
+    .register-left .welcome-sub { font-size: 0.95rem; opacity: 0.9; margin-bottom: 26px; }
+    .register-left .btn-outline {
+        padding: 10px 30px;
+        border: 2px solid #fff;
+        border-radius: 50px;
+        color: #fff;
+        font-weight: 700;
+        text-decoration: none;
+        transition: all 0.2s;
+        font-size: 0.9rem;
+    }
+    .register-left .btn-outline:hover {
+        background: #fff;
+        color: #1e4e6d;
     }
 
-    /* Reset the curved edge on mobile */
+    /* Right Panel - Form */
     .register-right {
-        border-top-left-radius: 0; 
-        border-top-right-radius: 0;
-        border-bottom-left-radius: 40px; /* Match login mobile curve */
-        border-bottom-right-radius: 40px;
-        padding: 32px 24px; 
-        min-height: 240px;
+        flex: 1.2;
+        background: #fff;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        padding: 40px 50px;
+        position: relative;
+        z-index: 1;
     }
-    .register-right .logo-wrap { width: 70px; height: 70px; margin-bottom: 12px; }
-    .register-right .welcome-title { font-size: 1.6rem; }
-    .register-right .welcome-sub { margin-bottom: 18px; font-size: 0.85rem; }
-    .register-right .btn-login-outline { padding: 10px 34px; font-size: 0.85rem; }
+    .register-right .form-title {
+        font-size: 1.8rem;
+        font-weight: 800;
+        color: #1e4e6d;
+        margin-bottom: 24px;
+    }
+
+    /* Inputs */
+    .input-group {
+        position: relative;
+        width: 100%;
+        margin-bottom: 15px;
+    }
+    .input-group input {
+        width: 100%;
+        padding: 14px 16px;
+        border: 1px solid #dcdcdc;
+        border-radius: 10px;
+        background: #f8f9fa;
+        font-size: 0.9rem;
+        color: #333;
+        transition: all 0.2s;
+    }
+    .input-group input:focus {
+        outline: none;
+        border-color: #2d5f7c;
+        background: #fff;
+        box-shadow: 0 0 0 3px rgba(45,95,124,0.1);
+    }
+    .input-group .input-icon {
+        position: absolute;
+        right: 15px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #999;
+    }
     
-    /* Form padding adjustments */
-    .register-left { padding: 34px 24px; }
-    .register-left .form-title { font-size: 1.6rem; margin-bottom: 20px; }
-}
+    /* Password Toggle */
+    .password-toggle {
+        position: absolute;
+        right: 15px;
+        top: 50%;
+        transform: translateY(-50%);
+        background: none;
+        border: none;
+        color: #999;
+        cursor: pointer;
+        padding: 5px;
+    }
+    .password-toggle:hover { color: #2d5f7c; }
+
+    /* Submit Button */
+    .btn-submit {
+        width: 100%;
+        padding: 14px;
+        border-radius: 50px;
+        background: #1e4e6d;
+        color: #fff;
+        font-weight: 700;
+        font-size: 1rem;
+        border: none;
+        cursor: pointer;
+        transition: background 0.2s;
+        box-shadow: 0 4px 12px rgba(30,78,109,0.2);
+        margin-top: 10px;
+    }
+    .btn-submit:hover { background: #2d5f7c; }
+
+    /* Feedback */
+    .feedback {
+        font-size: 0.75rem;
+        font-weight: 600;
+        display: none;
+    }
+    .feedback.show { display: block; }
+    .feedback.mismatch { color: #dc2626; }
+    .feedback.match { color: #059669; }
+
+    /* Alerts */
+    .alert {
+        padding: 10px 14px;
+        border-radius: 10px;
+        font-size: 0.82rem;
+        margin-bottom: 16px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: #fee2e2;
+        color: #991b1b;
+        border: 1px solid #fecaca;
+    }
+    .alert.success { background: #d1fae5; color: #065f46; border-color: #a7f3d0; }
+
+    /* Mobile */
+    @media (max-width: 768px) {
+        .register-card {
+            flex-direction: column-reverse;
+            max-width: 440px;
+            min-height: auto;
+            border-radius: 16px;
+        }
+        .register-left {
+            border-top-right-radius: 0;
+            border-top-left-radius: 40px; /* Curve flips on mobile */
+            border-bottom-left-radius: 0;
+            border-bottom-right-radius: 0;
+            padding: 30px 20px;
+            min-height: 200px;
+        }
+        .register-right {
+            padding: 30px 20px;
+        }
+    }
+</style>
 {% endblock %}
 
 {% block extra_js %}
 <script>
-    // Password visibility toggles
+    // Toggle Password Visibility
     function setupToggle(toggleId, inputId) {
         const toggle = document.getElementById(toggleId);
         const input = document.getElementById(inputId);
         if (!toggle || !input) return;
+        
         toggle.addEventListener('click', function () {
             const icon = this.querySelector('i');
             if (input.type === 'password') {
@@ -424,7 +339,7 @@
     setupToggle('togglePassword', 'password');
     setupToggle('toggleConfirmPassword', 'confirmPassword');
 
-    // Password strength + match validation
+    // Password Feedback Logic
     const pwInput = document.getElementById('password');
     const cpwInput = document.getElementById('confirmPassword');
     const strengthEl = document.getElementById('strengthFeedback');
@@ -433,30 +348,17 @@
     function checkStrength(val) {
         if (!strengthEl) return;
         if (!val) {
-            strengthEl.className = 'password-feedback';
+            strengthEl.className = 'feedback';
             strengthEl.textContent = '';
             return;
         }
-        let score = 0;
-        if (val.length >= 8) score++;
-        if (/[A-Z]/.test(val)) score++;
-        if (/[a-z]/.test(val)) score++;
-        if (/[0-9]/.test(val)) score++;
-        if (/[^A-Za-z0-9]/.test(val)) score++;
-
         strengthEl.classList.add('show');
-        if (score <= 2) {
-            strengthEl.textContent = 'Weak password';
-            strengthEl.className = 'password-feedback show mismatch';
-            strengthEl.style.color = '';
-        } else if (score <= 3) {
-            strengthEl.textContent = 'Medium password';
-            strengthEl.className = 'password-feedback show';
-            strengthEl.style.color = '#d97706';
+        if (val.length < 8) {
+            strengthEl.textContent = 'Too short';
+            strengthEl.className = 'feedback show mismatch';
         } else {
-            strengthEl.textContent = 'Strong password';
-            strengthEl.className = 'password-feedback show match';
-            strengthEl.style.color = '';
+            strengthEl.textContent = 'Strong';
+            strengthEl.className = 'feedback show match';
         }
     }
 
@@ -468,11 +370,11 @@
         }
         matchEl.classList.add('show');
         if (pwInput.value === cpwInput.value) {
-            matchEl.textContent = '✓ Passwords match';
-            matchEl.className = 'password-feedback show match';
+            matchEl.textContent = '✓ Match';
+            matchEl.className = 'feedback show match';
         } else {
-            matchEl.textContent = '✗ Passwords do not match';
-            matchEl.className = 'password-feedback show mismatch';
+            matchEl.textContent = '✗ Mismatch';
+            matchEl.className = 'feedback show mismatch';
         }
     }
 

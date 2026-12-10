@@ -11,6 +11,7 @@ PUBLIC_PREFIXES = (
     '/admin/',
     '/api/',
     '/accounts/',
+    '/customers/register/',  
     '/static/',
     '/media/',
     '/subscription-expired/',

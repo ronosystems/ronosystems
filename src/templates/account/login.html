@@ -1,6 +1,6 @@
+
 {% extends "web_base.html" %}
 {% load static %}
-{% load socialaccount %}
 
 {% block title %}Sign in{% endblock %}
 {% block marquee_text %}Sign in to {{ current_company.display_name|default:system_name|default:"RonoSystems" }}{% endblock %}
@@ -26,7 +26,6 @@
                     {% endif %}
                 </div>
                 <h1 class="welcome-title">Hello, Welcome</h1>
-                <p class="welcome-sub"></p>
 
                 {% if current_company %}
                     <a href="{% url 'account_login' %}" class="btn-register">
@@ -73,30 +72,9 @@
                         Sign in
                     </button>
 
-                    <!-- We hide the standard error box because the JS will show it in a modal -->
                     {% if form_errors %}
                         <div style="display: none;" id="form-error-trigger" data-error="true"></div>
                     {% endif %}
-
-                    <div class="divider-text">or login with social platforms</div>
-
-                    <div class="socials">
-                        <a href="{% provider_login_url 'google' %}" class="social-btn" title="Login with Google">
-                            <img src="https://upload.wikimedia.org/wikipedia/commons/c/c1/Google_%22G%22_logo.svg" alt="Google">
-                        </a>
-                        <a href="{% provider_login_url 'facebook' %}" class="social-btn" title="Login with Facebook">
-                            <i class="fab fa-facebook-f"></i>
-                        </a>
-                        <a href="{% provider_login_url 'apple' %}" class="social-btn" title="Login with Apple">
-                            <i class="fab fa-apple"></i>
-                        </a>
-
-                        {% if current_company %}
-                        <a href="{% url 'web_accounts:join-company' %}?company_id={{ current_company.id }}" class="social-btn"title="Staff Application">
-                            <i class="fab fa-register"></i>🗝️
-                        </a>
-                        {% endif %}
-                    </div>
                 </form>
             </div>
         </div>
@@ -106,8 +84,6 @@
 {% endblock %}
 
 {% block extra_css %}
-/* ... (Keep all your existing CSS for .login-bg-panel, .login-card, etc.) ... */
-/* I've omitted the CSS here to save space, but you keep your existing CSS block exactly as it is */
 .login-bg-panel { position: relative; background-color: #ffffff; border: 1px solid var(--ff-border); margin-bottom: 25px; box-shadow: 0 1px 3px rgb(0, 0, 0); overflow: hidden; border-radius: 4px; }
 .login-bg-panel::before { content: ''; position: absolute; inset: 0; z-index: 0; {% if login_background_url %} background: url('{{ login_background_url }}') center center / cover no-repeat; {% else %} background: linear-gradient(135deg, #e8f2f7 0%, #d5e6ef 100%); {% endif %} }
 .login-bg-panel::after { content: ''; position: absolute; inset: 0; z-index: 0; background: linear-gradient( 135deg, rgba(240, 244, 247, 0.2) 0%, rgba(240, 244, 247, 0.4) 100% ); pointer-events: none; }
@@ -139,11 +115,6 @@
 .btn-login-gradient:hover { transform: translateY(-1px); box-shadow: 0 12px 26px rgba(30, 78, 109, 0.35); }
 .btn-login-gradient:active { transform: translateY(0); }
 .btn-login-gradient:disabled { opacity: 0.75; cursor: not-allowed; transform: none !important; box-shadow: 0 6px 18px rgba(30, 78, 109, 0.15); background: linear-gradient(90deg, #3d6f8a 0%, #4a7d99 100%); }
-.divider-text { text-align: center; color: #6b7280; font-size: 0.82rem; margin: 22px 0 16px; }
-.socials { display: flex; justify-content: center; gap: 14px; margin-bottom: 4px; }
-.social-btn { width: 46px; height: 46px; border-radius: 6px; border: 1px solid #d1d5db; background: #ffffff; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; color: #1f2937; text-decoration: none; transition: all 0.2s ease; }
-.social-btn:hover { border-color: var(--nav-bg-top); background: #f0f7fa; transform: translateY(-2px); box-shadow: 0 4px 10px rgba(45, 95, 124, 0.15); color: var(--nav-bg-bottom); }
-.social-btn img { width: 22px; height: 22px; object-fit: contain; }
 .alert { padding: 10px 14px; border-radius: 10px; font-size: 0.82rem; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
 .alert.success { background: #d1fae5; color: #065f46; border-color: #a7f3d0; }
 .alert.info { background: #dbeafe; color: #1e40af; border-color: #bfdbfe; }
@@ -220,7 +191,7 @@
 
                 const err = document.createElement('div');
                 err.id = 'login-inline-error';
-                err.className = 'alert'; // Add alert class for styling
+                err.className = 'alert';
                 err.innerHTML = '<i class="fas fa-exclamation-circle"></i><span>Please fill in your Phone/Email and Password/PIN before signing in.</span>';
                 form.prepend(err);
 
@@ -240,11 +211,10 @@
         window.addEventListener('pageshow', resetButton);
     })();
 
-    // 👇 NEW: SHOW MODAL ON FORM ERROR 👇
+    // SHOW MODAL ON FORM ERROR
     document.addEventListener('DOMContentLoaded', function() {
         const errorTrigger = document.getElementById('form-error-trigger');
         if (errorTrigger) {
-            // Inject the error and the Registration button dynamically
             const errorModalElement = document.getElementById('globalErrorModal');
             const errorModalBody = document.getElementById('globalErrorModalBody');
             

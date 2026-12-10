@@ -1057,9 +1057,32 @@
                     </ul>
                 </div>
             {% else %}
-                <a href="{% url 'account_login' %}" class="ff-tool-item {% if request.resolver_match.url_name == 'account_login' %}active{% endif %}">
-                    <div class="ff-tool-item-inner"><i class="fas fa-sign-in-alt"></i> <span>Sign In</span></div>
-                </a>
+                <!-- CHANGE: Replaced single link with a dropdown for Sign In / Sign Up -->
+                <div class="ff-tool-item dropdown">
+                    <a href="#" class="ff-tool-item-inner dropdown-toggle" id="desktopAuthDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false" style="color: var(--nav-text); text-decoration: none;">
+                        <i class="fas fa-user"></i> <span>Account</span>
+                    </a>
+                    <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="desktopAuthDropdown">
+                        <li>
+                            <a href="{% url 'account_login' %}" class="dropdown-item">
+                                <i class="fas fa-sign-in-alt me-2"></i> Sign In
+                            </a>
+                        </li>
+                        {% if current_company %}
+                        <li>
+                            <a href="{% url 'web_accounts:join-company' %}?company_id={{ current_company.id }}"  class="dropdown-item">
+                                <i class="fas fa-user-plus me-2"></i> Join Us
+                            </a>
+                        </li>
+                        {% else %}
+                        <li>
+                            <a href="{% url 'account_signup' %}" class="dropdown-item">
+                                <i class="fas fa-user-plus me-2"></i> Sign Up
+                            </a>
+                        </li>
+                        {% endif %}
+                    </ul>
+                </div>
             {% endif %}
         </div>
     </header>
@@ -1090,33 +1113,56 @@
             </div>
 
             <div class="mobile-header-right">
-            {% if user.is_authenticated %}
-                <div class="dropdown">
-                <button class="mobile-header-btn dropdown-toggle" type="button" id="mobileUserDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-                    <i class="fas fa-user-circle"></i> Account
-                </button>
-                <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="mobileUserDropdown">
-                    <li>
-                    <a href="/dashboard/" class="dropdown-item">
-                        <i class="fas fa-tachometer-alt me-2"></i> Dashboard
-                    </a>
-                    </li>
-                    <li><hr class="dropdown-divider"></li>
-                    <li>
-                        <form method="post" action="{% url 'web_accounts:logout' %}" class="m-0 p-0">
-                            {% csrf_token %}
-                            <button type="submit" class="logout-form-btn">
-                                <i class="fas fa-sign-out-alt me-2"></i> Logout
-                            </button>
-                        </form>
-                    </li>
-                </ul>
-                </div>
-            {% else %}
-                <a href="{% url 'account_login' %}" class="mobile-header-btn">
-                <i class="fas fa-sign-in-alt"></i> Sign In
-                </a>
-            {% endif %}
+                {% if user.is_authenticated %}
+                    <div class="dropdown">
+                        <button class="mobile-header-btn dropdown-toggle" type="button" id="mobileUserDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="fas fa-user-circle"></i> Account
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="mobileUserDropdown">
+                            <li>
+                                <a href="/dashboard/" class="dropdown-item">
+                                    <i class="fas fa-tachometer-alt me-2"></i> Dashboard
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider"></li>
+
+                            <li>
+                                <form method="post" action="{% url 'web_accounts:logout' %}" class="m-0 p-0">
+                                    {% csrf_token %}
+                                    <button type="submit" class="logout-form-btn">
+                                        <i class="fas fa-sign-out-alt me-2"></i> Logout
+                                    </button>
+                                </form>
+                            </li>
+                        </ul>
+                    </div>
+                {% else %}
+                    <!-- CHANGE: Replaced single button with a dropdown menu -->
+                    <div class="dropdown">
+                        <button class="mobile-header-btn dropdown-toggle" type="button" id="mobileAuthDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="fas fa-user"></i> Account
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="mobileAuthDropdown">
+                            <li>
+                                <a href="{% url 'account_login' %}" class="dropdown-item">
+                                    <i class="fas fa-sign-in-alt me-2"></i> Sign In
+                                </a>
+                            </li>
+                            {% if current_company %}
+                            <li>
+                                <a href="{% url 'web_accounts:join-company' %}?company_id={{ current_company.id }}"  class="dropdown-item">
+                                    <i class="fas fa-user-plus me-2"></i> Join Us
+                                </a>
+                            </li>
+                            {% else %}
+                            <li>
+                                <a href="{% url 'account_signup' %}" class="dropdown-item">
+                                    <i class="fas fa-user-plus me-2"></i> Sign Up
+                                </a>
+                            </li>
+                            {% endif %}
+                    </div>
+                {% endif %}
             </div>
         </div>
 
