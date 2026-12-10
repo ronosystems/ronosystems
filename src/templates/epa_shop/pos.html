@@ -268,6 +268,27 @@
             .tab-bar { flex-wrap: wrap; }
             .tab-btn { flex: 1 1 auto; padding: 5px 6px; font-size: 10px; }
         }
+
+        @media (max-width: 768px) {
+            #lockScreen > div > div {
+                flex-direction: column !important;
+                max-width: 440px !important;
+                min-height: auto !important;
+                border-radius: 22px !important;
+            }
+            #lockScreen > div > div > div:first-child {
+                border-top-right-radius: 22px !important;
+                border-top-left-radius: 22px !important;
+                border-bottom-right-radius: 40px !important;
+                border-bottom-left-radius: 40px !important;
+                padding: 32px 24px !important;
+                min-height: 240px !important;
+            }
+            #lockScreen > div > div > div:last-child {
+                padding: 34px 24px !important;
+            }
+        }
+
     </style>
 </head>
 <body>
@@ -277,7 +298,7 @@
 <!-- ============================================ -->
 <!-- POS ROOTS                                -->
 <!-- ============================================ -->
-<div class="pos-root">
+<div class="pos-root" id="posContainer" style="display: none;">
 
     <div class="pos-container">
 
@@ -704,8 +725,8 @@
         <button class="fn-btn fn-green" onclick="newTicket()">
             <div class="fn-icon"><i class="fas fa-plus"></i></div><span class="fn-key">[F2]</span><span class="fn-label">New Ticket</span>
         </button>
-        <button class="fn-btn fn-gray" onclick="openShortcutsModal()">
-            <div class="fn-icon"><i class="fas fa-keyboard"></i></div><span class="fn-key">[F2]</span><span class="fn-label">Shortcuts</span>
+        <button class="fn-btn fn-blue" onclick="location.reload(true)">
+            <div class="fn-icon"><i class="fas fa-sync-alt"></i></div><span class="fn-key">[F3]</span><span class="fn-label">Hard Refresh</span>
         </button>
         <button class="fn-btn fn-blue" onclick="window.print()">
             <div class="fn-icon"><i class="fas fa-print"></i></div><span class="fn-key">[F4]</span><span class="fn-label">Print</span>
@@ -728,8 +749,8 @@
         <button class="fn-btn fn-blue" onclick="focusScanner()">
             <div class="fn-icon"><i class="fas fa-search"></i></div><span class="fn-key">[F10]</span><span class="fn-label">Search</span>
         </button>
-        <button class="fn-btn fn-red" onclick="exitPOS()">
-            <div class="fn-icon"><i class="fas fa-sign-out-alt"></i></div><span class="fn-key">[F11]</span> <span class="fn-label">Exit POS</span>
+        <button class="fn-btn fn-red" onclick="endSession()">
+            <div class="fn-icon"><i class="fas fa-sign-out-alt"></i></div><span class="fn-key">[F11]</span><span class="fn-label">End Session</span>
         </button>
         <button class="fn-btn fn-gray" id="fullscreenBtn" onclick="toggleFullscreen()">
             <div class="fn-icon"><i class="fas fa-expand" id="fullscreenIcon"></i></div><span class="fn-key">[F12]</span><span class="fn-label" id="fullscreenLabel">Fullscreen</span>
@@ -1125,17 +1146,19 @@
                 </div>
             </div>
 
-            <div class="groupbox" style="margin-top:10px;">
+            <div class="groupbox" style="margin-top:10px;" id="checkoutBranchGroup">
                 <span class="groupbox-title">Branch</span>
                 <div class="modal-field" style="margin-bottom:0;">
                     <select id="checkoutBranch" class="pos-select" style="width:100%;"
                             onkeydown="handleCheckoutEnter(event, 'branch')">
                         <option value="">— Select Branch —</option>
                         {% for branch in branches %}
-                            <option value="{{ branch.id }}">{{ branch.name }}</option>
+                            <option value="{{ branch.id }}" {% if user_role == 'company_cashier' and user_branch and user_branch.id == branch.id %}selected{% endif %}>
+                                {{ branch.name }}
+                            </option>
                         {% endfor %}
                     </select>
-                    <small style="color:#555;">Required · press <b>Enter</b> to move on</small>
+                    <small style="color:#555;" id="checkoutBranchNote">Required · press <b>Enter</b> to move on</small>
                 </div>
             </div>
 
@@ -1238,64 +1261,6 @@
     </div>
 </div>
 
-<!-- ============================================ -->
-<!-- SHORTCUT KEYS MODAL                          -->
-<!-- ============================================ -->
-<div class="pos-modal-overlay" id="shortcutsModal">
-    <div class="pos-modal" style="max-width:620px;">
-        <div class="pos-modal-header" style="background:#4a4a4a;">
-            <h3>⌨️ Keyboard Shortcuts</h3>
-            <button class="pos-modal-close" onclick="closeShortcutsModal()">✕</button>
-        </div>
-
-        <div class="pos-modal-body">
-            <div class="groupbox" style="margin-top: 4px;">
-                <span class="groupbox-title">Function Keys</span>
-                <div id="shortcutsGrid" style="
-                    display: grid;
-                    grid-template-columns: repeat(2, 1fr);
-                    gap: 6px 16px;
-                    font-size: 12px;
-                "></div>
-            </div>
-
-            <div class="groupbox" style="margin-top: 12px;">
-                <span class="groupbox-title">Other Shortcuts</span>
-                <div style="display:grid; grid-template-columns: 90px 1fr; gap: 4px 12px; font-size:12px;">
-                    <span class="fn-key" style="text-align:center;">Enter</span>
-                    <span>Complete sale (when focus is not in a text field)</span>
-                    <span class="fn-key" style="text-align:center;">Esc</span>
-                    <span>Close any open dialog / modal</span>
-                    <span class="fn-key" style="text-align:center;">Enter</span>
-                    <span>Print receipt (inside the Receipt modal)</span>
-                    <span class="fn-key" style="text-align:center;">Ctrl + R</span>
-                    <span>Refresh product list</span>
-                </div>
-            </div>
-
-            <div style="
-                margin-top: 12px;
-                padding: 8px 10px;
-                background: #fffbe6;
-                border: 2px solid;
-                border-color: #808080 #ffffff #ffffff #808080;
-                font-size: 11px;
-                color: #555;
-            ">
-                💡 <b>Tip:</b> While the Search box is empty, press
-                <b>Enter</b> to jump straight to <b>Complete Sale</b>.
-                Scan or type a code first to add items.
-            </div>
-        </div>
-
-        <div class="pos-modal-footer">
-            <button type="button" class="btn-primary" onclick="closeShortcutsModal()">
-                <i class="fas fa-check"></i> Got it
-            </button>
-        </div>
-    </div>
-</div>
-
 
 
 <script>
@@ -1323,6 +1288,37 @@ let _pendingErrTimer = null;
 let allCustomers = []; 
 let activeCashier = null;
 
+// ============================================
+// ROLE-BASED BRANCH HANDLING (Safe Version)
+// ============================================
+const userRole = "{{ user_role }}";
+const userBranchId = "{{ user_branch.id|default:'' }}";
+const userBranchName = "{{ user_branch.name|default:'' }}";
+
+(function lockBranchForCashier() {
+    const branchSelect = document.getElementById('checkoutBranch');
+    const branchGroup = document.getElementById('checkoutBranchGroup');
+    const branchNote = document.getElementById('checkoutBranchNote');
+
+    if (!branchSelect || !branchGroup) return;
+
+    // 1. Cashier -> Lock branch
+    if (userRole === 'company_cashier' && userBranchId) {
+        branchSelect.value = userBranchId;
+        branchSelect.style.display = 'none';
+        if (branchNote) {
+            branchNote.innerHTML = `<i class="fas fa-lock" style="color: #009900;"></i> Locked to <b>${userBranchName}</b>`;
+            branchNote.style.color = '#009900';
+        }
+    }
+
+    // 2. Auto-select if only one branch option exists
+    if (branchSelect.options.length === 2) {
+        branchSelect.selectedIndex = 1;
+    }
+})();
+
+
 const CURRENCY = 'KSh ';
 function money(n) {
     return CURRENCY + Number(n).toLocaleString('en-KE', {
@@ -1342,9 +1338,7 @@ const POS_TAX_RATE   = {{ tax_rate|default:0 }};
 const BARCODE_MIN_LEN = 6;
 const POS_AUTO_PRINT = {{ auto_print|yesno:"true,false" }};
 
-// ============================================
-// RECEIPT SETTINGS (drives offline receipt layout)
-// ============================================
+
 const POS_RECEIPT_SETTINGS = {
     show_logo:             {{ receipt_settings.show_logo|yesno:"true,false" }},
     show_company_name:     {{ receipt_settings.show_company_name|yesno:"true,false" }},
@@ -1390,6 +1384,8 @@ const POS_RECEIPT_SETTINGS = {
     company_pin:           "{{ company.company_pin|default:''|escapejs }}",
     logo_url:              "{{ site_logo_url|escapejs }}",
 };
+
+
 
 // Expose globals so any external script / debugger can reach them
 window.POS_RECEIPT_SETTINGS = POS_RECEIPT_SETTINGS;
@@ -1917,88 +1913,110 @@ function renderBarcodeResults(units) {
     resultsBox.classList.add('active');
 }
 
-searchInput.addEventListener('input', function () {
-    const resultsBox = document.getElementById('barcodeResults');
-    const q = this.value.trim();
+
+
+
+// ============================================
+// LIVE SEARCH SUGGESTIONS (Typeahead)
+// ============================================
+searchInput.addEventListener('input', function() {
+    const query = this.value.trim();
     
-    if (q.length === 0) { 
-        hideBarcodeResults(); 
-        return; 
-    }
-
-    const matches = allProducts.filter(p =>
-        p.name.toLowerCase().includes(q.toLowerCase()) ||
-        p.product_code.toLowerCase().includes(q.toLowerCase()) ||
-        p.brand.toLowerCase().includes(q.toLowerCase()) ||
-        p.model.toLowerCase().includes(q.toLowerCase())
-    ).slice(0, 10);
-
-    if (matches.length > 0) {
-        renderBarcodeResults(matches.map(m => ({ 
-            product_code: m.product_code, 
-            name: m.name, 
-            brand: m.brand, 
-            model: m.model, 
-            price: m.price, 
-            stock: m.stock, 
-            category: m.category, 
-            unit_type: 'SKU', 
-            identifier: m.product_code 
-        })));
+    // Clear previous debounce
+    if (barcodeDebounce) clearTimeout(barcodeDebounce);
+    
+    // Only search if at least 1 character is typed
+    if (query.length < 1) {
+        barcodeResults.innerHTML = '';
+        barcodeResults.classList.remove('active');
         return;
     }
 
-    if (q.length >= BARCODE_MIN_LEN && resultsBox) {
-        resultsBox.innerHTML = '<div class="barcode-no-match" style="color:#555;">Searching database...</div>';
-        resultsBox.classList.add('active');
-        clearTimeout(barcodeDebounce);
-        barcodeDebounce = setTimeout(async () => {
-            try {
-                const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(q)}`);
-                if (!res.ok) throw new Error(`Status ${res.status}`);
-                const data = await res.json();
-                if (data.error) throw new Error(data.error);
-                if (!data.units || data.units.length === 0) {
-                    if (resultsBox) resultsBox.innerHTML = `<div class="barcode-no-match">No match for "${q}"</div>`;
+    // Debounce the search to avoid spamming the server
+    barcodeDebounce = setTimeout(async () => {
+        try {
+            // Fetch from the same API the scanner uses
+            const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(query)}`);
+            if (!res.ok) throw new Error('Network error');
+            const data = await res.json();
+            
+            if (data.units && data.units.length > 0) {
+                // Build the suggestion list
+                let html = '';
+                data.units.forEach(u => {
+                    const badgeClass = u.unit_type === 'IMEI' ? 'imei' : 
+                                       u.unit_type === 'Serial' ? 'serial' : 
+                                       u.unit_type === 'Barcode' ? 'barcode' : 'sku';
+                    
+                    html += `
+                        <div class="barcode-result-item" onclick="selectSuggestion('${u.product_code}', '${u.unit_type}', '${u.identifier || ''}')">
+                            <div class="row-top">
+                                <span>${u.name}</span>
+                                <span>${money(u.price)}</span>
+                            </div>
+                            <div style="font-size: 11px; color: #555;">
+                                <span class="identifier">${u.product_code}</span>
+                                <span class="badge-tag ${badgeClass}" style="margin-left: 8px;">${u.unit_type}</span>
+                                <span style="margin-left: 8px;">Stock: ${u.stock}</span>
+                            </div>
+                        </div>
+                    `;
+                });
+                barcodeResults.innerHTML = html;
+                barcodeResults.classList.add('active');
+            } else {
+                // No results
+                barcodeResults.innerHTML = `
+                    <div class="barcode-no-match">
+                        No product found for "<b>${query}</b>"
+                    </div>
+                `;
+                barcodeResults.classList.add('active');
+            }
+        } catch (err) {
+            console.error('Suggestion search failed:', err);
+        }
+    }, 300); // 300ms debounce
+});
+
+function selectSuggestion(productCode, unitType, identifier) {
+    // Hide the dropdown
+    barcodeResults.classList.remove('active');
+    searchInput.value = '';
+    
+    // Fetch the full product details to populate the preview
+    fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(identifier || productCode)}`)
+        .then(res => res.json())
+        .then(data => {
+            if (data.match) {
+                // Use the existing showPreviewPanel logic
+                // We need to adapt the API response to the format the preview expects
+                const match = data.match;
+                const product = {
+                    product_code: match.product_code,
+                    name: match.name,
+                    brand: match.brand,
+                    model: match.model,
+                    category: match.category,
+                    price: parseFloat(match.price),
+                    stock: match.stock,
+                    image: match.image || null,
+                    units: data.units.filter(u => u.product_code === match.product_code).map(u => ({
+                        identifier: u.identifier,
+                        status: 'available'
+                    }))
+                };
+                
+                // If the unit type is IMEI/Serial, auto-select it
+                if (unitType === 'IMEI' || unitType === 'Serial') {
+                    showPreviewPanel(product, identifier);
                 } else {
-                    renderBarcodeResults(data.units);
-                }
-            } catch (err) {
-                console.warn("Network failed. Searching local cache...", err);
-                const localMatches = allProducts.filter(p => 
-                    p.product_code.toLowerCase().includes(q.toLowerCase()) || 
-                    (p.units && p.units.some(u => u.identifier.toLowerCase().includes(q.toLowerCase())))
-                );
-                if (localMatches.length > 0) {
-                    const exactUnitMatch = localMatches.find(p => p.units && p.units.some(u => u.identifier.toLowerCase() === q.toLowerCase()));
-                    if (exactUnitMatch) {
-                        const matchedUnit = exactUnitMatch.units.find(u => u.identifier.toLowerCase() === q.toLowerCase());
-                        showPreviewPanel(exactUnitMatch, matchedUnit.identifier);
-                        hideBarcodeResults();
-                    } else {
-                        renderBarcodeResults(localMatches.slice(0, 10).map(m => ({ 
-                            product_code: m.product_code, 
-                            name: m.name, 
-                            brand: m.brand, 
-                            model: m.model, 
-                            price: m.price, 
-                            stock: m.stock, 
-                            category: m.category, 
-                            unit_type: 'SKU', 
-                            identifier: m.product_code 
-                        })));
-                    }
-                } else if (resultsBox) {
-                    resultsBox.innerHTML = `<div class="barcode-no-match" style="color:#cc0000;">Offline: No local match for "${q}"</div>`;
-                    resultsBox.classList.add('active');
+                    showPreviewPanel(product);
                 }
             }
-        }, 300);
-    } else if (resultsBox) {
-        resultsBox.innerHTML = `<div class="barcode-no-match">No product found for "${q}"</div>`;
-        resultsBox.classList.add('active');
-    }
-});
+        })
+        .catch(err => console.error('Failed to load product:', err));
+}
 
 searchInput.addEventListener('keydown', async function (e) {
     if (e.key !== 'Enter') return;
@@ -2533,13 +2551,15 @@ async function submitCheckout() {
     }
 
     // ============================================
-    // 3. NEW SALE — Existing Flow
+    // Branch selector
     // ============================================
-    const branchId = document.getElementById('checkoutBranch').value;
-    if (!branchId) { 
-        showCheckoutError('⚠️ Please select a branch.'); 
-        document.getElementById('checkoutBranch').focus(); 
-        return; 
+    let branchId = document.getElementById('checkoutBranch').value;
+    if (!branchId && userRole === 'company_cashier' && userBranchId) {
+        branchId = userBranchId;
+    }
+    if (!branchId) {
+        showCheckoutError('Please select a branch.');
+        return;
     }
     
     let tendered = null;
@@ -3425,7 +3445,15 @@ function buildShortcutsGrid() {
 }
 function openShortcutsModal() { buildShortcutsGrid(); document.getElementById('shortcutsModal').classList.add('active'); }
 function closeShortcutsModal() { document.getElementById('shortcutsModal').classList.remove('active'); searchInput.focus(); }
-document.getElementById('shortcutsModal').addEventListener('click', function (e) { if (e.target === this) closeShortcutsModal(); });
+
+
+// Add guard clause to prevent crash if modal is missing
+const shortcutsModal = document.getElementById('shortcutsModal');
+if (shortcutsModal) {
+    shortcutsModal.addEventListener('click', function (e) { 
+        if (e.target === this) closeShortcutsModal(); 
+    });
+}
 
 
 // ============================================
@@ -4141,98 +4169,101 @@ document.addEventListener('DOMContentLoaded', async function() {
 
 
 async function submitLockLogin() {
-    const usernameEl = document.getElementById('lock_username');
-    const pinEl = document.getElementById('lock_pin');
-    const errorEl = document.getElementById('lock_error');
-    
-    if (!usernameEl || !pinEl || !errorEl) {
-        console.error("Lock screen elements missing from DOM.");
-        return;
-    }
+    const usernameInput = document.getElementById('lock_username');
+    const pinInput = document.getElementById('lock_pin');
+    const errorDiv = document.getElementById('lockScreenError');
+    const lockScreen = document.getElementById('lockScreen');
 
-    const username = usernameEl.value.trim();
-    const pin = pinEl.value.trim();
-    
+    const username = usernameInput.value.trim();
+    const pin = pinInput.value.trim();
+
     if (!username || !pin) {
-        errorEl.textContent = 'Please enter both Username and PIN.';
-        errorEl.style.display = 'block';
+        errorDiv.textContent = 'Please enter both username and PIN.';
+        errorDiv.style.display = 'block';
         return;
     }
 
-    errorEl.style.display = 'none';
-    
+    errorDiv.style.display = 'none';
+
+    // ============================================
+    // 1. TRY OFFLINE LOGIN FIRST (Instant & Reliable)
+    // ============================================
+    if (window.OfflineOutbox) {
+        try {
+            const offlineCashier = await window.OfflineOutbox.verifyPin(pin);
+            
+            // If the PIN exists in the local DB, unlock immediately
+            if (offlineCashier) {
+                activeCashier = {
+                    id: offlineCashier.user_id,
+                    name: offlineCashier.name,
+                    role: offlineCashier.role,
+                };
+                
+                // Hide lock screen and clear inputs
+                lockScreen.style.display = 'none';
+                usernameInput.value = '';
+                pinInput.value = '';
+                
+                showIndicator(`Welcome back, ${offlineCashier.name}!`);
+                return; // Exit early. No need to call the server.
+            }
+        } catch (err) {
+            console.warn('Offline verify failed, falling back to server:', err);
+        }
+    }
+
+    // ============================================
+    // 2. TRY SERVER LOGIN (If offline verify failed)
+    // ============================================
     try {
-        // 1. TRY NETWORK LOGIN
         const res = await fetch('/epa_shop/pos/api/cashier-login/', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-            body: JSON.stringify({ username, pin })
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': getCsrfToken()
+            },
+            body: JSON.stringify({ username: username, pin: pin })
         });
-        
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+        if (!res.ok) {
+            throw new Error('Server returned ' + res.status);
+        }
+
         const data = await res.json();
-        
+
         if (data.success) {
-            const cashier = data.cashier;
-            
-            let branchId = null;
-            const branchEl = document.getElementById('branchSelect');
-            if (branchEl) {
-                branchId = branchEl.value;
+            // Register this cashier locally for future offline logins
+            if (window.OfflineOutbox) {
+                await window.OfflineOutbox.registerCashier({
+                    user_id: data.cashier.id,
+                    name: data.cashier.name,
+                    pin: pin,
+                    role: data.cashier.role,
+                });
+                await window.OfflineOutbox.verifyPin(pin);
             }
 
-            // SAVE TO LOCAL INDEXEDDB FOR OFFLINE USE
-            if (window.OfflineOutbox && typeof window.OfflineOutbox.registerCashier === 'function') {
-                try {
-                    await window.OfflineOutbox.registerCashier({
-                        user_id: cashier.id,
-                        name: cashier.name,
-                        pin: pin, // Pass raw pin, it gets hashed
-                        role: cashier.role,
-                        branch_id: branchId
-                    });
-                    console.log(`[POS] Cached cashier ${cashier.name} for offline login.`);
-                } catch (cacheErr) {
-                    console.warn('Could not cache cashier offline:', cacheErr);
-                }
-            }
+            activeCashier = data.cashier;
             
-            unlockPOS(cashier);
-            usernameEl.value = '';
-            pinEl.value = '';
+            // Hide lock screen
+            lockScreen.style.display = 'none';
+            usernameInput.value = '';
+            pinInput.value = '';
             
+            showIndicator(`Welcome, ${data.cashier.name}!`);
         } else {
-            errorEl.textContent = data.error || 'Invalid credentials.';
-            errorEl.style.display = 'block';
+            errorDiv.textContent = data.error || 'Invalid credentials.';
+            errorDiv.style.display = 'block';
+            pinInput.value = '';
         }
     } catch (err) {
-        console.warn('Login network error, trying offline verification...', err);
+        console.error('Login error:', err);
         
-        // 2. FALLBACK TO OFFLINE VERIFICATION
-        if (window.OfflineOutbox && typeof window.OfflineOutbox.verifyPin === 'function') {
-            try {
-                // Verify ONLY by PIN. 
-                const localCashier = await window.OfflineOutbox.verifyPin(pin);
-                
-                if (localCashier) {
-                    // We found a matching PIN. We relax the username check 
-                    // so you can type "jane@gmail.com" even if the cached name is "Jane Doe".
-                    unlockPOS(localCashier);
-                    usernameEl.value = '';
-                    pinEl.value = '';
-                } else {
-                    errorEl.textContent = 'Offline: Invalid PIN. (Have you logged in online at least once on this device?)';
-                    errorEl.style.display = 'block';
-                }
-            } catch (offlineErr) {
-                console.error('Offline verification error:', offlineErr);
-                errorEl.textContent = 'Offline: Failed to read local database.';
-                errorEl.style.display = 'block';
-            }
-        } else {
-            errorEl.textContent = 'Network error and no offline cache available.';
-            errorEl.style.display = 'block';
-        }
+        // Show a more helpful error
+        errorDiv.textContent = 'Could not connect to server. If you have logged in before, use your PIN.';
+        errorDiv.style.display = 'block';
+        pinInput.value = '';
     }
 }
 
@@ -4269,20 +4300,70 @@ if (lockUserInput) {
 
 
 async function lockTerminal() {
-    if (!REQUIRE_POS_PIN) {
-        if (confirm('Reload POS?')) window.location.reload();
-        return;
+    // 1. Clear the active cashier from the offline database
+    if (window.OfflineOutbox) {
+        try {
+            await window.OfflineOutbox.lockTerminal();
+        } catch (e) {
+            console.warn('Failed to clear offline session:', e);
+        }
     }
     
-    if (window.OfflineOutbox && typeof window.OfflineOutbox.lockTerminal === 'function') {
-        await window.OfflineOutbox.lockTerminal();
-    }
-    
+    // 2. Reset the global activeCashier variable
     activeCashier = null;
-    newTicket(); 
-    document.getElementById('lockScreenOverlay').style.display = 'flex';
-    document.getElementById('lock_username').focus();
+    
+    // 3. Clear any previous login credentials/errors
+    const usernameInput = document.getElementById('lock_username');
+    const pinInput = document.getElementById('lock_pin');
+    const errorDiv = document.getElementById('lockScreenError');
+    
+    if (usernameInput) usernameInput.value = '';
+    if (pinInput) pinInput.value = '';
+    if (errorDiv) errorDiv.style.display = 'none';
+    
+    // 4. Show the lock screen overlay
+    const lockScreen = document.getElementById('lockScreen');
+    if (lockScreen) {
+        lockScreen.style.display = 'flex';
+        if (usernameInput) usernameInput.focus();
+    }
+}  
+
+async function endSession() {
+    // 1. Lock the terminal in the offline database
+    if (window.OfflineOutbox) {
+        try {
+            await window.OfflineOutbox.lockTerminal();
+        } catch (e) {
+            console.warn('Failed to lock terminal in DB:', e);
+        }
+    }
+
+    // 2. Clear the global cashier state
+    activeCashier = null;
+
+    // 3. Clear the login form
+    const usernameInput = document.getElementById('lock_username');
+    const pinInput = document.getElementById('lock_pin');
+    const errorDiv = document.getElementById('lockScreenError');
+    
+    if (usernameInput) usernameInput.value = '';
+    if (pinInput) pinInput.value = '';
+    if (errorDiv) errorDiv.style.display = 'none';
+
+    // 4. Show the lock screen (hides the POS)
+    const lockScreen = document.getElementById('lockScreen');
+    if (lockScreen) {
+        lockScreen.style.display = 'flex';
+        if (usernameInput) usernameInput.focus();
+    }
+
+    // 5. Clear the ticket so the next cashier starts fresh
+    if (typeof clearCart === 'function') {
+        clearCart(); 
+    }
 }
+
 
 
 // ============================================
@@ -4494,76 +4575,20 @@ if (pcInput) {
 // ============================================
 // PENDING SYNC TAB LOGIC
 // ============================================
-// ============================================
 
-// ============================================
-// PENDING SYNC TAB LOGIC
-// ============================================
 async function loadPendingSync() {
     const tbody = document.getElementById('pendingSyncBody');
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 20px;">Loading records...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 20px;">Loading local pending records...</td></tr>';
 
-    // 1. ALWAYS try the server first if we are online
-    if (navigator.onLine) {
-        try {
-            const response = await fetch('/epa_shop/pos/api/company-sales/');
-            if (!response.ok) throw new Error('Network response was not ok');
-            const data = await response.json();
-            
-            console.log("Server Data for Pending Sync:", data);
-
-            if (!data || data.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 20px; color: #888;">No records found on the server.</td></tr>';
-                return;
-            }
-
-            let html = '';
-            data.forEach(record => {
-                // Format Date
-                let dateDisplay = 'N/A';
-                if (record.created_at) {
-                    const d = new Date(record.created_at);
-                    dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-                }
-
-                // Status Badge
-                let statusBadge = record.status === 'Synced' 
-                    ? '<span style="background:#d4edda; color:#155724; padding:2px 6px; border-radius:4px; font-size:11px;">Synced</span>'
-                    : '<span style="background:#fff3cd; color:#856404; padding:2px 6px; border-radius:4px; font-size:11px;">Pending</span>';
-
-                html += `
-                    <tr>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${record.local_receipt_number || '—'}</td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee;">${record.type || 'Sale'}</td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee;">
-                            ${record.customer_name || 'Walk-in'}
-                        </td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee;">${record.cashier_name || 'System'}</td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(record.total)}</td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">${statusBadge}</td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
-                            <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff;" onclick="viewSaleReceipt('${record.id}')">
-                                <i class="fas fa-eye"></i> View
-                            </button>
-                        </td>
-                    </tr>
-                `;
-            });
-            tbody.innerHTML = html;
-            return; // Exit here if successful
-
-        } catch (err) {
-            console.error("Server fetch failed, falling back to local:", err);
-            // If the server fails, we let it fall through to the local database block below
-        }
-    }
-
-    // 2. LOCAL FALLBACK (Only used if offline or if the server call failed)
     try {
-        const pendingRecords = await window.OfflineOutbox.db.outbox.toArray();
+        // Fetch ONLY unsynced (pending) records from the local IndexedDB
+        const pendingRecords = await window.OfflineOutbox.db.outbox
+            .where('status').equals('pending')
+            .reverse()
+            .toArray();
+
         if (!pendingRecords || pendingRecords.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 20px; color: #009900;">✅ No local pending records found. Everything is synced!</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding: 20px; color: #009900;">✅ No pending records. Everything is synced!</td></tr>';
             return;
         }
 
@@ -4571,15 +4596,18 @@ async function loadPendingSync() {
         pendingRecords.forEach(record => {
             const payload = record.payload || {};
             
+            // Format Date
             let dateDisplay = 'N/A';
             if (record.created_at) {
                 const d = new Date(record.created_at);
                 dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
             }
-            
-            let statusBadge = record.status === 'synced' 
-                ? '<span style="background:#d4edda; color:#155724; padding:2px 6px; border-radius:4px; font-size:11px;">Synced</span>'
-                : '<span style="background:#fff3cd; color:#856404; padding:2px 6px; border-radius:4px; font-size:11px;">Pending</span>';
+
+            // Status badge (always 'Pending' here, since we only query pending)
+            const statusBadge = '<span style="background:#fff3cd; color:#856404; padding:2px 6px; border-radius:4px; font-size:11px; font-weight:700;">Pending</span>';
+
+            // Safely get total
+            const saleTotal = parseFloat(payload.total) || 0;
 
             html += `
                 <tr>
@@ -4588,13 +4616,14 @@ async function loadPendingSync() {
                     <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
                     <td style="padding: 8px; border-bottom: 1px solid #eee;">
                         ${payload.customer_name || 'Walk-in'}
+                        ${payload.customer_phone ? `<br><small style="color:#666;">${payload.customer_phone}</small>` : ''}
                     </td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${record.cashier_name || 'System'}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(payload.total)}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${record.cashier_name || 'Unknown'}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
                     <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">${statusBadge}</td>
                     <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
                         <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff;" onclick="viewLocalSaleReceipt('${record.local_receipt_number}')">
-                            <i class="fas fa-eye"></i> Receipt
+                            <i class="fas fa-eye"></i> View
                         </button>
                     </td>
                 </tr>
@@ -4607,6 +4636,7 @@ async function loadPendingSync() {
         tbody.innerHTML = '<tr><td colspan="8" style="color:red; text-align:center; padding:20px;">Failed to read local storage.</td></tr>';
     }
 }
+
 
 async function forceSyncAll() {
     if (!navigator.onLine) { alert("You are currently offline. Please connect to the internet to sync."); return; }
@@ -4643,7 +4673,48 @@ document.addEventListener('DOMContentLoaded', function () {
     } else {
         console.warn('[POS] OfflineOutbox.cacheReceiptSettings not available — offline receipt will use defaults.');
     }
+    // When a sale syncs, refresh the Pending Sync table to remove it
+    if (document.getElementById('tab-sync').classList.contains('active')) {
+        loadPendingSync();
+    }
 });
+
+// ============================================
+// CHECK SESSION ON PAGE LOAD
+// ============================================
+document.addEventListener('DOMContentLoaded', async function() {
+    const lockScreen = document.getElementById('lockScreen');
+    
+    // If lock screen element doesn't exist, do nothing
+    if (!lockScreen) return;
+
+    // Check if there is an active cashier in the offline database
+    if (window.OfflineOutbox) {
+        try {
+            const active = await window.OfflineOutbox.getActiveCashier();
+            if (active) {
+                // Cashier is logged in — hide the lock screen
+                lockScreen.style.display = 'none';
+                document.getElementById('posContainer').style.display = 'flex';
+                activeCashier = active;
+            } else {
+                // No active cashier — show the lock screen
+                lockScreen.style.display = 'flex';
+                const usernameInput = document.getElementById('lock_username');
+                if (usernameInput) usernameInput.focus();
+            }
+        } catch (e) {
+            console.warn('Failed to check active cashier:', e);
+            // On error, show the lock screen to be safe
+            lockScreen.style.display = 'flex';
+        }
+    } else {
+        // OfflineOutbox not available (e.g., DB failed to load)
+        // Fall back to showing the lock screen
+        lockScreen.style.display = 'flex';
+    }
+});
+
 
 
 // ============================================
@@ -4712,46 +4783,126 @@ function exitPOS() {
     }
 }
 
+
+// ============================================
+// ROLE-BASED BRANCH HANDLING
+// ============================================
+(function initBranchLock() {
+    const branchSelect = document.getElementById('checkoutBranch');
+    const branchGroup = document.getElementById('checkoutBranchGroup');
+    const branchNote = document.getElementById('checkoutBranchNote');
+
+    if (!branchSelect || !branchGroup) return;
+
+    // Get user role and branch from the template variables
+    const userRole = "{{ user_role|escapejs }}";
+    const userBranchId = "{{ user_branch.id|default:'' }}";
+    const userBranchName = "{{ user_branch.name|default:'' }}";
+
+    // If user is a cashier, lock the branch and hide the dropdown
+    if (userRole === 'company_cashier' && userBranchId) {
+        branchSelect.value = userBranchId;
+        branchSelect.style.display = 'none';
+        
+        if (branchNote) {
+            branchNote.innerHTML = `<i class="fas fa-lock" style="color: #009900;"></i> Locked to <b>${userBranchName}</b>`;
+            branchNote.style.color = '#009900';
+        }
+    }
+    
+    // Auto-select if only one branch exists
+    if (branchSelect.options.length === 2) {
+        branchSelect.selectedIndex = 1;
+    }
+})();
+
+
 </script>
 <div id="stockUpdateIndicator" class="stock-update-indicator"></div>
 <div id="successToast" class="success-toast"></div>
 
 </body>
 
+
 <!-- ============================================ -->
-<!-- LOCK SCREEN OVERLAY                          -->
+<!-- LOCK SCREEN / CASHIER LOGIN                  -->
 <!-- ============================================ -->
-<div id="lockScreenOverlay" style="position: fixed; inset: 0; background: #2c3e50; z-index: 99999; display: flex; align-items: center; justify-content: center; flex-direction: column;">
-    
-    <!-- Company Logo / Name -->
-    <div style="text-align: center; margin-bottom: 30px;">
-        {% if site_logo_url %}
-            <img src="{{ site_logo_url }}" style="max-height: 80px; margin-bottom: 15px;">
+
+
+<!-- LOCK SCREEN OVERLAY -->
+<div id="lockScreen" style="display: none; position: fixed; inset: 0; z-index: 99999; background-color: #ffffff;">
+    <!-- Background Image Layer -->
+    <div style="position: absolute; inset: 0; z-index: 0; 
+        {% if login_background_url %}
+            background: url('{{ login_background_url }}') center center / cover no-repeat;
         {% else %}
-            <i class="fas fa-store" style="font-size: 50px; color: #87CEEB; margin-bottom: 15px;"></i>
+            background: linear-gradient(135deg, #e8f2f7 0%, #d5e6ef 100%);
         {% endif %}
-        <h2 style="color: #fff; margin: 0; font-size: 24px; font-weight: 900; letter-spacing: 1px;">{{ company.name }}</h2>
-        <p style="color: #aaa; margin-top: 5px;">Terminal Locked</p>
-    </div>
+    "></div>
+    <div style="position: absolute; inset: 0; z-index: 1; background: linear-gradient(135deg, rgba(240, 244, 247, 0.2) 0%, rgba(240, 244, 247, 0.4) 100%);"></div>
 
-    <!-- Login Box -->
-    <div style="background: #d4d0c8; padding: 25px; border: 3px solid #fff; border-radius: 8px; width: 100%; max-width: 380px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
-        
-        <div style="margin-bottom: 15px;">
-            <label style="display: block; font-weight: 700; font-size: 12px; margin-bottom: 5px;">Cashier Username</label>
-            <input type="text" id="lock_username" class="pos-input full" placeholder="e.g. jane" style="height: 40px; font-size: 16px;" autocomplete="off">
+    <!-- Main Container -->
+    <div style="position: relative; z-index: 2; display: flex; align-items: center; justify-content: center; height: 100%; padding: 20px;">
+        <div style="display: flex; width: 100%; max-width: 900px; min-height: 500px; background: rgba(255, 255, 255, 0.95); border: 1px solid rgba(255, 255, 255, 0.5); box-shadow: 0 20px 50px rgba(0,0,0,0.2), 0 5px 15px rgba(0,0,0,0.1); overflow: hidden;">
+            <!-- LEFT PANEL -->
+            <div style="flex: 1; background: linear-gradient(160deg, #2d5f7c 0%, #1e4e6d 100%); color: #ffffff; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 40px 30px; text-align: center; position: relative; z-index: 1; border-top-right-radius: 55% 100%; border-bottom-right-radius: 55% 100%;">
+                <div style="width: 90px; height: 90px; display: flex; align-items: center; justify-content: center; margin-bottom: 18px; background: #ffffff; border-radius: 16px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.15);">
+                    {% if site_logo_url %}
+                        <img src="{{ site_logo_url }}" alt="Logo" style="max-width: 100%; max-height: 100%; object-fit: contain;">
+                    {% else %}
+                        <i class="fas fa-store" style="font-size: 2.2rem; color: #1e4e6d;"></i>
+                    {% endif %}
+                </div>
+                <h1 style="font-size: 2.1rem; font-weight: 800; margin: 0 0 8px 0; color: #ffffff;">Hello, Welcome</h1>
+                <p style="font-size: 0.95rem; font-weight: 400; opacity: 0.95; margin-bottom: 26px; color: #ffffff;">
+                    {{ company.name|default:"POS Terminal" }}
+                </p>
+                <div style="display: inline-block; padding: 12px 48px; border: 2px solid #ffffff; border-radius: 50px; color: #ffffff; font-weight: 700; font-size: 0.95rem; background: transparent; text-transform: uppercase;">
+                    Terminal Locked
+                </div>
+            </div>
+
+            <!-- RIGHT PANEL -->
+            <div style="flex: 1; padding: 50px 45px; display: flex; flex-direction: column; justify-content: center; background: #ffffff;">
+                <h2 style="font-size: 2rem; font-weight: 800; color: #1e4e6d; text-align: center; margin: 0 0 28px 0;">Unlock</h2>
+
+                <!-- Error Message -->
+                <div id="lockScreenError" style="display: none; background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; padding: 10px 14px; border-radius: 10px; margin-bottom: 16px; font-size: 0.82rem; text-align: center;"></div>
+
+                <form onsubmit="event.preventDefault(); submitLockLogin();">
+                    
+                    <!-- Username -->
+                    <div style="display: flex; align-items: center; background: #f3f4f6; border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; border: 1px solid transparent; transition: all 0.2s;" onfocusin="this.style.borderColor='#2d5f7c'; this.style.boxShadow='0 0 0 3px rgba(45,95,124,0.15)'; this.style.background='#f9fafb';" onfocusout="this.style.borderColor='transparent'; this.style.boxShadow='none'; this.style.background='#f3f4f6';">
+                        <i class="fas fa-user" style="color: #4b5563; font-size: 1rem; margin-right: 12px;"></i>
+                        <input type="text" 
+                               id="lock_username" 
+                               name="pos_user" 
+                               placeholder="Cashier Username"
+                               autocomplete="off" 
+                               autocorrect="off" 
+                               autocapitalize="off" 
+                               spellcheck="false"
+                               style="flex: 1; border: none; background: transparent; font-family: 'Open Sans', Arial, sans-serif; font-size: 0.9rem; color: #1f2937; outline: none;">
+                    </div>
+
+                    <!-- PIN -->
+                    <div style="display: flex; align-items: center; background: #f3f4f6; border-radius: 10px; padding: 12px 16px; margin-bottom: 20px; border: 1px solid transparent; transition: all 0.2s;" onfocusin="this.style.borderColor='#2d5f7c'; this.style.boxShadow='0 0 0 3px rgba(45,95,124,0.15)'; this.style.background='#f9fafb';" onfocusout="this.style.borderColor='transparent'; this.style.boxShadow='none'; this.style.background='#f3f4f6';">
+                        <i class="fas fa-lock" style="color: #4b5563; font-size: 1rem; margin-right: 12px;"></i>
+                        <input type="password" 
+                               id="lock_pin" 
+                               name="pos_pin" 
+                               placeholder="PIN Code"
+                               autocomplete="new-password" 
+                               style="flex: 1; border: none; background: transparent; font-family: 'Open Sans', Arial, sans-serif; font-size: 1.2rem; letter-spacing: 4px; color: #1f2937; outline: none;">
+                    </div>
+
+                    <!-- Submit Button -->
+                    <button type="submit" style="width: 100%; padding: 14px; border: none; border-radius: 50px; background: linear-gradient(90deg, #1e4e6d 0%, #2d5f7c 100%); color: #ffffff; font-family: 'Open Sans', Arial, sans-serif; font-weight: 700; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 6px 18px rgba(30, 78, 109, 0.25); transition: all 0.25s ease;" onmouseover="this.style.transform='translateY(-1px)'; this.style.boxShadow='0 12px 26px rgba(30, 78, 109, 0.35)';" onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 6px 18px rgba(30, 78, 109, 0.25)';">
+                        <i class="fas fa-unlock"></i> UNLOCK TERMINAL
+                    </button>
+                </form>
+            </div>
         </div>
-        
-        <div style="margin-bottom: 20px;">
-            <label style="display: block; font-weight: 700; font-size: 12px; margin-bottom: 5px;">PIN Code</label>
-            <input type="password" id="lock_pin" class="pos-input full" placeholder="••••" style="height: 40px; font-size: 24px; letter-spacing: 5px; text-align: center;" autocomplete="off" inputmode="numeric" pattern="[0-9]*">
-        </div>
-
-        <div id="lock_error" style="display: none; background: #f8d7da; color: #721c24; border: 2px solid #cc0000; padding: 8px; font-size: 12px; margin-bottom: 15px; text-align: center; font-weight: 700;"></div>
-
-        <button onclick="submitLockLogin()" class="btn-3d" style="width: 100%; height: 45px; font-size: 16px; background: #009900; color: #fff; border-color: #66ff66 #003300 #003300 #66ff66;">
-            <i class="fas fa-unlock"></i> UNLOCK TERMINAL
-        </button>
     </div>
 </div>
 

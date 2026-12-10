@@ -350,7 +350,7 @@ def pos_search_barcode(request):
             )
 
         q = request.GET.get('q', '').strip()
-        if len(q) < 3:
+        if len(q) < 1:
             return JsonResponse({'match': None, 'units': []})
 
         if is_viewing_company:
