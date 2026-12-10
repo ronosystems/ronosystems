@@ -1153,7 +1153,7 @@ def dashboard_router(request):
 
     # 3. POS Roles -> Offline Price Checker (Dynamic via POS_ROLES)
     if _eff_role in POS_ROLES:
-        return redirect('epa_shop:offline_price_checker')
+        return redirect('epa_shop:epa-pos')
 
     # 4. Customer logic (membership-aware)
     if _eff_role == 'customer':

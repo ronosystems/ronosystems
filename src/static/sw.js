@@ -55,6 +55,8 @@ self.addEventListener('fetch', (e) => {
         url.pathname.startsWith('/api/') ||
         url.pathname.startsWith('/admin/') ||
         url.pathname.includes('/pos/search/') ||
+        url.pathname.includes('/pos/api/') || // <-- ADD THIS LINE
+        url.pathname.includes('/pos/pending/') || // <-- ADD THIS LINE
         url.pathname.includes('/mpesa/') ||
         url.pathname.includes('/accounts/') ||
         url.pathname.includes('/auth/') ||

@@ -21,7 +21,6 @@ app_name = 'epa_shop'
 
 urlpatterns = [
     path('pending-sync/', pending_sync_views.pending_sync_page, name='pending-sync'),
-    path('offline-price-checker/', views.offline_price_checker, name='offline_price_checker'),
     path('', storefront.epa_storefront, name='epa-storefront'),
     path('shop/product/<str:product_code>/', storefront.public_product_detail, name='public-product-detail'),
     path('dashboard/', dashboard_views.epa_dashboard, name='web-dashboard'),
@@ -85,12 +84,16 @@ urlpatterns = [
 
     path('accessories/', product_views.accessory_list, name='epa-accessories'),
 
+
+    path('pos/api/cashier-login/', pos_views.pos_cashier_login, name='pos_cashier_login'),
     path('pos/', pos_views.pos_dashboard, name='epa-pos'),
     path('pos/search/', pos_views.pos_search_products, name='epa-pos-search'),
     path('pos/search-imei/', pos_views.pos_search_imei, name='epa-pos-search-imei'),
     path('pos/search/barcode/', pos_views.pos_search_barcode, name='epa-pos-search-barcode'),
     path('pos/branches/', sale_views.get_branches, name='epa-pos-branches'),
     path('pos/pending/', sale_views.pos_pending_payments, name='pos-pending-payments'),
+    path('pos/api/today-sales/', pos_views.pos_today_sales, name='pos_today_sales'),
+    path('api/customers/', pos_views.pos_customer_list, name='pos_customer_list'),
 
 
 

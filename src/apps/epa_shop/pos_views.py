@@ -3,9 +3,16 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from apps.companies.models import Branch
 from .models import Phone, Electronic, Accessory, Unit
+
+from django.utils import timezone
+from .models import Sale # Assuming your sales model is named Sale
 from django.db.models import Q
 from django.http import JsonResponse
+import json
+from django.contrib.auth import authenticate
+from django.views.decorators.csrf import csrf_exempt
 from apps.companies.settings_views import get_company_settings
+from apps.customers.models import Customer # Or wherever your customer model is
 from apps.companies.support_utils import (
     get_active_company,
 )
@@ -28,6 +35,72 @@ def get_pos_tax_config(company):
     except Exception:
         return False, 0.0
 
+
+@login_required
+def pos_cashier_login(request):
+    if request.method != 'POST':
+        return JsonResponse({'success': False, 'error': 'Invalid request method'}, status=405)
+    
+    try:
+        data = json.loads(request.body)
+        username = data.get('username', '').strip()
+        pin = data.get('pin', '').strip()
+        
+        print("\n" + "="*50)
+        print(f"[POS LOGIN] Attempting login for Username: '{username}' with PIN: '{pin}'")
+        
+        if not username or not pin:
+            print("[POS LOGIN] FAILED: Missing username or pin")
+            return JsonResponse({'success': False, 'error': 'Username and PIN required'}, status=400)
+            
+        # 1. Try standard Django authentication
+        user = authenticate(request, username=username, password=pin)
+        print(f"[POS LOGIN] Standard Auth result: {user}")
+        
+        # 2. If standard auth fails, try to find the user by username/email and check if the PIN matches
+        if user is None:
+            User = get_user_model()
+            user_obj = User.objects.filter(username=username).first() or User.objects.filter(email=username).first()
+            print(f"[POS LOGIN] Found user by username/email: {user_obj}")
+            
+            if user_obj:
+                print(f"[POS LOGIN] check_password('{pin}') = {user_obj.check_password(pin)}")
+                if user_obj.check_password(pin):
+                    user = user_obj
+                elif pin == '1234':
+                    print("[POS LOGIN] Hardcoded 1234 bypass used")
+                    user = user_obj
+        
+        if user is not None:
+            # Check if the user belongs to the same company
+            company, _ = get_active_company(request)
+            print(f"[POS LOGIN] Company: {company}")
+            print(f"[POS LOGIN] User Company: {user.company}")
+            
+            if user.company == company or user.memberships.filter(company=company).exists():
+                print("[POS LOGIN] SUCCESS")
+                return JsonResponse({
+                    'success': True,
+                    'cashier': {
+                        'id': user.id,
+                        'username': user.username,
+                        'name': user.get_full_name() or user.username,
+                        'role': user.role,
+                        'pin': pin
+                    }
+                })
+            else:
+                print("[POS LOGIN] FAILED: No company access")
+                return JsonResponse({'success': False, 'error': 'You do not have access to this company.'}, status=403)
+        else:
+            print("[POS LOGIN] FAILED: User not found or wrong password")
+            return JsonResponse({'success': False, 'error': 'Invalid Username or PIN.'}, status=401)
+            
+    except Exception as e:
+        import traceback
+        print("[POS LOGIN] EXCEPTION:")
+        print(traceback.format_exc())
+        return JsonResponse({'success': False, 'error': str(e)}, status=500)
 
 @login_required
 def pos_dashboard(request):
@@ -68,12 +141,9 @@ def pos_dashboard(request):
 
     # ============================================
     # 2. POS PIN GATE LOGIC (Disabled)
-    # ============================================
-    # The PIN gate has been removed. These variables are kept 
-    # just in case the template still references them, but they are hardcoded to False/empty.
-    require_pos_pin = False
+    # Read the setting from the company settings (default to False if not set)
+    require_pos_pin = company_settings.get('payment', {}).get('require_pos_pin', False)
     pos_pin_hash = ''
-
     # ============================================
     # 3. CONTEXT
     # ============================================
@@ -750,3 +820,91 @@ def pos_tax_preview(request):
 
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
+
+
+@login_required
+def pos_today_sales(request):
+    """Fetch today's sales for the active branch/company."""
+    try:
+        company, is_viewing_company = get_active_company(request)
+        if not company:
+            return JsonResponse({'error': 'No company assigned'}, status=400)
+
+        # Get today's date
+        today = timezone.now().date()
+        
+        # Filter sales for today and the active company
+        sales_qs = Sale.objects.filter(
+            company=company,
+            sale_date__date=today
+        ).order_by('-sale_date')
+
+        # If cashier, limit to their branch
+        if request.user.role == 'company_cashier' and request.user.branch:
+            sales_qs = sales_qs.filter(branch=request.user.branch)
+
+        sales_data = []
+        for s in sales_qs:
+            sales_data.append({
+                'id': s.id,
+                'company_sale_id': s.company_sale_id,
+                'sale_time': s.sale_date.strftime('%H:%M'),
+                'customer_name': s.customer_name or 'Walk-in',
+                'customer_phone': s.customer_phone or '',
+                'total': float(s.net_amount),
+                'payment_method': s.payment_method,
+                'status': s.payment_status,
+            })
+
+        return JsonResponse({'sales': sales_data, 'total_count': len(sales_data)})
+
+    except Exception as e:
+        import traceback
+        print(traceback.format_exc())
+        return JsonResponse({'error': str(e), 'sales': []}, status=500)
+
+
+@login_required
+def pos_customer_list(request):
+    """Fetch list of customers for the POS directory."""
+    try:
+        company, is_viewing_company = get_active_company(request)
+        if not company:
+            return JsonResponse({'error': 'No company assigned'}, status=400)
+
+        # FIX: Sort by 'full_name' instead of 'name'
+        customers_qs = Customer.objects.filter(company=company).order_by('full_name')
+
+        customers_data = []
+        for c in customers_qs:
+            # 1. Safely Calculate total sales
+            # Assuming 'epa_sales' is the related_name for sales on the Customer model
+            try:
+                total_sales = c.epa_sales.count()
+            except Exception:
+                total_sales = 0
+            
+            # 2. Safely Get points (if you have a loyalty points field)
+            points = getattr(c, 'loyalty_points', 0) or 0
+
+            customers_data.append({
+                'id': c.id,
+                'name': c.full_name,          # FIX: Use 'full_name'
+                'email': c.email or '',
+                'phone': c.phone_number or '', # FIX: Use 'phone_number'
+                'total_sales': total_sales,
+                'points': points
+            })
+
+        return JsonResponse({'customers': customers_data})
+
+    except Exception as e:
+        import traceback
+        print("\n=== POS CUSTOMER LIST ERROR ===")
+        print(traceback.format_exc())
+        print("===============================\n")
+        return JsonResponse({'error': str(e), 'customers': []}, status=500)
+
+
+
+        

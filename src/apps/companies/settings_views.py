@@ -579,6 +579,7 @@ def settings_payment(request):
                 'currency_symbol': request.POST.get('currency_symbol', 'KSh'),
                 'decimal_places': int(request.POST.get('decimal_places', 2)),
                 'payment_methods': request.POST.getlist('payment_methods'),
+                'require_pos_pin': request.POST.get('require_pos_pin') == 'on',
 
                 'enable_discount': request.POST.get('enable_discount') == 'on',
                 'enable_tax': request.POST.get('enable_tax') == 'on',

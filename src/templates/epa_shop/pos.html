@@ -1,288 +1,313 @@
-{% extends 'base.html' %}
 {% load static %}
-
-{% block title %}POS{% endblock %}
-
-{% block extra_css %}
-
-<style>
-    /* ============================================
-       GLOBAL / ROOT
-    ============================================ */
-    .pos-root { background: #d4d0c8; padding: 8px; font-family: Tahoma, Verdana, "Segoe UI", sans-serif; font-size: 12px; color: #000; height: calc(100vh - 100px); display: flex; flex-direction: column; user-select: none; overflow-x: hidden; }
-    .pos-root * { box-sizing: border-box; }
-    .panel { background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; padding: 6px; }
-    .groupbox { border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; padding: 8px; margin-bottom: 8px; background: #d4d0c8; position: relative; }
-    .groupbox-title { position: absolute; top: -9px; left: 10px; background: #d4d0c8; padding: 0 6px; font-weight: 700; font-size: 12px; }
-
-    /* ============================================
-       LAYOUT
-    ============================================ */
-    .pos-container { display: grid; grid-template-columns: 400px 1fr; gap: 8px; align-items: stretch; flex: 1; min-height: 0; min-width: 0; }
-    .pos-container > .panel, .pos-container > div { min-width: 0; }
-    .pos-container > .panel { overflow-y: auto; }
-
-    /* ============================================
-       INPUTS / LABELS
-    ============================================ */
-    .pos-label { display: inline-block; width: 92px; font-weight: 700; font-size: 12px; vertical-align: middle; padding-top: 3px; }
-    .pos-input, .pos-select { height: 26px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; background: #ffffff; padding: 2px 6px; font-size: 12px; font-family: Tahoma, sans-serif; color: #000; outline: none; vertical-align: middle; }
-    .pos-input:focus, .pos-select:focus { border-color: #000080 #7a9fd4 #7a9fd4 #000080; background: #ffffe0; }
-    .pos-input[readonly] { background: #e8e8e8; color: #333; }
-    .pos-input.full { width: 100%; }
-    .pos-input.med { width: 200px; }
-    .scanner-input { background: #ffffe0 !important; font-weight: 1000; font-size: 15px; letter-spacing: 1px; height: 60px; }
-
-    /* ============================================
-       CLASSIC BUTTONS
-    ============================================ */
-    .btn-3d { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; padding: 0 12px; background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; font-size: 12px; font-family: Tahoma, sans-serif; font-weight: 600; color: #000; cursor: pointer; white-space: nowrap; }
-    .btn-3d:active { border-color: #808080 #ffffff #ffffff #808080; padding: 1px 11px 0 13px; }
-    .btn-3d:hover { background: #e8e4dc; }
-    .btn-3d[disabled] { color: #808080; text-shadow: 1px 1px 0 #ffffff; cursor: not-allowed; }
-
-    /* ============================================
-       PRODUCT PREVIEW PANEL
-    ============================================ */
-    .preview-panel { display: none; background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; padding: 8px; margin-top: 6px; flex: 1; flex-direction: column; }
-    .preview-panel.active { display: flex; }
-    .preview-header { display: flex; gap: 10px; margin-bottom: 10px; background: #e8e4dc; padding: 6px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; }
-    .preview-img { width: 60px; height: 60px; background: #fff; border: 2px solid #808080; display: flex; align-items: center; justify-content: center; font-size: 30px; flex-shrink: 0; }
-    .preview-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .preview-title { font-weight: 700; font-size: 14px; line-height: 1.2; }
-    .preview-sub { font-size: 11px; color: #555; margin-top: 4px; }
-    .preview-stock { font-size: 11px; font-weight: 700; color: #009900; margin-top: 4px; }
-    .preview-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-    .preview-inputs label { font-size: 11px; font-weight: 700; display: block; margin-bottom: 2px; }
-    .preview-inputs input { width: 100%; height: 34px; font-size: 16px; font-weight: 700; border: 2px solid #808080; padding: 4px 8px; text-align: right; }
-    .preview-inputs input:focus { background: #ffffe0; outline: none; }
-    .preview-total { display: flex; justify-content: space-between; align-items: center; background: #000; color: #00ff00; padding: 6px 10px; font-family: 'Courier New', monospace; font-size: 18px; font-weight: 700; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; margin-bottom: 8px; }
-
-    /* ============================================
-       TICKET TABLE
-    ============================================ */
-    .ticket-wrap { background: #ffff99; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; flex: 1 1 auto; max-height: 800px; overflow-y: auto; }
-    table.ticket { width: 100%; border-collapse: collapse; font-size: 12px; font-family: Tahoma, sans-serif; }
-    table.ticket thead th { position: sticky; top: 0; background: #333; color: #fff; font-weight: 700; text-align: left; padding: 6px 8px; border-right: 1px solid #666; font-size: 11px; text-transform: uppercase; letter-spacing: 0.3px; z-index: 2; }
-    table.ticket thead th:last-child { border-right: none; }
-    table.ticket tbody tr { background: #ffff99; border-bottom: 1px solid #dddd66; cursor: pointer; }
-    table.ticket tbody tr:nth-child(even) { background: #fdfd88; }
-    table.ticket tbody tr.active-row { background: #ffe066 !important; outline: 2px solid #cc0000; outline-offset: -2px; }
-    table.ticket tbody td { padding: 6px 8px; border-right: 1px solid #e6e666; color: #000; font-size: 12px; vertical-align: middle; }
-    table.ticket tbody td:last-child { border-right: none; }
-    table.ticket .col-index { width: 40px; text-align: center; font-weight: 700; }
-    table.ticket .col-preview { width: 64px; text-align: center; }
-    table.ticket .col-product { width: auto; }
-    table.ticket .col-qty { width: 50px; text-align: center; }
-    table.ticket .col-price { width: 80px; text-align: right; }
-    table.ticket .col-disc { width: 70px; text-align: right; }
-    table.ticket .col-total { width: 90px; text-align: right; font-weight: 700; }
-    table.ticket .col-tax { width: 80px; text-align: right; }
-    table.ticket .empty-ticket { text-align: center; padding: 40px 10px; color: #888; font-style: italic; background: #ffffcc; font-size: 14px; }
-    table.ticket tbody td .rm-row { background: transparent; border: none; color: #cc0000; font-weight: 700; cursor: pointer; padding: 0 4px; font-size: 14px; }
-    .ticket-preview { width: 48px; height: 48px; background: #ffffff; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; display: flex; align-items: center; justify-content: center; overflow: hidden; margin: 0 auto; }
-    .ticket-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
-    .ticket-preview .emoji { font-size: 24px; }
-    .ticket-prod-name { font-weight: 700; font-size: 13px; line-height: 1.3; }
-    .ticket-prod-meta { font-size: 10px; color: #666; margin-top: 2px; }
-
-    /* ============================================
-       TOTALS BAR
-    ============================================ */
-    .totals-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; align-items: center; background: #d4d0c8; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; padding: 8px; }
-    .t-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
-    .totals-grid .t-label { font-weight: 700; font-size: 11px; width: 45px; flex-shrink: 0; }
-    .totals-grid .t-value { flex: 1; min-width: 0; height: 24px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; background: #ffffff; padding: 2px 4px; font-family: Tahoma, sans-serif; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: flex-end; overflow: hidden; white-space: nowrap; }
-    .t-value.total-red { background: #ff0000; color: #ffffff; font-size: 14px; }
-    .t-value.paid-green { background: #009900; color: #ffffff; font-size: 13px; }
-    .t-value.due-yellow { background: #ffff00; color: #000000; font-size: 13px; }
-    .t-value.type-cell { background: #ffcc66; justify-content: flex-start; font-size: 11px; }
-    .t-value.rn-cell { background: #ffffff; justify-content: flex-start; font-weight: 400; color: #666; font-size: 10px; }
-
-    /* ============================================
-       BIG TOTAL DISPLAY
-    ============================================ */
-    .big-total-display { display: flex; align-items: center; justify-content: center; height: 70px; background: #000; color: #00ff00; font-family: 'Courier New', monospace; font-size: 32px; font-weight: 900; letter-spacing: 1px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; text-shadow: 0 0 8px #00ff00; }
-
-    /* ============================================
-       BIG SUBMIT BUTTON
-    ============================================ */
-    #completeSaleBtn { background: #009900; color: #fff; border-color: #66ff66 #003300 #003300 #66ff66; }
-    #completeSaleBtn:hover { background: #00bb00; }
-    #completeSaleBtn:active { border-color: #003300 #66ff66 #66ff66 #003300; padding: 1px 11px 0 13px; }
-    #completeSaleBtn:disabled { background: #888888 !important; color: #dddddd !important; cursor: not-allowed; text-shadow: 1px 1px 0 #444; }
-
-    /* ============================================
-       TABS
-    ============================================ */
-    .tab-bar { display: flex; gap: 2px; margin-bottom: -2px; flex-shrink: 0; }
-    .tab-btn { padding: 6px 18px; font-size: 12px; font-weight: 700; background: #c0bdb5; border: 2px solid; border-color: #ffffff #808080 transparent #ffffff; border-bottom: none; cursor: pointer; color: #444; position: relative; top: 1px; }
-    .tab-btn.active { background: #d4d0c8; color: #000; border-color: #ffffff #808080 transparent #ffffff; top: 2px; padding-bottom: 8px; }
-    .tab-panel { background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; padding: 10px; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
-    .tab-content { display: none; height: 100%; flex-direction: column; overflow: hidden; }
-    .tab-content.active { display: flex; }
-
-    /* ============================================
-       FUNCTION-KEY BAR
-    ============================================ */
-    .fn-bar { margin-top: 8px; padding: 8px; background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; display: flex; gap: 6px; align-items: stretch; flex-shrink: 0; }
-    .fn-btn { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 70px; padding: 6px 4px; background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; cursor: pointer; font-family: Tahoma, sans-serif; font-size: 11px; font-weight: 700; color: #000; }
-    .fn-btn:hover { background: #e8e4dc; }
-    .fn-btn:active { border-color: #808080 #ffffff #ffffff #808080; padding: 7px 3px 5px 5px; }
-    .fn-btn .fn-key { font-size: 11px; font-weight: 700; color: #000; background: #e8e4dc; padding: 1px 5px; border: 1px solid #808080; }
-    .fn-btn .fn-icon { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: #fff; font-size: 18px; }
-    .fn-btn .fn-label { font-size: 10px; font-weight: 700; text-transform: uppercase; line-height: 1; }
-    .fn-red .fn-icon { background: #cc0000; }
-    .fn-gray .fn-icon { background: #666666; }
-    .fn-green .fn-icon { background: #339933; }
-    .fn-blue .fn-icon { background: #3366cc; }
-    .fn-orange .fn-icon { background: #ff8800; }
-    .fn-yellow .fn-icon { background: #ffcc00; color: #000; }
-
-    /* ============================================
-       MODALS
-    ============================================ */
-    .pos-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; display: none; align-items: center; justify-content: center; }
-    .pos-modal-overlay.active { display: flex; }
-    .pos-modal { background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; max-width: 520px; width: 95%; max-height: 90vh; overflow-y: auto; padding: 14px; box-shadow: 0 10px 40px rgba(0,0,0,0.4); font-family: Tahoma, sans-serif; }
-    .pos-modal-header { display: flex; justify-content: space-between; align-items: center; background: #000080; color: #fff; padding: 6px 10px; margin: -14px -14px 12px -14px; font-weight: 700; font-size: 13px; }
-    .pos-modal-header h3 { margin: 0; font-size: 13px; font-weight: 700; }
-    .pos-modal-close { background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; font-size: 14px; font-weight: 700; cursor: pointer; color: #000; width: 22px; height: 22px; line-height: 1; padding: 0; }
-    .pos-modal-close:active { border-color: #808080 #ffffff #ffffff #808080; }
-    .modal-field { margin-bottom: 10px; }
-    .modal-field label { display: block; font-weight: 700; font-size: 12px; margin-bottom: 3px; }
-    .modal-field input, .modal-field select { width: 100%; height: 28px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; background: #fff; padding: 2px 8px; font-size: 13px; font-family: Tahoma, sans-serif; }
-    .modal-field input:focus { background: #ffffe0; }
-    .modal-field small { color: #555; font-size: 11px; }
-    .modal-field .text-danger { color: #cc0000; }
-    .pos-modal-footer { display: flex; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 2px solid #808080; }
-    .pos-modal-footer button { flex: 1; height: 34px; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; background: #d4d0c8; font-weight: 700; font-size: 12px; font-family: Tahoma, sans-serif; cursor: pointer; }
-    .pos-modal-footer button:active { border-color: #808080 #ffffff #ffffff #808080; }
-    .pos-modal-footer .btn-primary { background: #3366cc; color: #fff; }
-    .pos-modal-footer .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-
-    .checkout-pm { opacity: 0.55; }
-    .checkout-pm.active { opacity: 1; outline: 2px solid #009900; outline-offset: -2px; transform: translateY(-1px); }
-    .payment-amount-display { background: #000; color: #00ff00; font-family: "Courier New", monospace; padding: 12px; text-align: center; margin-bottom: 12px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; }
-    .payment-amount-display .label { font-size: 11px; color: #aaa; }
-    .payment-amount-display .amount { font-size: 26px; font-weight: 700; }
-    .payment-status { margin-top: 10px; padding: 8px; font-size: 12px; display: none; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; }
-    .payment-status.success { display: block; background: #d4edda; color: #155724; }
-    .payment-status.error { display: block; background: #f8d7da; color: #721c24; }
-    .payment-status.pending { display: block; background: #fff3cd; color: #856404; }
-    .success-toast { position: fixed; bottom: 20px; right: 20px; background: #009900; color: #fff; padding: 10px 18px; border: 2px solid; border-color: #66ff66 #003300 #003300 #66ff66; font-weight: 700; font-size: 13px; z-index: 10000; display: none; box-shadow: 3px 3px 10px rgba(0,0,0,0.4); }
-    .stock-update-indicator { position: fixed; top: 15px; right: 15px; background: #009900; color: #fff; padding: 8px 16px; border: 2px solid; border-color: #66ff66 #003300 #003300 #66ff66; font-weight: 700; font-size: 12px; z-index: 10001; display: none; }
-    .stock-update-indicator.error { background: #cc0000; }
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>POS | FieldMax</title>
     
-    .barcode-results { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 2px solid #000080; max-height: 260px; overflow-y: auto; z-index: 500; display: none; box-shadow: 3px 3px 10px rgba(0,0,0,0.3); margin-top: 2px; }
-    .barcode-results.active { display: block; }
-    .barcode-result-item { padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #ccc; font-size: 12px; }
-    .barcode-result-item:hover { background: #e0e8ff; }
-    .barcode-result-item .row-top { display: flex; justify-content: space-between; font-weight: 700; }
-    .barcode-result-item .identifier { font-family: "Courier New", monospace; font-weight: 700; }
-    .barcode-result-item .badge-tag { font-size: 10px; padding: 1px 6px; border: 1px solid #000; border-radius: 2px; }
-    .barcode-result-item .badge-tag.imei { background: #d4edda; }
-    .barcode-result-item .badge-tag.serial { background: #cce5ff; }
-    .barcode-result-item .badge-tag.barcode { background: #e2d9f3; }
-    .barcode-result-item .badge-tag.sku { background: #fff3cd; }
-    .barcode-no-match { padding: 12px; text-align: center; color: #cc0000; }
+    <script src="https://cdn.jsdelivr.net/npm/dexie@3.2.4/dist/dexie.min.js"></script>
+    <script>
+        window.OFFLINE_DB_VERSION = {{ offline_db_version|default:6 }};
+    </script>
+    <script src="{% static 'js/offline_outbox.js' %}"></script>
 
-    .unit-search-container { position: relative; }
-    .unit-results { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 2px solid #000080; max-height: 150px; overflow-y: auto; z-index: 100; display: none; }
-    .unit-results.active { display: block; }
-    .unit-result-item { padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #ccc; display: flex; justify-content: space-between; font-size: 12px; }
-    .unit-result-item:hover { background: #e0e8ff; }
-    .unit-result-item .unit-id { font-family: "Courier New", monospace; }
-    .unit-result-item .unit-status.available { color: #009900; font-weight: 700; }
-    .selected-unit { background: #e7f1ff; padding: 8px 12px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; }
-    .selected-unit .unit-remove { background: #cc0000; color: #fff; border: none; cursor: pointer; font-weight: 700; padding: 2px 8px; }
+    <!-- FontAwesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* ============================================
+           GLOBAL / ROOT
+        ============================================ */
+        body, html { margin: 0; padding: 0; height: 100%; background: #d4d0c8; }
+        .pos-root { background: #d4d0c8; padding: 8px; font-family: Tahoma, Verdana, "Segoe UI", sans-serif; font-size: 12px; color: #000; height: 100vh; display: flex; flex-direction: column; user-select: none; overflow-x: hidden; }
+        .pos-root * { box-sizing: border-box; }
+        .panel { background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; padding: 6px; }
+        .groupbox { border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; padding: 8px; margin-bottom: 8px; background: #d4d0c8; position: relative; }
+        .groupbox-title { position: absolute; top: -9px; left: 10px; background: #d4d0c8; padding: 0 6px; font-weight: 700; font-size: 12px; }
 
-    .grid-msg { grid-column: 1 / -1; text-align: center; padding: 40px 10px; font-size: 13px; color: #333; }
+        /* ============================================
+           LAYOUT
+        ============================================ */
+        .pos-container { display: grid; grid-template-columns: 400px 1fr; gap: 8px; align-items: stretch; flex: 1; min-height: 0; min-width: 0; }
+        .pos-container > .panel, .pos-container > div { min-width: 0; }
+        .pos-container > .panel { overflow-y: auto; }
 
-    /* ============================================
-       RESPONSIVE
-    ============================================ */
-    @media (max-width: 1200px) {
-        .pos-container { grid-template-columns: 340px 1fr; }
-    }
-    @media (max-width: 900px) {
-        .pos-root { height: auto; min-height: 100vh; padding: 4px; padding-bottom: 100px; }
-        .pos-container { grid-template-columns: 1fr; height: auto; gap: 6px; }
-        .pos-container > .panel { overflow-y: visible; overflow-x: hidden; }
-        .pos-container > div:last-child { min-height: 420px; }
-        .pos-label { width: 80px; }
-        .preview-inputs { grid-template-columns: 1fr; }
-        #identifierFieldContainer { grid-column: span 1 !important; }
-        .totals-grid { padding: 6px; gap: 4px 8px; }
-        .totals-grid .t-label { width: 40px; font-size: 10px; }
-        .totals-grid .t-value { font-size: 11px; height: 22px; }
-        .big-total-display { font-size: 22px; height: 54px; }
-        #completeSaleBtn { height: 54px !important; font-size: 13px !important; }
-        .fn-bar { position: fixed; bottom: 0; left: 0; right: 0; margin: 0; padding: 6px 4px; z-index: 900; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: thin; gap: 4px; }
-        .fn-bar::-webkit-scrollbar { height: 4px; }
-        .fn-bar::-webkit-scrollbar-thumb { background: #888; }
-        .fn-btn { flex: 0 0 auto; min-width: 64px; max-width: 74px; padding: 4px 2px; }
-        .fn-btn .fn-icon { width: 28px; height: 28px; font-size: 14px; }
-        .fn-btn .fn-key { font-size: 9px; padding: 0 3px; }
-        .fn-btn .fn-label { font-size: 9px; }
-        .ticket-wrap { max-height: 340px; overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-        table.ticket { min-width: 720px; }
-        .tab-btn { padding: 5px 10px; font-size: 11px; }
-        .pos-modal { width: 96%; max-width: none; max-height: 92vh; }
-        .pos-modal-footer button { height: 40px; }
-        .scanner-input { height: 48px !important; font-size: 14px; }
-        #checkoutModal [style*="grid-template-columns:repeat(4,1fr)"] { grid-template-columns: repeat(2, 1fr) !important; }
-    }
-    @media (max-width: 480px) {
-        .pos-root { padding: 2px; padding-bottom: 90px; }
-        table.ticket .col-preview, table.ticket .col-tax, table.ticket .col-disc { display: none; }
-        table.ticket { min-width: 420px; }
-        table.ticket tbody td { padding: 4px 5px; font-size: 11px; }
-        .ticket-prod-name { font-size: 11px; }
-        .totals-grid { grid-template-columns: 1fr 1fr; gap: 3px 6px; padding: 4px; }
-        .totals-grid .t-row { gap: 2px; }
-        .totals-grid .t-label { width: 34px; font-size: 9px; }
-        .totals-grid .t-value { font-size: 10px; height: 20px; padding: 1px 3px; }
-        .fn-btn { min-width: 56px; max-width: 60px; }
-        .fn-btn .fn-label { font-size: 8px; }
-        .fn-btn .fn-icon { width: 24px; height: 24px; font-size: 12px; }
-        .groupbox-title { font-size: 11px; }
-        .preview-total { font-size: 14px; padding: 4px 8px; }
-        .tab-bar { flex-wrap: wrap; }
-        .tab-btn { flex: 1 1 auto; padding: 5px 6px; font-size: 10px; }
-    }
-</style>
+        /* ============================================
+           INPUTS / LABELS
+        ============================================ */
+        .pos-label { display: inline-block; width: 92px; font-weight: 700; font-size: 12px; vertical-align: middle; padding-top: 3px; }
+        .pos-input, .pos-select { height: 26px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; background: #ffffff; padding: 2px 6px; font-size: 12px; font-family: Tahoma, sans-serif; color: #000; outline: none; vertical-align: middle; }
+        .pos-input:focus, .pos-select:focus { border-color: #000080 #7a9fd4 #7a9fd4 #000080; background: #ffffe0; }
+        .pos-input[readonly] { background: #e8e8e8; color: #333; }
+        .pos-input.full { width: 100%; }
+        .pos-input.med { width: 200px; }
+        .scanner-input { background: #ffffe0 !important; font-weight: 1000; font-size: 15px; letter-spacing: 1px; height: 60px; }
+
+        /* ============================================
+           CLASSIC BUTTONS
+        ============================================ */
+        .btn-3d { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 28px; padding: 0 12px; background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; font-size: 12px; font-family: Tahoma, sans-serif; font-weight: 600; color: #000; cursor: pointer; white-space: nowrap; }
+        .btn-3d:active { border-color: #808080 #ffffff #ffffff #808080; padding: 1px 11px 0 13px; }
+        .btn-3d:hover { background: #e8e4dc; }
+        .btn-3d[disabled] { color: #808080; text-shadow: 1px 1px 0 #ffffff; cursor: not-allowed; }
+
+        /* ============================================
+           PRODUCT PREVIEW PANEL
+        ============================================ */
+        .preview-panel { display: none; background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; padding: 8px; margin-top: 6px; flex: 1; flex-direction: column; }
+        .preview-panel.active { display: flex; }
+        .preview-header { display: flex; gap: 10px; margin-bottom: 10px; background: #e8e4dc; padding: 6px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; }
+        .preview-img { width: 60px; height: 60px; background: #fff; border: 2px solid #808080; display: flex; align-items: center; justify-content: center; font-size: 30px; flex-shrink: 0; }
+        .preview-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .preview-title { font-weight: 700; font-size: 14px; line-height: 1.2; }
+        .preview-sub { font-size: 11px; color: #555; margin-top: 4px; }
+        .preview-stock { font-size: 11px; font-weight: 700; color: #009900; margin-top: 4px; }
+        .preview-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+        .preview-inputs label { font-size: 11px; font-weight: 700; display: block; margin-bottom: 2px; }
+        .preview-inputs input { width: 100%; height: 34px; font-size: 16px; font-weight: 700; border: 2px solid #808080; padding: 4px 8px; text-align: right; }
+        .preview-inputs input:focus { background: #ffffe0; outline: none; }
+        .preview-total { display: flex; justify-content: space-between; align-items: center; background: #000; color: #00ff00; padding: 6px 10px; font-family: 'Courier New', monospace; font-size: 18px; font-weight: 700; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; margin-bottom: 8px; }
+
+        /* ============================================
+           TICKET TABLE
+        ============================================ */
+        .ticket-wrap { background: #ffff99; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; flex: 1 1 auto; max-height: 800px; overflow-y: auto; }
+        table.ticket { width: 100%; border-collapse: collapse; font-size: 12px; font-family: Tahoma, sans-serif; }
+        table.ticket thead th { position: sticky; top: 0; background: #333; color: #fff; font-weight: 700; text-align: left; padding: 6px 8px; border-right: 1px solid #666; font-size: 11px; text-transform: uppercase; letter-spacing: 0.3px; z-index: 2; }
+        table.ticket thead th:last-child { border-right: none; }
+        table.ticket tbody tr { background: #ffff99; border-bottom: 1px solid #dddd66; cursor: pointer; }
+        table.ticket tbody tr:nth-child(even) { background: #fdfd88; }
+        table.ticket tbody tr.active-row { background: #ffe066 !important; outline: 2px solid #cc0000; outline-offset: -2px; }
+        table.ticket tbody td { padding: 6px 8px; border-right: 1px solid #e6e666; color: #000; font-size: 12px; vertical-align: middle; }
+        table.ticket tbody td:last-child { border-right: none; }
+        table.ticket .col-index { width: 40px; text-align: center; font-weight: 700; }
+        table.ticket .col-preview { width: 64px; text-align: center; }
+        table.ticket .col-product { width: auto; }
+        table.ticket .col-qty { width: 50px; text-align: center; }
+        table.ticket .col-price { width: 80px; text-align: right; }
+        table.ticket .col-disc { width: 70px; text-align: right; }
+        table.ticket .col-total { width: 90px; text-align: right; font-weight: 700; }
+        table.ticket .col-tax { width: 80px; text-align: right; }
+        table.ticket .empty-ticket { text-align: center; padding: 40px 10px; color: #888; font-style: italic; background: #ffffcc; font-size: 14px; }
+        table.ticket tbody td .rm-row { background: transparent; border: none; color: #cc0000; font-weight: 700; cursor: pointer; padding: 0 4px; font-size: 14px; }
+        .ticket-preview { width: 48px; height: 48px; background: #ffffff; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; display: flex; align-items: center; justify-content: center; overflow: hidden; margin: 0 auto; }
+        .ticket-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+        .ticket-preview .emoji { font-size: 24px; }
+        .ticket-prod-name { font-weight: 700; font-size: 13px; line-height: 1.3; }
+        .ticket-prod-meta { font-size: 10px; color: #666; margin-top: 2px; }
+
+        /* ============================================
+           TOTALS BAR
+        ============================================ */
+        .totals-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; align-items: center; background: #d4d0c8; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; padding: 8px; }
+        .t-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
+        .totals-grid .t-label { font-weight: 700; font-size: 11px; width: 45px; flex-shrink: 0; }
+        .totals-grid .t-value { flex: 1; min-width: 0; height: 24px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; background: #ffffff; padding: 2px 4px; font-family: Tahoma, sans-serif; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: flex-end; overflow: hidden; white-space: nowrap; }
+        .t-value.total-red { background: #ff0000; color: #ffffff; font-size: 14px; }
+        .t-value.paid-green { background: #009900; color: #ffffff; font-size: 13px; }
+        .t-value.due-yellow { background: #ffff00; color: #000000; font-size: 13px; }
+        .t-value.type-cell { background: #ffcc66; justify-content: flex-start; font-size: 11px; }
+        .t-value.rn-cell { background: #ffffff; justify-content: flex-start; font-weight: 400; color: #666; font-size: 10px; }
+
+        /* ============================================
+           BIG TOTAL DISPLAY
+        ============================================ */
+        .big-total-display { display: flex; align-items: center; justify-content: center; height: 70px; background: #000; color: #00ff00; font-family: 'Courier New', monospace; font-size: 32px; font-weight: 900; letter-spacing: 1px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; text-shadow: 0 0 8px #00ff00; }
+
+        /* ============================================
+           BIG SUBMIT BUTTON
+        ============================================ */
+        #completeSaleBtn { background: #009900; color: #fff; border-color: #66ff66 #003300 #003300 #66ff66; }
+        #completeSaleBtn:hover { background: #00bb00; }
+        #completeSaleBtn:active { border-color: #003300 #66ff66 #66ff66 #003300; padding: 1px 11px 0 13px; }
+        #completeSaleBtn:disabled { background: #888888 !important; color: #dddddd !important; cursor: not-allowed; text-shadow: 1px 1px 0 #444; }
+
+        /* ============================================
+           TABS
+        ============================================ */
+        .tab-bar { display: flex; gap: 2px; margin-bottom: -2px; flex-shrink: 0; }
+        .tab-btn { padding: 6px 18px; font-size: 12px; font-weight: 700; background: #c0bdb5; border: 2px solid; border-color: #ffffff #808080 transparent #ffffff; border-bottom: none; cursor: pointer; color: #444; position: relative; top: 1px; }
+        .tab-btn.active { background: #d4d0c8; color: #000; border-color: #ffffff #808080 transparent #ffffff; top: 2px; padding-bottom: 8px; }
+        .tab-panel { background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; padding: 10px; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+        .tab-content { display: none; height: 100%; flex-direction: column; overflow: hidden; }
+        .tab-content.active { display: flex; }
+
+        /* ============================================
+           FUNCTION-KEY BAR
+        ============================================ */
+        .fn-bar { margin-top: 8px; padding: 8px; background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; display: flex; gap: 6px; align-items: stretch; flex-shrink: 0; }
+        .fn-btn { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 70px; padding: 6px 4px; background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; cursor: pointer; font-family: Tahoma, sans-serif; font-size: 11px; font-weight: 700; color: #000; }
+        .fn-btn:hover { background: #e8e4dc; }
+        .fn-btn:active { border-color: #808080 #ffffff #ffffff #808080; padding: 7px 3px 5px 5px; }
+        .fn-btn .fn-key { font-size: 11px; font-weight: 700; color: #000; background: #e8e4dc; padding: 1px 5px; border: 1px solid #808080; }
+        .fn-btn .fn-icon { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; border-radius: 4px; color: #fff; font-size: 18px; }
+        .fn-btn .fn-label { font-size: 10px; font-weight: 700; text-transform: uppercase; line-height: 1; }
+        .fn-red .fn-icon { background: #cc0000; }
+        .fn-gray .fn-icon { background: #666666; }
+        .fn-green .fn-icon { background: #339933; }
+        .fn-blue .fn-icon { background: #3366cc; }
+        .fn-orange .fn-icon { background: #ff8800; }
+        .fn-yellow .fn-icon { background: #ffcc00; color: #000; }
+
+        /* ============================================
+           MODALS
+        ============================================ */
+        .pos-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; display: none; align-items: center; justify-content: center; }
+        .pos-modal-overlay.active { display: flex; }
+        .pos-modal { background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; max-width: 520px; width: 95%; max-height: 90vh; overflow-y: auto; padding: 14px; box-shadow: 0 10px 40px rgba(0,0,0,0.4); font-family: Tahoma, sans-serif; }
+        .pos-modal-header { display: flex; justify-content: space-between; align-items: center; background: #000080; color: #fff; padding: 6px 10px; margin: -14px -14px 12px -14px; font-weight: 700; font-size: 13px; }
+        .pos-modal-header h3 { margin: 0; font-size: 13px; font-weight: 700; }
+        .pos-modal-close { background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; font-size: 14px; font-weight: 700; cursor: pointer; color: #000; width: 22px; height: 22px; line-height: 1; padding: 0; }
+        .pos-modal-close:active { border-color: #808080 #ffffff #ffffff #808080; }
+        .modal-field { margin-bottom: 10px; }
+        .modal-field label { display: block; font-weight: 700; font-size: 12px; margin-bottom: 3px; }
+        .modal-field input, .modal-field select { width: 100%; height: 28px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; background: #fff; padding: 2px 8px; font-size: 13px; font-family: Tahoma, sans-serif; }
+        .modal-field input:focus { background: #ffffe0; }
+        .modal-field small { color: #555; font-size: 11px; }
+        .modal-field .text-danger { color: #cc0000; }
+        .pos-modal-footer { display: flex; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 2px solid #808080; }
+        .pos-modal-footer button { flex: 1; height: 34px; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; background: #d4d0c8; font-weight: 700; font-size: 12px; font-family: Tahoma, sans-serif; cursor: pointer; }
+        .pos-modal-footer button:active { border-color: #808080 #ffffff #ffffff #808080; }
+        .pos-modal-footer .btn-primary { background: #3366cc; color: #fff; }
+        .pos-modal-footer .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .checkout-pm { opacity: 0.55; }
+        .checkout-pm.active { opacity: 1; outline: 2px solid #009900; outline-offset: -2px; transform: translateY(-1px); }
+        .payment-amount-display { background: #000; color: #00ff00; font-family: "Courier New", monospace; padding: 12px; text-align: center; margin-bottom: 12px; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; }
+        .payment-amount-display .label { font-size: 11px; color: #aaa; }
+        .payment-amount-display .amount { font-size: 26px; font-weight: 700; }
+        .payment-status { margin-top: 10px; padding: 8px; font-size: 12px; display: none; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; }
+        .payment-status.success { display: block; background: #d4edda; color: #155724; }
+        .payment-status.error { display: block; background: #f8d7da; color: #721c24; }
+        .payment-status.pending { display: block; background: #fff3cd; color: #856404; }
+        .success-toast { position: fixed; bottom: 20px; right: 20px; background: #009900; color: #fff; padding: 10px 18px; border: 2px solid; border-color: #66ff66 #003300 #003300 #66ff66; font-weight: 700; font-size: 13px; z-index: 10000; display: none; box-shadow: 3px 3px 10px rgba(0,0,0,0.4); }
+        .stock-update-indicator { position: fixed; top: 15px; right: 15px; background: #009900; color: #fff; padding: 8px 16px; border: 2px solid; border-color: #66ff66 #003300 #003300 #66ff66; font-weight: 700; font-size: 12px; z-index: 10001; display: none; }
+        .stock-update-indicator.error { background: #cc0000; }
+        
+        .barcode-results { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 2px solid #000080; max-height: 260px; overflow-y: auto; z-index: 500; display: none; box-shadow: 3px 3px 10px rgba(0,0,0,0.3); margin-top: 2px; }
+        .barcode-results.active { display: block; }
+        .barcode-result-item { padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #ccc; font-size: 12px; }
+        .barcode-result-item:hover { background: #e0e8ff; }
+        .barcode-result-item .row-top { display: flex; justify-content: space-between; font-weight: 700; }
+        .barcode-result-item .identifier { font-family: "Courier New", monospace; font-weight: 700; }
+        .barcode-result-item .badge-tag { font-size: 10px; padding: 1px 6px; border: 1px solid #000; border-radius: 2px; }
+        .barcode-result-item .badge-tag.imei { background: #d4edda; }
+        .barcode-result-item .badge-tag.serial { background: #cce5ff; }
+        .barcode-result-item .badge-tag.barcode { background: #e2d9f3; }
+        .barcode-result-item .badge-tag.sku { background: #fff3cd; }
+        .barcode-no-match { padding: 12px; text-align: center; color: #cc0000; }
+
+        .unit-search-container { position: relative; }
+        .unit-results { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 2px solid #000080; max-height: 150px; overflow-y: auto; z-index: 100; display: none; }
+        .unit-results.active { display: block; }
+        .unit-result-item { padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #ccc; display: flex; justify-content: space-between; font-size: 12px; }
+        .unit-result-item:hover { background: #e0e8ff; }
+        .unit-result-item .unit-id { font-family: "Courier New", monospace; }
+        .unit-result-item .unit-status.available { color: #009900; font-weight: 700; }
+        .selected-unit { background: #e7f1ff; padding: 8px 12px; margin-top: 8px; display: flex; justify-content: space-between; align-items: center; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; }
+        .selected-unit .unit-remove { background: #cc0000; color: #fff; border: none; cursor: pointer; font-weight: 700; padding: 2px 8px; }
+
+        .grid-msg { grid-column: 1 / -1; text-align: center; padding: 40px 10px; font-size: 13px; color: #333; }
+
+        /* ============================================
+           RESPONSIVE
+        ============================================ */
+        @media (max-width: 1200px) {
+            .pos-container { grid-template-columns: 340px 1fr; }
+        }
+        @media (max-width: 900px) {
+            .pos-root { height: auto; min-height: 100vh; padding: 4px; padding-bottom: 100px; }
+            .pos-container { grid-template-columns: 1fr; height: auto; gap: 6px; }
+            .pos-container > .panel { overflow-y: visible; overflow-x: hidden; }
+            .pos-container > div:last-child { min-height: 420px; }
+            .pos-label { width: 80px; }
+            .preview-inputs { grid-template-columns: 1fr; }
+            #identifierFieldContainer { grid-column: span 1 !important; }
+            .totals-grid { padding: 6px; gap: 4px 8px; }
+            .totals-grid .t-label { width: 40px; font-size: 10px; }
+            .totals-grid .t-value { font-size: 11px; height: 22px; }
+            .big-total-display { font-size: 22px; height: 54px; }
+            #completeSaleBtn { height: 54px !important; font-size: 13px !important; }
+            .fn-bar { position: fixed; bottom: 0; left: 0; right: 0; margin: 0; padding: 6px 4px; z-index: 900; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: thin; gap: 4px; }
+            .fn-bar::-webkit-scrollbar { height: 4px; }
+            .fn-bar::-webkit-scrollbar-thumb { background: #888; }
+            .fn-btn { flex: 0 0 auto; min-width: 64px; max-width: 74px; padding: 4px 2px; }
+            .fn-btn .fn-icon { width: 28px; height: 28px; font-size: 14px; }
+            .fn-btn .fn-key { font-size: 9px; padding: 0 3px; }
+            .fn-btn .fn-label { font-size: 9px; }
+            .ticket-wrap { max-height: 340px; overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+            table.ticket { min-width: 720px; }
+            .tab-btn { padding: 5px 10px; font-size: 11px; }
+            .pos-modal { width: 96%; max-width: none; max-height: 92vh; }
+            .pos-modal-footer button { height: 40px; }
+            .scanner-input { height: 48px !important; font-size: 14px; }
+            #checkoutModal [style*="grid-template-columns:repeat(4,1fr)"] { grid-template-columns: repeat(2, 1fr) !important; }
+        }
+
+        /* New Orders Payment Cards */
+        input[name="ord_payment_method_radio"]:checked + i,
+        input[name="ord_payment_method_radio"]:checked + i + b {color: #fff !important; }
+        label:has(input[name="ord_payment_method_radio"]:checked) { background: #87CEEB !important; /* Highlight color */   border-color: #000 !important; box-shadow: inset 0 0 5px rgba(0,0,0,0.2);}
+
+        @media (max-width: 480px) {
+            .pos-root { padding: 2px; padding-bottom: 90px; }
+            table.ticket .col-preview, table.ticket .col-tax, table.ticket .col-disc { display: none; }
+            table.ticket { min-width: 420px; }
+            table.ticket tbody td { padding: 4px 5px; font-size: 11px; }
+            .ticket-prod-name { font-size: 11px; }
+            .totals-grid { grid-template-columns: 1fr 1fr; gap: 3px 6px; padding: 4px; }
+            .totals-grid .t-row { gap: 2px; }
+            .totals-grid .t-label { width: 34px; font-size: 9px; }
+            .totals-grid .t-value { font-size: 10px; height: 20px; padding: 1px 3px; }
+            .fn-btn { min-width: 56px; max-width: 60px; }
+            .fn-btn .fn-label { font-size: 8px; }
+            .fn-btn .fn-icon { width: 24px; height: 24px; font-size: 12px; }
+            .groupbox-title { font-size: 11px; }
+            .preview-total { font-size: 14px; padding: 4px 8px; }
+            .tab-bar { flex-wrap: wrap; }
+            .tab-btn { flex: 1 1 auto; padding: 5px 6px; font-size: 10px; }
+        }
+    </style>
+</head>
+<body>
 
 
-{% endblock %}
-
-
-{% block content %}
+    
+<!-- ============================================ -->
+<!-- POS ROOTS                                -->
+<!-- ============================================ -->
 <div class="pos-root">
 
     <div class="pos-container">
 
         <!-- ============================================
-             LEFT COLUMN — SCAN / SEARCH + PREVIEW + TOTAL (bottom)
+             LEFT COLUMN — SCAN / SEARCH + PREVIEW + TOTAL
         ============================================ -->
         <div class="panel" style="display:flex; flex-direction:column;">
 
-            <!-- ---------- Scanner / Search row ---------- -->
+            <!-- Search / Scan -->
+<!-- Search / Scan -->
             <div class="groupbox" style="margin-top: 4px;">
                 <span class="groupbox-title">Search / Scan</span>
                 <div class="row">
                     <div style="flex:1; height:60px; font-size:15px; font-weight:1000; position:relative;">
-                        <input type="text" id="searchProducts"
-                               class="pos-input full scanner-input"
-                               placeholder="Type or scan code, then Enter"
-                               autocomplete="off">
-                        <!-- Dropdown suggestions -->
+                        <input type="search" 
+                            id="searchProducts" 
+                            name="pos_q" 
+                            class="pos-input full scanner-input" 
+                            placeholder="Type or scan code, then Enter" 
+                            autocomplete="new-password" 
+                            autocorrect="off" 
+                            autocapitalize="off" 
+                            spellcheck="false"
+                            aria-autocomplete="none">
                         <div class="barcode-results" id="barcodeResults"></div>
                     </div>
                 </div>
             </div>
 
-            <!-- ---------- Product Edit Preview (fills middle space) ---------- -->
+            <!-- Preview Panel -->
             <div class="preview-panel" id="previewPanel">
                 <div class="preview-header">
                     <div class="preview-img" id="previewImg">📦</div>
@@ -293,14 +318,12 @@
                     </div>
                 </div>
                 
-                <!-- DYNAMIC INPUTS: QUANTITY vs IMEI/SERIAL -->
                 <div class="preview-inputs">
                     <div id="qtyFieldContainer">
                         <label>Quantity</label>
                         <input type="number" id="previewQty" value="1" min="1" onfocus="this.select()">
                     </div>
                     
-                    <!-- Wrapper for dropdown suggestions -->
                     <div id="identifierFieldContainer" style="display:none; grid-column: span 2; position:relative;">
                         <label id="identifierLabel">Identifier</label>
                         <input type="text" id="previewIdentifier" placeholder="Scan or type IMEI/Serial..." autocomplete="off">
@@ -323,10 +346,8 @@
                 </button>
             </div>
 
-            <!-- ---------- FIXED BOTTOM AREA: TOTAL DISPLAY + SUBMIT ---------- -->
+            <!-- Bottom Area: Total + Submit -->
             <div style="margin-top: auto;">
-                
-                <!-- ---------- Total Price Display (read-only) ---------- -->
                 <div class="groupbox" style="margin-top: 6px; margin-bottom: 0;">
                     <span class="groupbox-title">Total</span>
                     <div class="big-total-display">
@@ -334,88 +355,66 @@
                     </div>
                 </div>
 
-                <!-- ---------- Totals Display Grid (2 Columns x 4 Rows) ---------- -->
                 <div class="totals-grid" style="margin-top: 8px; margin-bottom: 8px;">
-                    
-                    <!-- Left Column -->
                     <div class="t-row">
                         <div class="t-label">TOTAL</div>
                         <div class="t-value" id="subtotalDisplay">0.00</div>
                     </div>
-                    
                     <div class="t-row">
                         <div class="t-label">TOTALS</div>
                         <div class="t-value total-red" id="totalDisplay">0.00</div>
                     </div>
-                    
                     <div class="t-row">
                         <div class="t-label">TAX</div>
                         <div class="t-value" id="taxDisplay">0.00</div>
                     </div>
-                    
                     <div class="t-row">
                         <div class="t-label">RATE</div>
                         <div class="t-value" id="taxRateDisplay">0%</div>
                     </div>
-
-                    <!-- Right Column -->
                     <div class="t-row">
                         <div class="t-label">PAID</div>
                         <div class="t-value paid-green" id="paidDisplay">0</div>
                     </div>
-                    
                     <div class="t-row">
                         <div class="t-label">DUE</div>
                         <div class="t-value due-yellow" id="dueDisplay">0.00</div>
                     </div>
-                    
                     <div class="t-row">
                         <div class="t-label">TYPE</div>
                         <div class="t-value type-cell" id="typeDisplay">CASH</div>
                     </div>
-                    
                     <div class="t-row">
                         <div class="t-label">RN</div>
                         <div class="t-value rn-cell" id="refNumberDisplay">Reference</div>
                     </div>
-
                 </div>
 
-                <!-- ============================================
-                     BIG SUBMIT BUTTON — Complete Sale
-                ============================================ -->
                 <div style="display:flex; gap:8px;">
-                    <button id="completeSaleBtn"
-                            class="btn-3d"
-                            style="flex:1; height:70px; font-size:16px; font-weight:1000;"
-                            onclick="completeSale()"
-                            disabled>
-                        <i class="fas fa-cash-register"></i>
-                        COMPLETE SALE PAYMENT
+                    <button id="completeSaleBtn" class="btn-3d" style="flex:1; height:70px; font-size:16px; font-weight:1000;" onclick="completeSale()" disabled>
+                        <i class="fas fa-cash-register"></i> COMPLETE SALE PAYMENT
                     </button>
                 </div>
-
             </div>
-        </div><!-- /LEFT COLUMN -->
-
+        </div>
 
         <!-- ============================================
-             RIGHT COLUMN — TABS + TICKET (main workspace)
+             RIGHT COLUMN — TABS + TICKET
         ============================================ -->
         <div style="display:flex; flex-direction:column; min-height: 0;">
-
-            <!-- ---------- Tabs ---------- -->
             <div class="tab-bar">
-                <button class="tab-btn active" data-tab="pos" onclick="switchTab('pos')">Ticket: Cart Check</button>
-                <button class="tab-btn" data-tab="receipt" onclick="switchTab('receipt')">Details Client/Receipt</button>
-                <button class="tab-btn" data-tab="pending" onclick="switchTab('pending')">Pending Payments</button>
+                <button class="tab-btn active" data-tab="pos" onclick="switchTab('pos')">POS Tickets</button>
+                <button class="tab-btn" data-tab="orders" onclick="switchTab('orders')">New Orders</button>
+                <button class="tab-btn" data-tab="customer" onclick="switchTab('customer')">Customers</button>
+                <button class="tab-btn" data-tab="pricecheck" onclick="switchTab('pricecheck')">Price Check</button>
+                <button class="tab-btn" data-tab="todaysales" onclick="switchTab('todaysales')">Today's Sales</button>
+                <button class="tab-btn" data-tab="pending" onclick="switchTab('pending')">Pending Sales</button>
+                <button class="tab-btn" data-tab="sync" onclick="switchTab('sync')">Pending Sync</button>
             </div>
 
             <div class="tab-panel">
-
-                <!-- ===== TAB: TICKET (main) ===== -->
+                <!-- ===== TAB: POS TICKET ===== -->
                 <div class="tab-content active" id="tab-pos">
-                    <!-- Ticket Table -->
                     <div class="ticket-wrap">
                         <table class="ticket" id="ticketTable">
                             <thead>
@@ -442,172 +441,299 @@
                     </div>
                 </div>
 
-                <!-- ===== TAB: RECEIPT DETAILS ===== -->
-                <div class="tab-content" id="tab-receipt">
-                    <div class="groupbox" style="margin-top: 14px;">
-                        <span class="groupbox-title">Receipt / Customer Details</span>
-
-                        <div class="row">
-                            <span class="pos-label">Branch</span>
-                            {% if user.role == 'company_cashier' %}
-                                <input type="text" class="pos-input med" readonly
-                                    value="{{ user.branch.name|default:'Not Assigned' }}">
-                                <input type="hidden" id="branchSelect" value="{{ user.branch.id|default:'' }}">
-                            {% else %}
-                                <select id="branchSelect" class="pos-select med">
-                                    <option value="">Select Branch</option>
-                                    {% for branch in branches %}
-                                    <option value="{{ branch.id }}">{{ branch.name }} ({{ branch.currency_symbol }})</option>
-                                    {% endfor %}
-                                </select>
-                            {% endif %}
+                <!-- ===== TAB: CUSTOMER LIST ===== -->
+                <div class="tab-content" id="tab-customer">
+                    <div class="groupbox" style="margin-top: 14px; height: 100%; display: flex; flex-direction: column;">
+                        <span class="groupbox-title">Customer Directory</span>
+                        
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <div style="font-size: 12px; color: #555;">List of registered customers and their loyalty points.</div>
+                            <button class="btn-3d" style="height: 30px; background: #3366cc; color: #fff;" onclick="loadCustomerList()">
+                                <i class="fas fa-sync"></i> Refresh List
+                            </button>
                         </div>
 
-                        <div class="row" style="align-items:flex-start;">
-                            <span class="pos-label" style="padding-top:6px;">Customer</span>
-                            <div style="display:flex; gap:14px; padding-top:4px;">
-                                <label style="font-size:12px; font-weight:700; cursor:pointer;">
-                                    <input type="radio" name="customerType" value="walkin" id="custTypeWalkin"
-                                        onchange="onCustomerTypeChange()"> Walk-in
-                                </label>
-                                <label style="font-size:12px; font-weight:700; cursor:pointer;">
-                                    <input type="radio" name="customerType" value="named" id="custTypeNamed"
-                                        onchange="onCustomerTypeChange()"> Named Customer
-                                </label>
-                            </div>
+                        <!-- Customer Search -->
+                        <div style="margin-bottom: 10px;">
+                            <input type="text" id="customerSearchInput" class="pos-input full" placeholder="Search by name, phone, or email..." onkeyup="filterCustomerList()" style="height: 35px;">
                         </div>
 
-                        <div id="namedCustomerFields" style="display:none;">
-                            <div class="row">
-                                <span class="pos-label">Name <span style="color:#cc0000;">*</span></span>
-                                <input type="text" id="customerName" class="pos-input med"
-                                    placeholder="Customer full name" autocomplete="off">
-                            </div>
-                            <div class="row">
-                                <span class="pos-label">Phone <span style="color:#cc0000;">*</span></span>
-                                <input type="text" id="customerPhone" class="pos-input med"
-                                    placeholder="07XX XXX XXX" autocomplete="off">
-                            </div>
-                            <div class="row">
-                                <span class="pos-label">Email</span>
-                                <input type="email" id="customerEmail" class="pos-input med"
-                                    placeholder="optional@email.com" autocomplete="off">
-                            </div>
-                        </div>
-
-                        <div id="walkinNote" style="display:none; margin-top:6px; padding:8px;
-                                    background:#fffbe6; border:2px solid; border-color:#808080 #ffffff #ffffff #808080;
-                                    font-size:12px;">
-                            ℹ️ Ticket will be recorded as <b>Walk-in Customer</b>.
-                        </div>
-
-                        <div id="customerValidationMsg"
-                            style="display:none; margin-top:8px; padding:8px;
-                                    background:#f8d7da; color:#721c24; border:2px solid #cc0000; font-size:12px;">
+                        <!-- Customer Table -->
+                        <div style="flex:1; background: #fff; border: 2px inset #808080; overflow-y: auto;">
+                            <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                                <thead style="background: #333; color: #fff; position: sticky; top: 0;">
+                                    <tr>
+                                        <th style="padding: 8px; text-align: left;">Customer Name</th>
+                                        <th style="padding: 8px; text-align: left;">Email</th>
+                                        <th style="padding: 8px; text-align: left;">Phone</th>
+                                        <th style="padding: 8px; text-align: center;">Total Sales</th>
+                                        <th style="padding: 8px; text-align: right;">Points Earned</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="customerListBody">
+                                    <tr><td colspan="5" style="text-align: center; padding: 20px; color: #888;">Loading customers...</td></tr>
+                                </tbody>
+                            </table>
                         </div>
                     </div>
                 </div>
 
-                <!-- ===== TAB: PENDING PAYMENTS ===== -->
+                <!-- ===== TAB: PENDING SALES ===== -->
                 <div class="tab-content" id="tab-pending">
-                    <div class="groupbox" style="margin-top: 14px;">
-                        <span class="groupbox-title">Pending Payments</span>
-                        <p style="font-size:12px; color:#333;">
-                            Pending payments will appear here. Use the
-                            <b>Pay Later</b> button (F8) to save the ticket as a pending payment.
-                        </p>
-                        <div id="pendingPaymentsList" style="min-height: 200px; background:#fff; border:2px inset #808080; padding:10px; font-size:12px;">
-                            <em style="color:#888;">No pending payments yet.</em>
+                    <div class="groupbox" style="margin-top: 14px; height: 100%; display: flex; flex-direction: column;">
+                        <span class="groupbox-title">Pending Sales</span>
+                        
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <div style="font-weight: 700; font-size: 14px; color: #cc8800;" id="pendingSalesTotal">Total Pending: KSh 0.00</div>
+                            <button class="btn-3d" style="height: 30px; background: #3366cc; color: #fff;" onclick="loadPendingSalesList()">
+                                <i class="fas fa-sync"></i> Refresh
+                            </button>
+                        </div>
+
+                        <div style="flex:1; background: #fff; border: 2px inset #808080; overflow-y: auto;">
+                            <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                                <thead style="background: #333; color: #fff; position: sticky; top: 0;">
+                                    <tr>
+                                        <th style="padding: 8px; text-align: left;">Time</th>
+                                        <th style="padding: 8px; text-align: left;">Receipt #</th>
+                                        <th style="padding: 8px; text-align: left;">Customer</th>
+                                        <th style="padding: 8px; text-align: right;">Total</th>
+                                        <th style="padding: 8px; text-align: center;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="pendingSalesBody">
+                                    <tr><td colspan="5" style="text-align: center; padding: 20px; color: #888;">Loading pending sales...</td></tr>
+                                </tbody>
+                            </table>
                         </div>
                     </div>
                 </div>
 
-            </div><!-- /tab-panel -->
-        </div><!-- /RIGHT COLUMN -->
+                <!-- ===== TAB: PRICE CHECKER ===== -->
+                <div class="tab-content" id="tab-pricecheck">
+                    <div class="groupbox" style="margin-top: 14px; height: 100%; display: flex; flex-direction: column;">
+                        <span class="groupbox-title">Offline Price Checker</span>
+                        
+                        <div style="display:flex; gap:8px; margin-bottom: 15px;">
+                            <input type="text" id="pc_search_input" class="pos-input" style="flex:1; height: 40px; font-size: 16px;" placeholder="Scan barcode / IMEI / type name..." autocomplete="off">
+                            <button class="btn-3d" style="height: 40px; background: #3366cc; color: #fff;" onclick="runPriceCheck()"><i class="fas fa-search"></i> Search</button>
+                        </div>
 
-    </div><!-- /pos-container -->
+                        <div id="pc_results" style="flex:1; background: #fff; border: 2px inset #808080; overflow-y: auto; padding: 10px;">
+                            <div style="text-align: center; color: #888; margin-top: 20px;">Scan or type to check a price.</div>
+                        </div>
+                    </div>
+                </div>
 
+                <!-- ===== TAB: NEW ORDERS ===== -->
+                <div class="tab-content" id="tab-orders" style="padding: 10px; overflow-y: auto;">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; height: 100%;">
+                        
+                        <!-- LEFT COLUMN: Customer Details & Drafts -->
+                        <div class="groupbox" style="display: flex; flex-direction: column; margin-top: 0;">
+                            <span class="groupbox-title">Customer Details & Drafts</span>
+                            
+                            <div style="background: #fffbe6; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; padding: 8px; margin-bottom: 15px; font-size: 11px;">
+                                ℹ️ Items are pulled from the main POS Ticket.
+                            </div>
 
-    <!-- ============================================
-         BOTTOM FUNCTION-KEY BAR
-    ============================================ -->
+                            <!-- Customer Fields -->
+                            <div style="margin-bottom: 10px;">
+                                <label style="font-weight: 700; font-size: 11px;">Customer Name</label>
+                                <input type="text" id="ord_cust_name" class="pos-input full" placeholder="Walk-in Customer" style="height: 32px;">
+                            </div>
+                            <div style="margin-bottom: 10px;">
+                                <label style="font-weight: 700; font-size: 11px;">Customer Phone</label>
+                                <input type="tel" id="ord_cust_phone" class="pos-input full" placeholder="07XX XXX XXX" style="height: 32px;">
+                            </div>
+                            <div style="margin-bottom: 15px;">
+                                <label style="font-weight: 700; font-size: 11px;">Customer Email (Optional)</label>
+                                <input type="email" id="ord_cust_email" class="pos-input full" placeholder="customer@example.com" style="height: 32px;">
+                            </div>
+
+                            <!-- Drafts Buttons -->
+                            <div style="display: flex; gap: 10px; margin-top: auto;">
+                                <button class="btn-3d" style="flex: 1; height: 40px; background: #f8f9fa; font-weight: 700;" onclick="saveOrderDraft()">
+                                    <i class="fas fa-save"></i> Save Draft
+                                </button>
+                                <button class="btn-3d" style="flex: 1; height: 40px; background: #e2e8f0; font-weight: 700;" onclick="loadOrderDrafts()">
+                                    <i class="fas fa-folder-open"></i> Load Drafts
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- RIGHT COLUMN: Payment Mode & Submit -->
+                        <div class="groupbox" style="display: flex; flex-direction: column; margin-top: 0;">
+                            <span class="groupbox-title">Payment & Submission</span>
+
+                            <!-- Mode Toggle -->
+                            <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                                <label style="flex: 1; cursor: pointer; text-align: center; padding: 12px; border: 2px solid #000; border-radius: 4px; background: #e8f5e9; font-weight: 700;">
+                                    <input type="radio" name="order_payment_mode" value="now" checked onchange="toggleOrderPaymentMode()" style="margin-right: 5px;">
+                                    <i class="fas fa-money-bill-wave"></i> Pay Now
+                                </label>
+                                <label style="flex: 1; cursor: pointer; text-align: center; padding: 12px; border: 2px solid #000; border-radius: 4px; background: #fff8e1; font-weight: 700;">
+                                    <input type="radio" name="order_payment_mode" value="later" onchange="toggleOrderPaymentMode()" style="margin-right: 5px;">
+                                    <i class="fas fa-clock"></i> Pay Later
+                                </label>
+                            </div>
+
+                            <!-- Pay Now Specific Fields -->
+                            <div id="ord_pay_now_fields" style="flex: 1;">
+                                <label style="font-weight: 700; font-size: 11px; display: block; margin-bottom: 5px;">Select Payment Method</label>
+                                
+                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 15px;">
+                                    <label style="cursor: pointer; padding: 10px; border: 2px solid #000; border-radius: 4px; text-align: center; background: #fff;">
+                                        <input type="radio" name="ord_payment_method_radio" value="cash" checked onchange="document.getElementById('ord_payment_method').value='cash'; toggleOrderRefField();" style="display: none;">
+                                        <i class="fas fa-money-bill-wave" style="color: #009900;"></i> <b>Cash</b>
+                                    </label>
+                                    <label style="cursor: pointer; padding: 10px; border: 2px solid #000; border-radius: 4px; text-align: center; background: #fff;">
+                                        <input type="radio" name="ord_payment_method_radio" value="bank" onchange="document.getElementById('ord_payment_method').value='bank'; toggleOrderRefField();" style="display: none;">
+                                        <i class="fas fa-credit-card" style="color: #000080;"></i> <b>Bank/Card</b>
+                                    </label>
+                                    <label style="cursor: pointer; padding: 10px; border: 2px solid #000; border-radius: 4px; text-align: center; background: #fff;">
+                                        <input type="radio" name="ord_payment_method_radio" value="m-pesa" onchange="document.getElementById('ord_payment_method').value='m-pesa'; toggleOrderRefField();" style="display: none;">
+                                        <i class="fas fa-mobile-alt" style="color: #009900;"></i> <b>M-Pesa</b>
+                                    </label>
+                                    <label style="cursor: pointer; padding: 10px; border: 2px solid #000; border-radius: 4px; text-align: center; background: #fff;">
+                                        <input type="radio" name="ord_payment_method_radio" value="points" onchange="document.getElementById('ord_payment_method').value='points'; toggleOrderRefField();" style="display: none;">
+                                        <i class="fas fa-star" style="color: #cc8800;"></i> <b>Points</b>
+                                    </label>
+                                </div>
+                                
+                                <!-- Hidden input to store selected method for backend -->
+                                <input type="hidden" id="ord_payment_method" value="cash">
+
+                                <div id="ord_ref_field" style="display: none;">
+                                    <label style="font-weight: 700; font-size: 11px;">Transaction Ref / Phone</label>
+                                    <input type="text" id="ord_payment_ref" class="pos-input full" placeholder="e.g. QWE123RTY or 07XX..." style="height: 32px;">
+                                </div>
+                            </div>
+
+                            <!-- Submit Button (Bottom) -->
+                            <div style="margin-top: 15px;">
+                                <button id="submitOrderBtn" class="btn-3d" style="width: 100%; height: 55px; background: #ff8800; color: #fff; font-size: 15px; font-weight: 900;" onclick="submitAsOrder()">
+                                    <i class="fas fa-check-circle"></i> SUBMIT CURRENT TICKET AS ORDER
+                                </button>
+                            </div>
+                            <div id="ord_error" style="display: none; margin-top: 10px; background: #f8d7da; color: #721c24; border: 2px solid #cc0000; padding: 8px; font-size: 12px;"></div>
+                        </div>
+
+                    </div>
+                </div>
+
+                <!-- ===== TAB: TODAY'S SALES ===== -->
+                <div class="tab-content" id="tab-todaysales">
+                    <div class="groupbox" style="margin-top: 14px; height: 100%; display: flex; flex-direction: column;">
+                        <span class="groupbox-title">Today's Sales</span>
+                        
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <div style="font-weight: 700; font-size: 14px; color: #009900;" id="todaySalesTotal">Total: KSh 0.00</div>
+                            <button class="btn-3d" style="height: 30px; background: #3366cc; color: #fff;" onclick="loadTodaySales()">
+                                <i class="fas fa-sync"></i> Refresh
+                            </button>
+                        </div>
+
+                        <div style="flex:1; background: #fff; border: 2px inset #808080; overflow-y: auto;">
+                            <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                                <thead style="background: #333; color: #fff; position: sticky; top: 0;">
+                                    <tr>
+                                        <th style="padding: 8px; text-align: left;">Time</th>
+                                        <th style="padding: 8px; text-align: left;">Receipt #</th>
+                                        <th style="padding: 8px; text-align: left;">Customer</th>
+                                        <th style="padding: 8px; text-align: right;">Total</th>
+                                        <th style="padding: 8px; text-align: center;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="todaySalesBody">
+                                    <tr><td colspan="5" style="text-align: center; padding: 20px; color: #888;">Loading today's sales...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ===== TAB: PENDING SYNC (Offline Queue) ===== -->
+                <div class="tab-content" id="tab-sync">
+                    <div class="groupbox" style="margin-top: 14px; height: 100%; display: flex; flex-direction: column;">
+                        <span class="groupbox-title">Pending Offline Records</span>
+                        
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <div style="font-size: 12px; color: #555;">These records are saved locally. They sync automatically when online.</div>
+                            <button class="btn-3d" style="height: 30px; background: #3366cc; color: #fff;" onclick="loadPendingSync()">
+                                <i class="fas fa-sync"></i> Force Sync All
+                            </button>
+                        </div>
+
+                        <div style="flex:1; background: #fff; border: 2px inset #808080; overflow-y: auto;">
+                            <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
+                                <thead style="background: #333; color: #fff; position: sticky; top: 0;">
+                                    <tr>
+                                        <th style="padding: 8px; text-align: left;">Local Ref #</th>
+                                        <th style="padding: 8px; text-align: left;">Type</th>
+                                        <th style="padding: 8px; text-align: left;">Date</th>
+                                        <th style="padding: 8px; text-align: left;">Customer</th>
+                                        <th style="padding: 8px; text-align: right;">Total</th>
+                                        <th style="padding: 8px; text-align: center;">Status</th>
+                                        <th style="padding: 8px; text-align: center;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="pendingSyncBody">
+                                    <tr><td colspan="7" style="text-align: center; padding: 20px; color: #888;">Loading pending records...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+     <!-- ===== FUNCTION KEYS ===== -->
     <div class="fn-bar">
-
+        <button class="fn-btn fn-gray" onclick="lockTerminal()">
+            <div class="fn-icon"><i class="fas fa-lock"></i></div><span class="fn-key">[Lock]</span><span class="fn-label">Lock Screen</span>
+        </button>
         <button class="fn-btn fn-red" onclick="clearCart()">
-            <div class="fn-icon"><i class="fas fa-times"></i></div>
-            <span class="fn-key">[F1]</span>
-            <span class="fn-label">Clear Cart</span>
+            <div class="fn-icon"><i class="fas fa-times"></i></div><span class="fn-key">[F1]</span><span class="fn-label">Clear Cart</span>
         </button>
-
-        <button class="fn-btn fn-gray" onclick="openShortcutsModal()">
-            <div class="fn-icon"><i class="fas fa-keyboard"></i></div>
-            <span class="fn-key">[F2]</span>
-            <span class="fn-label">Shortcut Keys</span>
-        </button>
-
         <button class="fn-btn fn-green" onclick="newTicket()">
-            <div class="fn-icon"><i class="fas fa-plus"></i></div>
-            <span class="fn-key">[F3]</span>
-            <span class="fn-label">New Ticket</span>
+            <div class="fn-icon"><i class="fas fa-plus"></i></div><span class="fn-key">[F2]</span><span class="fn-label">New Ticket</span>
         </button>
-
+        <button class="fn-btn fn-gray" onclick="openShortcutsModal()">
+            <div class="fn-icon"><i class="fas fa-keyboard"></i></div><span class="fn-key">[F2]</span><span class="fn-label">Shortcuts</span>
+        </button>
         <button class="fn-btn fn-blue" onclick="window.print()">
-            <div class="fn-icon"><i class="fas fa-print"></i></div>
-            <span class="fn-key">[F4]</span>
-            <span class="fn-label">Print</span>
+            <div class="fn-icon"><i class="fas fa-print"></i></div><span class="fn-key">[F4]</span><span class="fn-label">Print</span>
         </button>
-
         <button class="fn-btn fn-red" onclick="downloadPDF()">
-            <div class="fn-icon"><i class="fas fa-file-pdf"></i></div>
-            <span class="fn-key">[F5]</span>
-            <span class="fn-label">PDF</span>
+            <div class="fn-icon"><i class="fas fa-file-pdf"></i></div><span class="fn-key">[F5]</span><span class="fn-label">PDF</span>
         </button>
-
         <button class="fn-btn fn-green" onclick="openPaymentModal('cash')">
-            <div class="fn-icon"><i class="fas fa-hand-holding-usd"></i></div>
-            <span class="fn-key">[F6]</span>
-            <span class="fn-label">Pay Due</span>
+            <div class="fn-icon"><i class="fas fa-hand-holding-usd"></i></div><span class="fn-key">[F6]</span><span class="fn-label">Pay Due</span>
         </button>
-
         <button class="fn-btn fn-orange" onclick="openPaymentModal('cash')">
-            <div class="fn-icon"><i class="fas fa-cash-register"></i></div>
-            <span class="fn-key">[F7]</span>
-            <span class="fn-label">Pay / Save</span>
+            <div class="fn-icon"><i class="fas fa-cash-register"></i></div><span class="fn-key">[F7]</span><span class="fn-label">Pay / Save</span>
         </button>
-
         <button class="fn-btn fn-yellow" id="f8Btn" onclick="onF8Click()">
-            <div class="fn-icon"><i class="fas fa-clock" id="f8Icon"></i></div>
-            <span class="fn-key">[F8]</span>
-            <span class="fn-label" id="f8Label">Pending Sales</span>
+            <div class="fn-icon"><i class="fas fa-clock" id="f8Icon"></i></div><span class="fn-key">[F8]</span><span class="fn-label" id="f8Label">Pending</span>
         </button>
-
         <button class="fn-btn fn-red" onclick="returnSale()">
-            <div class="fn-icon"><i class="fas fa-undo"></i></div>
-            <span class="fn-key">[F9]</span>
-            <span class="fn-label">Return</span>
+            <div class="fn-icon"><i class="fas fa-undo"></i></div><span class="fn-key">[F9]</span><span class="fn-label">Return</span>
         </button>
-
         <button class="fn-btn fn-blue" onclick="focusScanner()">
-            <div class="fn-icon"><i class="fas fa-search"></i></div>
-            <span class="fn-key">[F10]</span>
-            <span class="fn-label">Search</span>
+            <div class="fn-icon"><i class="fas fa-search"></i></div><span class="fn-key">[F10]</span><span class="fn-label">Search</span>
         </button>
-
         <button class="fn-btn fn-gray" id="printerBtn" onclick="connectPrinter()">
-            <div class="fn-icon"><i class="fas fa-print" id="printerIcon"></i></div>
-            <span class="fn-key">[F11]</span>
-            <span class="fn-label" id="printerLabel">Connect Printer</span>
+            <div class="fn-icon"><i class="fas fa-print" id="printerIcon"></i></div><span class="fn-key">[F11]</span><span class="fn-label" id="printerLabel">Printer</span>
         </button>
-
         <button class="fn-btn fn-gray" id="fullscreenBtn" onclick="toggleFullscreen()">
-            <div class="fn-icon"><i class="fas fa-expand" id="fullscreenIcon"></i></div>
-            <span class="fn-key">[F12]</span>
-            <span class="fn-label" id="fullscreenLabel">Fullscreen</span>
+            <div class="fn-icon"><i class="fas fa-expand" id="fullscreenIcon"></i></div><span class="fn-key">[F12]</span><span class="fn-label" id="fullscreenLabel">Fullscreen</span>
         </button>
+    </div>
 
-    </div><!-- /fn-bar -->
-
-</div><!-- /pos-root -->
+</div>
 
 
 <!-- ============================================ -->
@@ -1002,6 +1128,9 @@
                     <select id="checkoutBranch" class="pos-select" style="width:100%;"
                             onkeydown="handleCheckoutEnter(event, 'branch')">
                         <option value="">— Select Branch —</option>
+                        {% for branch in branches %}
+                            <option value="{{ branch.id }}">{{ branch.name }}</option>
+                        {% endfor %}
                     </select>
                     <small style="color:#555;">Required · press <b>Enter</b> to move on</small>
                 </div>
@@ -1073,6 +1202,40 @@
 
 
 <!-- ============================================ -->
+<!-- DRAFTS MODAL                                 -->
+<!-- ============================================ -->
+<div class="pos-modal-overlay" id="draftsModal">
+    <div class="pos-modal" style="max-width: 650px;">
+        <div class="pos-modal-header" style="background:#3366cc;">
+            <h3>📂 Saved Drafts</h3>
+            <button class="pos-modal-close" onclick="closeDraftsModal()">✕</button>
+        </div>
+        <div class="pos-modal-body">
+            
+            <!-- CHANGED max-height to 600px HERE -->
+            <div style="max-height: 600px; overflow-y: auto; border: 2px inset #808080; background: #fff;">
+                <table class="table" style="width:100%; border-collapse: collapse; font-size: 12px;">
+                    <thead style="background: #e8e4dc; position: sticky; top: 0;">
+                        <tr>
+                            <th style="padding: 8px; text-align: left; border-bottom: 2px solid #808080;">Draft ID</th>
+                            <th style="padding: 8px; text-align: left; border-bottom: 2px solid #808080;">Customer Name</th>
+                            <th style="padding: 8px; text-align: left; border-bottom: 2px solid #808080;">Customer Phone</th>
+                            <th style="padding: 8px; text-align: center; border-bottom: 2px solid #808080;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="draftsTableBody">
+                        <!-- Drafts loaded here dynamically -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="pos-modal-footer">
+            <button type="button" onclick="closeDraftsModal()">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================ -->
 <!-- SHORTCUT KEYS MODAL                          -->
 <!-- ============================================ -->
 <div class="pos-modal-overlay" id="shortcutsModal">
@@ -1128,6 +1291,7 @@
             </button>
         </div>
     </div>
+</div>
 
 <!-- Toasts -->
 <div class="success-toast" id="successToast">
@@ -1136,13 +1300,9 @@
 <div class="stock-update-indicator" id="stockUpdateIndicator">✅ Stock Updated!</div>
 
 
-</div>
-{% endblock %}
 
 
 
-
-{% block extra_js %}
 
 <script>
 // ============================================
@@ -1166,6 +1326,8 @@ let checkoutMode = 'new';
 let _lastPendingLookup = '';
 let _lastPendingLookupTime = 0;
 let _pendingErrTimer = null;
+let allCustomers = []; 
+let activeCashier = null;
 
 const CURRENCY = 'KSh ';
 function money(n) {
@@ -1180,7 +1342,7 @@ const PRINTER_DB_KEY = 'xprinter';
 
 const CATEGORY_MAP = { phones: 'Phone', electronics: 'Electronics', accessories: 'Accessories' };
 const CATEGORY_EMOJI = { Phone: '📱', Electronics: '💻', Accessories: '🎧' };
-
+const REQUIRE_POS_PIN = {{ require_pos_pin|yesno:"true,false" }};
 const POS_ENABLE_TAX = {{ enable_tax|yesno:"true,false" }};
 const POS_TAX_RATE   = {{ tax_rate|default:0 }};
 const BARCODE_MIN_LEN = 6;
@@ -1264,7 +1426,6 @@ function getCsrfToken() {
     }
     return '';
 }
-
 
 
 // ============================================
@@ -1510,7 +1671,6 @@ document.addEventListener("DOMContentLoaded", function () {
 }
 
 
-
 // ============================================
 // OFFLINE RECEIPT MODAL HELPERS
 // ============================================
@@ -1532,6 +1692,52 @@ function printOfflineReceipt() {
     try { iframe.contentWindow.focus(); iframe.contentWindow.print(); }
     catch (e) { alert('Could not open the print dialog. Use Ctrl+P instead.'); }
 }
+async function viewLocalSaleReceipt(receiptNumber) {
+    try {
+        if (!window.OfflineOutbox) return;
+
+        // Look up the sale in outbox (pending or synced)
+        let record = await window.OfflineOutbox.db.outbox
+            .where('local_receipt_number').equals(receiptNumber).first();
+
+        // If not in outbox, try local_sales
+        let saleData = null;
+        if (record) {
+            saleData = record.payload;
+        } else {
+            const local = await window.OfflineOutbox.db.local_sales
+                .where('receipt_number').equals(receiptNumber).first();
+            if (local) {
+                saleData = {
+                    customer_name: local.customer_name,
+                    customer_phone: local.customer_phone,
+                    payment_method: local.payment_method,
+                    items: local.payload || [],
+                };
+            }
+        }
+
+        if (!saleData) {
+            alert('Receipt not found locally.');
+            return;
+        }
+
+        const offlineMeta = {
+            local_receipt_number: receiptNumber,
+        };
+        const html = await buildOfflineReceiptHTML(offlineMeta, saleData, saleData.items || []);
+        showOfflineReceipt(html);
+    } catch (err) {
+        console.error('[POS] Failed to view local receipt:', err);
+        alert('Could not open receipt: ' + err.message);
+    }
+}
+
+
+
+
+
+
 
 // ============================================
 // PRODUCT PREVIEW LOGIC
@@ -1690,24 +1896,72 @@ async function loadProducts() {
 }
 
 function applyFilters() {}
-function hideBarcodeResults() { barcodeResults.classList.remove('active'); barcodeResults.innerHTML = ''; }
+
+function hideBarcodeResults() { 
+    const resultsBox = document.getElementById('barcodeResults');
+    if (resultsBox) {
+        resultsBox.classList.remove('active'); 
+        resultsBox.innerHTML = ''; 
+    }
+}
+
+function renderBarcodeResults(units) {
+    const resultsBox = document.getElementById('barcodeResults');
+    if (!resultsBox) {
+        console.warn('[POS] barcodeResults element not found in DOM');
+        return;
+    }
+    
+    resultsBox.innerHTML = units.map((u, i) => {
+        const tag = u.unit_type === 'IMEI' ? 'imei' : u.unit_type === 'Serial' ? 'serial' : u.unit_type === 'Barcode' ? 'barcode' : 'sku';
+        return `<div class="barcode-result-item" data-index="${i}">
+            <div class="row-top"><span class="identifier">${u.identifier}</span><span class="badge-tag ${tag}">${u.unit_type}</span></div>
+            <div>${u.name} <span style="color:#666;">(${u.brand} ${u.model})</span></div>
+            <div style="display:flex; justify-content:space-between; font-size:11px; color:#555;"><span>KSh ${u.price.toLocaleString()}</span><span>Stock: ${u.stock}</span></div>
+        </div>`;
+    }).join('');
+    
+    resultsBox.querySelectorAll('.barcode-result-item').forEach((el, idx) => {
+        el.addEventListener('click', () => autoAddBarcodeMatch(units[idx]));
+    });
+    
+    resultsBox.classList.add('active');
+}
 
 searchInput.addEventListener('input', function () {
+    const resultsBox = document.getElementById('barcodeResults');
     const q = this.value.trim();
-    if (q.length === 0) { hideBarcodeResults(); return; }
+    
+    if (q.length === 0) { 
+        hideBarcodeResults(); 
+        return; 
+    }
+
     const matches = allProducts.filter(p =>
         p.name.toLowerCase().includes(q.toLowerCase()) ||
         p.product_code.toLowerCase().includes(q.toLowerCase()) ||
         p.brand.toLowerCase().includes(q.toLowerCase()) ||
         p.model.toLowerCase().includes(q.toLowerCase())
     ).slice(0, 10);
+
     if (matches.length > 0) {
-        renderBarcodeResults(matches.map(m => ({ product_code: m.product_code, name: m.name, brand: m.brand, model: m.model, price: m.price, stock: m.stock, category: m.category, unit_type: 'SKU', identifier: m.product_code })));
+        renderBarcodeResults(matches.map(m => ({ 
+            product_code: m.product_code, 
+            name: m.name, 
+            brand: m.brand, 
+            model: m.model, 
+            price: m.price, 
+            stock: m.stock, 
+            category: m.category, 
+            unit_type: 'SKU', 
+            identifier: m.product_code 
+        })));
         return;
     }
-    if (q.length >= BARCODE_MIN_LEN) {
-        barcodeResults.innerHTML = '<div class="barcode-no-match" style="color:#555;">Searching database...</div>';
-        barcodeResults.classList.add('active');
+
+    if (q.length >= BARCODE_MIN_LEN && resultsBox) {
+        resultsBox.innerHTML = '<div class="barcode-no-match" style="color:#555;">Searching database...</div>';
+        resultsBox.classList.add('active');
         clearTimeout(barcodeDebounce);
         barcodeDebounce = setTimeout(async () => {
             try {
@@ -1715,11 +1969,17 @@ searchInput.addEventListener('input', function () {
                 if (!res.ok) throw new Error(`Status ${res.status}`);
                 const data = await res.json();
                 if (data.error) throw new Error(data.error);
-                if (!data.units || data.units.length === 0) barcodeResults.innerHTML = `<div class="barcode-no-match">No match for "${q}"</div>`;
-                else renderBarcodeResults(data.units);
+                if (!data.units || data.units.length === 0) {
+                    if (resultsBox) resultsBox.innerHTML = `<div class="barcode-no-match">No match for "${q}"</div>`;
+                } else {
+                    renderBarcodeResults(data.units);
+                }
             } catch (err) {
                 console.warn("Network failed. Searching local cache...", err);
-                const localMatches = allProducts.filter(p => p.product_code.toLowerCase().includes(q.toLowerCase()) || (p.units && p.units.some(u => u.identifier.toLowerCase().includes(q.toLowerCase()))));
+                const localMatches = allProducts.filter(p => 
+                    p.product_code.toLowerCase().includes(q.toLowerCase()) || 
+                    (p.units && p.units.some(u => u.identifier.toLowerCase().includes(q.toLowerCase())))
+                );
                 if (localMatches.length > 0) {
                     const exactUnitMatch = localMatches.find(p => p.units && p.units.some(u => u.identifier.toLowerCase() === q.toLowerCase()));
                     if (exactUnitMatch) {
@@ -1727,17 +1987,27 @@ searchInput.addEventListener('input', function () {
                         showPreviewPanel(exactUnitMatch, matchedUnit.identifier);
                         hideBarcodeResults();
                     } else {
-                        renderBarcodeResults(localMatches.slice(0, 10).map(m => ({ product_code: m.product_code, name: m.name, brand: m.brand, model: m.model, price: m.price, stock: m.stock, category: m.category, unit_type: 'SKU', identifier: m.product_code })));
+                        renderBarcodeResults(localMatches.slice(0, 10).map(m => ({ 
+                            product_code: m.product_code, 
+                            name: m.name, 
+                            brand: m.brand, 
+                            model: m.model, 
+                            price: m.price, 
+                            stock: m.stock, 
+                            category: m.category, 
+                            unit_type: 'SKU', 
+                            identifier: m.product_code 
+                        })));
                     }
-                } else {
-                    barcodeResults.innerHTML = `<div class="barcode-no-match" style="color:#cc0000;">Offline: No local match for "${q}"</div>`;
-                    barcodeResults.classList.add('active');
+                } else if (resultsBox) {
+                    resultsBox.innerHTML = `<div class="barcode-no-match" style="color:#cc0000;">Offline: No local match for "${q}"</div>`;
+                    resultsBox.classList.add('active');
                 }
             }
         }, 300);
-    } else {
-        barcodeResults.innerHTML = `<div class="barcode-no-match">No product found for "${q}"</div>`;
-        barcodeResults.classList.add('active');
+    } else if (resultsBox) {
+        resultsBox.innerHTML = `<div class="barcode-no-match">No product found for "${q}"</div>`;
+        resultsBox.classList.add('active');
     }
 });
 
@@ -1768,34 +2038,33 @@ async function runBarcodeSearch(q, silent = false) {
         const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(q)}`);
         if (!res.ok) throw new Error('Network error');
         const data = await res.json();
+        
         if (!data.units || data.units.length === 0) {
-            if (!silent) { barcodeResults.innerHTML = `<div class="barcode-no-match">No match for "${q}"</div>`; barcodeResults.classList.add('active'); }
+            if (!silent) {
+                const resultsBox = document.getElementById('barcodeResults');
+                if (resultsBox) {
+                    resultsBox.innerHTML = `<div class="barcode-no-match">No match for "${q}"</div>`;
+                    resultsBox.classList.add('active');
+                }
+            }
             return null;
         }
+        
         if (!silent) renderBarcodeResults(data.units);
         return data;
-    } catch (err) { console.error(err); return null; }
-}
-
-function renderBarcodeResults(units) {
-    barcodeResults.innerHTML = units.map((u, i) => {
-        const tag = u.unit_type === 'IMEI' ? 'imei' : u.unit_type === 'Serial' ? 'serial' : u.unit_type === 'Barcode' ? 'barcode' : 'sku';
-        return `<div class="barcode-result-item" data-index="${i}">
-            <div class="row-top"><span class="identifier">${u.identifier}</span><span class="badge-tag ${tag}">${u.unit_type}</span></div>
-            <div>${u.name} <span style="color:#666;">(${u.brand} ${u.model})</span></div>
-            <div style="display:flex; justify-content:space-between; font-size:11px; color:#555;"><span>KSh ${u.price.toLocaleString()}</span><span>Stock: ${u.stock}</span></div>
-        </div>`;
-    }).join('');
-    barcodeResults.querySelectorAll('.barcode-result-item').forEach((el, idx) => {
-        el.addEventListener('click', () => autoAddBarcodeMatch(units[idx]));
-    });
-    barcodeResults.classList.add('active');
+    } catch (err) { 
+        console.error(err); 
+        return null; 
+    }
 }
 
 function autoAddBarcodeMatch(match) {
     if (!match) return;
     hideBarcodeResults();
-    searchInput.value = '';
+    
+    const searchBox = document.getElementById('searchProducts');
+    if (searchBox) searchBox.value = '';
+    
     const product = allProducts.find(p => p.product_code === match.product_code);
     if (product) {
         let unitId = null;
@@ -1803,6 +2072,10 @@ function autoAddBarcodeMatch(match) {
         showPreviewPanel(product, unitId);
     }
 }
+
+
+
+
 
 // ============================================
 // TICKET / CART
@@ -1908,8 +2181,9 @@ function loadCartState() {
         }
     } catch (e) { console.warn('Could not load cart:', e); cart = []; }
 }
-
-function clearCart() { if (cart.length === 0) return; if (!confirm('Clear the whole ticket?')) return; newTicket(); }
+function clearCart() { 
+    if (cart.length === 0) return; 
+ newTicket(); }
 function newTicket() {
     cart = [];
     selectedTicketIndex = -1;
@@ -1931,19 +2205,19 @@ function closePaymentModal() { document.getElementById('paymentModal').classList
 async function completeSaleInternal(customer) {
     if (cart.length === 0) { alert('Ticket is empty.'); return false; }
     if (!customer) return false;
-    const branchEl = document.getElementById('branchSelect');
-    const branchId = branchEl ? branchEl.value : '';
-    if (!branchId) { alert('Please select a branch (Receipt Details tab).'); switchTab('receipt'); return false; }
+
+    const checkoutBranchEl = document.getElementById('checkoutBranch');
+    const branchId = checkoutBranchEl ? checkoutBranchEl.value : '';
+    
+    if (!branchId) { 
+        alert('Please select a branch in the checkout modal.'); 
+        return false; 
+    }
 
     let branchName = 'Main';
-    if (branchEl) {
-        if (branchEl.tagName === 'SELECT') {
-            const opt = branchEl.options[branchEl.selectedIndex];
-            branchName = opt ? opt.textContent.replace(/\s*\(.*\)$/, '').trim() : 'Main';
-        } else {
-            const visible = branchEl.previousElementSibling;
-            branchName = (visible && visible.value) ? visible.value : 'Assigned Branch';
-        }
+    if (checkoutBranchEl) {
+        const opt = checkoutBranchEl.options[checkoutBranchEl.selectedIndex];
+        branchName = opt ? opt.textContent.replace(/\s*\(.*\)$/, '').trim() : 'Main';
     }
 
     const saleData = {
@@ -1954,7 +2228,7 @@ async function completeSaleInternal(customer) {
         customer_phone: customer.phone || '',
         customer_email: customer.email || '',
         payment_method: currentPaymentMethod,
-        payment_reference: (document.getElementById('checkoutReference').value || '').trim() || null,
+        payment_reference: (document.getElementById('checkoutReference') ? document.getElementById('checkoutReference').value : '').trim() || null,
         items: cart.map(item => ({
             product_code:    item.product_code,
             name:            item.name,
@@ -1968,13 +2242,10 @@ async function completeSaleInternal(customer) {
         })),
     };
 
-    const activeCashier = await window.OfflineOutbox.getActiveCashier();
-    if (activeCashier) {
-        saleData.cashier_pin_id = activeCashier.pin_hash;
-        saleData.cashier_name = activeCashier.name;
-        console.log('[POS] Sale attributed to:', activeCashier.name);
-    } else {
-        console.warn('[POS] No active cashier — sale will fall back to session user.');
+    if (window.activeCashier || (await window.OfflineOutbox.getActiveCashier())) {
+        const cashier = window.activeCashier || (await window.OfflineOutbox.getActiveCashier());
+        saleData.cashier_pin_id = cashier.pin_hash;
+        saleData.cashier_name = cashier.name;
     }
 
     try {
@@ -1983,15 +2254,31 @@ async function completeSaleInternal(customer) {
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
             body: JSON.stringify(saleData)
         });
+        
         if (!res.ok) throw new Error(`Server returned ${res.status}`);
         const data = await res.json();
+        
         if (data.success) {
+            // 1. Show success
             showSuccessToast(`✅ Sale completed! Total: KSh ${currentTotal.toLocaleString()}`);
-            newTicket();
-            resetCustomerBlock();
-            refreshProductsAfterSale();
-            if (POS_AUTO_PRINT && data.sale_id) printReceiptDirectly(data.sale_id);
-            else if (data.sale_id) setTimeout(() => openReceiptModal(data.sale_id), 300);
+            
+            // 2. Safely clean up cart and form
+            cart = [];
+            localStorage.removeItem('pos_cart');
+            renderTicket();
+            
+            // Wrap in try/catch just in case old elements are missing
+            try { resetCustomerBlock(); } catch(e) { console.warn('Could not reset customer block', e); }
+            try { refreshProductsAfterSale(); } catch(e) { console.warn('Could not refresh products', e); }
+            
+            // 3. Print or show receipt
+            if (POS_AUTO_PRINT && data.sale_id) {
+                printReceiptDirectly(data.sale_id);
+            } else if (data.sale_id) {
+                setTimeout(() => openReceiptModal(data.sale_id), 300);
+            }
+            
+            // 4. Return true ONLY after everything is done successfully
             return true;
         } else {
             alert('Error: ' + (data.error || 'Unknown error'));
@@ -1999,15 +2286,21 @@ async function completeSaleInternal(customer) {
         }
     } catch (err) {
         console.warn('Network failed. Saving to Offline Outbox...', err);
+        
         if (!window.OfflineOutbox) { alert('Network error, and Offline Mode is not available.'); return false; }
+        
         try {
             const cartSnapshot = cart.map(i => ({ ...i }));
             const offlineMeta = await window.OfflineOutbox.queueSale(saleData);
             showSuccessToast(`📴 Offline Sale Saved: ${offlineMeta.local_receipt_number}`);
             const html = await buildOfflineReceiptHTML(offlineMeta, saleData, cartSnapshot);
             showOfflineReceipt(html);
-            newTicket();
-            resetCustomerBlock();
+            
+            // Safely clear
+            cart = [];
+            renderTicket();
+            try { resetCustomerBlock(); } catch(e) {}
+            
             return true;
         } catch (offlineErr) {
             console.error('Failed to save offline:', offlineErr);
@@ -2017,38 +2310,43 @@ async function completeSaleInternal(customer) {
     }
 }
 
+
 function completeSale() {
     if (cart.length === 0) { alert('Ticket is empty.'); return; }
     document.getElementById('checkoutTotalDisplay').textContent = `KSh ${currentTotal.toFixed(2)}`;
     populateCheckoutBranch();
     selectCheckoutPaymentMethod(currentPaymentMethod || 'cash');
-    const namedChecked = document.getElementById('custTypeNamed').checked;
-    document.getElementById('checkoutNamed').checked = namedChecked;
-    document.getElementById('checkoutWalkin').checked = !namedChecked;
-    document.getElementById('checkoutName').value = document.getElementById('customerName').value || '';
-    document.getElementById('checkoutPhone').value = document.getElementById('customerPhone').value || '';
-    document.getElementById('checkoutEmail').value = document.getElementById('customerEmail').value || '';
+
+    // SAFE: Default to Walk-in since the old receipt form was removed
+    const checkoutWalkin = document.getElementById('checkoutWalkin');
+    const checkoutNamed = document.getElementById('checkoutNamed');
+    if (checkoutWalkin && checkoutNamed) {
+        checkoutWalkin.checked = true;
+        checkoutNamed.checked = false;
+    }
+
     onCheckoutCustomerTypeChange();
     hideCheckoutError();
     window._mpesaStkConfirmed = false;
     document.getElementById('checkoutModal').classList.add('active');
-    setTimeout(() => { if (currentPaymentMethod === 'cash') document.getElementById('checkoutTendered').focus(); else document.getElementById('checkoutReference').focus(); }, 100);
+    
+    setTimeout(() => { 
+        if (currentPaymentMethod === 'cash') {
+            const tenderedInput = document.getElementById('checkoutTendered');
+            if (tenderedInput) tenderedInput.focus(); 
+        } else {
+            const refInput = document.getElementById('checkoutReference');
+            if (refInput) refInput.focus();
+        }
+    }, 100);
 }
 
 function populateCheckoutBranch() {
-    const src = document.getElementById('branchSelect');
+    // Because the branches are now directly in the HTML via Django,
+    // we only need to make sure the dropdown is enabled and not disabled.
     const dst = document.getElementById('checkoutBranch');
-    dst.innerHTML = '<option value="">— Select Branch —</option>';
-    if (!src) return;
-    if (src.tagName === 'SELECT') {
-        Array.from(src.options).forEach(opt => { if (!opt.value) return; const o = document.createElement('option'); o.value = opt.value; o.textContent = opt.textContent; dst.appendChild(o); });
-        dst.value = src.value || '';
-    } else {
-        const visible = src.previousElementSibling;
-        const branchId = src.value || '';
-        const branchName = (visible && visible.value) ? visible.value : 'Assigned Branch';
-        if (branchId) { const o = document.createElement('option'); o.value = branchId; o.textContent = branchName; dst.appendChild(o); dst.value = branchId; }
-        dst.disabled = true;
+    if (dst) {
+        dst.disabled = false;
     }
 }
 
@@ -2230,32 +2528,78 @@ function hideCheckoutError() { const el = document.getElementById('checkoutError
 
 async function submitCheckout() {
     hideCheckoutError();
-    if (checkoutMode === 'pending' && pendingSaleData) { return submitPendingCheckout(); }
+
+    // ============================================
+    // 1. OFFLINE PENDING SALE — Settle Locally
+    // ============================================
+    if (checkoutMode === 'pending' && pendingSaleData && pendingSaleData.is_local) {
+        return settleLocalPendingSale();
+    }
+
+    // ============================================
+    // 2. ONLINE PENDING SALE — Settle on Server
+    // ============================================
+    if (checkoutMode === 'pending' && pendingSaleData) {
+        return submitPendingCheckout();
+    }
+
+    // ============================================
+    // 3. NEW SALE — Existing Flow
+    // ============================================
     const branchId = document.getElementById('checkoutBranch').value;
-    if (!branchId) { showCheckoutError('⚠️ Please select a branch.'); document.getElementById('checkoutBranch').focus(); return; }
+    if (!branchId) { 
+        showCheckoutError('⚠️ Please select a branch.'); 
+        document.getElementById('checkoutBranch').focus(); 
+        return; 
+    }
+    
     let tendered = null;
     let reference = '';
+
+    // Payment Method Validation
     if (currentPaymentMethod === 'cash') {
         tendered = parseFloat(document.getElementById('checkoutTendered').value) || 0;
-        if (tendered < currentTotal) { showCheckoutError(`⚠️ Amount tendered (KSh ${tendered.toFixed(2)}) is less than the total.`); document.getElementById('checkoutTendered').focus(); return; }
+        if (tendered < currentTotal) { 
+            showCheckoutError(`⚠️ Amount tendered (KSh ${tendered.toFixed(2)}) is less than the total.`); 
+            document.getElementById('checkoutTendered').focus(); 
+            return; 
+        }
     } else if (currentPaymentMethod === 'bank') {
         reference = document.getElementById('checkoutReference').value.trim();
-        if (!reference) { showCheckoutError('⚠️ Enter the card / transaction reference.'); document.getElementById('checkoutReference').focus(); return; }
+        if (!reference) { 
+            showCheckoutError('⚠️ Enter the card / transaction reference.'); 
+            document.getElementById('checkoutReference').focus(); 
+            return; 
+        }
     } else if (currentPaymentMethod === 'points') {
         reference = document.getElementById('checkoutReference').value.trim();
     } else if (currentPaymentMethod === 'mpesa') {
         reference = (document.getElementById('checkoutReference').value || '').trim();
-        if (!reference && window._mpesaStkConfirmed && window._mpesaReceiptCode) { reference = window._mpesaReceiptCode; document.getElementById('checkoutReference').value = reference; }
-        if (!reference && !window._mpesaStkConfirmed) { showCheckoutError('⚠️ Confirm the M-Pesa transaction first.'); mpesaShowConfirmStep(); return; }
-        if (!reference) { reference = 'MPESA-STK'; document.getElementById('checkoutReference').value = reference; }
+        if (!reference && window._mpesaStkConfirmed && window._mpesaReceiptCode) { 
+            reference = window._mpesaReceiptCode; 
+            document.getElementById('checkoutReference').value = reference; 
+        }
+        if (!reference && !window._mpesaStkConfirmed) { 
+            showCheckoutError('⚠️ Confirm the M-Pesa transaction first.'); 
+            mpesaShowConfirmStep(); 
+            return; 
+        }
+        if (!reference) { 
+            reference = 'MPESA-STK'; 
+            document.getElementById('checkoutReference').value = reference; 
+        }
     }
 
-    const isNamed = document.getElementById('checkoutNamed').checked;
+    // Customer Validation
+    const namedRadio = document.getElementById('checkoutNamed');
+    const isNamed = namedRadio ? namedRadio.checked : false;
+    
     let customer;
     if (isNamed) {
         const name = document.getElementById('checkoutName').value.trim();
         const phone = document.getElementById('checkoutPhone').value.trim();
         const email = document.getElementById('checkoutEmail').value.trim();
+        
         if (currentPaymentMethod === 'mpesa') {
             if (!phone) { showCheckoutError('⚠️ Customer phone is required.'); document.getElementById('checkoutPhone').focus(); return; }
             customer = { type: 'named', name: name || 'M-Pesa Customer', phone, email };
@@ -2269,43 +2613,93 @@ async function submitCheckout() {
         customer = { type: 'walkin', name: 'Walk-in Customer', phone: '', email: '' };
     }
 
-    if (isNamed) {
-        document.getElementById('custTypeNamed').checked = true;
-        document.getElementById('custTypeWalkin').checked = false;
-        document.getElementById('customerName').value = customer.name;
-        document.getElementById('customerPhone').value = customer.phone;
-        document.getElementById('customerEmail').value = customer.email;
-    } else {
-        document.getElementById('custTypeWalkin').checked = true;
-        document.getElementById('custTypeNamed').checked = false;
+    // Legacy Radio Sync (safe)
+    const custTypeNamed = document.getElementById('custTypeNamed');
+    const custTypeWalkin = document.getElementById('custTypeWalkin');
+    if (custTypeNamed && custTypeWalkin) {
+        if (isNamed) {
+            custTypeNamed.checked = true;
+            custTypeWalkin.checked = false;
+            document.getElementById('customerName').value = customer.name;
+            document.getElementById('customerPhone').value = customer.phone;
+            document.getElementById('customerEmail').value = customer.email;
+        } else {
+            custTypeWalkin.checked = true;
+            custTypeNamed.checked = false;
+        }
     }
 
     const mainBranch = document.getElementById('branchSelect');
     if (mainBranch && mainBranch.tagName === 'SELECT') mainBranch.value = branchId;
 
-    if (currentPaymentMethod === 'cash') { document.getElementById('paidDisplay').textContent = tendered.toFixed(2); document.getElementById('dueDisplay').textContent = '0.00'; }
-    else { document.getElementById('paidDisplay').textContent = currentTotal.toFixed(2); document.getElementById('dueDisplay').textContent = '0.00'; }
+    // Update Visual Totals Bar
+    if (currentPaymentMethod === 'cash') { 
+        document.getElementById('paidDisplay').textContent = tendered.toFixed(2); 
+        document.getElementById('dueDisplay').textContent = '0.00'; 
+    } else { 
+        document.getElementById('paidDisplay').textContent = currentTotal.toFixed(2); 
+        document.getElementById('dueDisplay').textContent = '0.00'; 
+    }
     document.getElementById('typeDisplay').textContent = PAYMENT_LABELS[currentPaymentMethod] || 'DEBIT CARD';
+    
     const rnEl = document.getElementById('refNumberDisplay');
     if (rnEl) rnEl.textContent = reference || '—';
 
+    // Process the Sale
     const status = document.getElementById('checkoutStatus');
     status.className = 'payment-status pending';
     status.textContent = 'Processing sale…';
+    
     const btn = document.getElementById('checkoutSubmitBtn');
     btn.disabled = true;
+    
     try {
         const ok = await completeSaleInternal(customer);
+
         if (ok) {
             status.className = 'payment-status success';
             status.textContent = '✅ Sale completed.';
-            setTimeout(() => { closeCheckoutModal(); status.className = 'payment-status'; status.textContent = ''; }, 700);
+
+            // ============================================
+            // SAVE TO LOCAL SALES (for Today's Sales offline)
+            // ============================================
+            try {
+                if (window.OfflineOutbox && window.OfflineOutbox.saveLocalSale) {
+                    const receiptNumber =
+                        (window._lastSaleReceiptNumber) ||
+                        (document.getElementById('refNumberDisplay')?.textContent) ||
+                        ('SALE-' + Date.now());
+
+                    await window.OfflineOutbox.saveLocalSale({
+                        receipt_number: receiptNumber,
+                        sale_date: new Date().toISOString(),
+                        total: currentTotal,
+                        payment_method: currentPaymentMethod,
+                        customer_name: customer.name,
+                        customer_phone: customer.phone,
+                        cashier_name: activeCashier ? activeCashier.name : 'Unknown',
+                        sync_status: 'synced',
+                        items: cart,
+                    });
+                }
+            } catch (cacheErr) {
+                console.warn('[POS] Could not save local sale copy:', cacheErr);
+            }
+
+            setTimeout(() => { 
+                closeCheckoutModal(); 
+                status.className = 'payment-status'; 
+                status.textContent = ''; 
+            }, 700);
         } else {
             status.className = 'payment-status error';
             status.textContent = '❌ Sale failed. See alert for details.';
         }
-    } finally { btn.disabled = false; }
+    } finally { 
+        btn.disabled = false; 
+    }
 }
+
 function submitPendingCheckout() {}
 
 function printReceiptDirectly(saleId) {
@@ -2337,22 +2731,68 @@ function payLater() {
 }
 
 function loadPendingPayments() {
+    const list = document.getElementById('pendingPaymentsList');
+    
+    // Check if the element exists. If not, return early to prevent the crash.
+    if (!list) return; 
+
     fetch('/epa_shop/pos/pending/').then(res => res.json()).then(data => {
-        const list = document.getElementById('pendingPaymentsList');
-        if (!data.pending || !data.pending.length) { list.innerHTML = '<em style="color:#888;">No pending payments yet.</em>'; return; }
-        list.innerHTML = data.pending.map(p => `<div style="padding:6px; border-bottom:1px solid #ccc; display:flex; justify-content:space-between;"><span><b>#${p.company_sale_id}</b> — ${p.customer_name} (${p.customer_phone || '—'})</span><span>KSh ${p.net_amount.toFixed(2)}</span></div>`).join('');
+        if (!data.pending || !data.pending.length) { 
+            list.innerHTML = '<em style="color:#888;">No pending payments yet.</em>'; 
+            return; 
+        }
+        list.innerHTML = data.pending.map(p => `
+            <div style="padding:6px; border-bottom:1px solid #ccc; display:flex; justify-content:space-between;">
+                <span><b>#${p.company_sale_id}</b> — ${p.customer_name} (${p.customer_phone || '—'})</span>
+                <span>KSh ${p.net_amount.toFixed(2)}</span>
+            </div>
+        `).join('');
     }).catch(err => console.error(err));
 }
 
 function openCheckoutForPendingSale(sale) {
     checkoutMode = 'pending';
     pendingSaleData = sale;
+
     const total = parseFloat(sale.net_amount) || 0;
     currentTotal = total;
     document.getElementById('checkoutTotalDisplay').textContent = `KSh ${total.toFixed(2)}`;
+
+    // ============================================
+    // OFFLINE: Rebuild cart from the sale's items
+    // ============================================
+    if (sale.is_local) {
+        const items = sale.items || [];
+        if (items.length > 0) {
+            cart = items.map(i => ({
+                product_code: i.product_code,
+                name: i.name || i.product_code,
+                brand: i.brand || '',
+                model: i.model || '',
+                category: i.category || 'Accessories',
+                price: parseFloat(i.price) || 0,
+                quantity: parseInt(i.quantity, 10) || 1,
+                unit: i.unit_identifier || null,
+                discountPct: 0,
+                discountAmt: 0,
+                image: i.image || null,
+            }));
+            renderTicket();
+        } else {
+            console.warn('[POS] Offline pending sale has no items to load into cart.');
+        }
+    }
+
     populateCheckoutBranch();
     const branchEl = document.getElementById('checkoutBranch');
-    if (branchEl && sale.branch_id) { branchEl.value = sale.branch_id; branchEl.disabled = true; }
+    if (branchEl && sale.branch_id) {
+        branchEl.value = sale.branch_id;
+        branchEl.disabled = true;
+    } else if (branchEl) {
+        // For local sales without a branch_id, allow re-selection
+        branchEl.disabled = false;
+    }
+
     const isNamed = !!sale.customer_phone && sale.customer_name !== 'Walk-in Customer';
     document.getElementById('checkoutWalkin').checked = !isNamed;
     document.getElementById('checkoutNamed').checked = isNamed;
@@ -2360,12 +2800,18 @@ function openCheckoutForPendingSale(sale) {
     document.getElementById('checkoutPhone').value = sale.customer_phone || '';
     document.getElementById('checkoutEmail').value = sale.customer_email || '';
     onCheckoutCustomerTypeChange();
+
     hideCheckoutError();
     selectCheckoutPaymentMethod('cash');
+
     const submitBtn = document.getElementById('checkoutSubmitBtn');
-    if (submitBtn) submitBtn.innerHTML = `<i class="fas fa-check"></i> Settle Pending Sale (Enter)`;
+    if (submitBtn) {
+        submitBtn.innerHTML = `<i class="fas fa-check"></i> Settle Pending Sale (Enter)`;
+    }
+
     window._mpesaStkConfirmed = false;
     document.getElementById('checkoutModal').classList.add('active');
+
     setTimeout(() => { document.getElementById('checkoutTendered').focus(); }, 100);
 }
 
@@ -2384,23 +2830,309 @@ function openPendingSalesModal() {
 }
 function closePendingSalesModal() { document.getElementById('pendingSalesModal').classList.remove('active'); searchInput.focus(); }
 
-function loadPendingSalesList() {
+async function loadPendingSalesList() {
+    // 1. Populate the F8 Modal List
     const list = document.getElementById('pendingSalesList');
-    list.innerHTML = '<em style="color:#888;">Loading pending sales…</em>';
-    fetch('/epa_shop/pos/pending/').then(res => res.json()).then(data => {
-        if (!data.pending || !data.pending.length) { list.innerHTML = '<em style="color:#888;">No pending sales.</em>'; return; }
-        list.innerHTML = data.pending.map(p => `<div class="pending-list-item" style="padding:6px; border-bottom:1px solid #ccc; cursor:pointer; display:flex; justify-content:space-between;" onclick="selectPendingSale(${p.id})"><span><b>#${p.company_sale_id}</b> — ${p.customer_name || 'Walk-in'} ${p.customer_phone ? '(' + p.customer_phone + ')' : ''}</span><span style="color:#cc8800; font-weight:700;">KSh ${p.net_amount.toFixed(2)}</span></div>`).join('');
-    }).catch(() => { list.innerHTML = '<em style="color:#cc0000;">Failed to load.</em>'; });
+    if (list) list.innerHTML = '<em style="color:#888;">Loading pending sales…</em>';
+    
+    // 2. Populate the Tab Table
+    const tbody = document.getElementById('pendingSalesBody');
+    const totalEl = document.getElementById('pendingSalesTotal');
+    if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 20px; color: #888;">Loading...</td></tr>';
+
+    let pending = [];
+    let isOffline = false;
+
+    try {
+        // --- TRY NETWORK FIRST ---
+        const res = await fetch('/epa_shop/pos/pending/');
+        if (!res.ok) throw new Error('Network response was not ok');
+        const data = await res.json();
+        pending = data.pending || [];
+    } catch (err) {
+        console.warn('[POS] Network failed for pending sales. Loading from local DB...', err);
+        isOffline = true;
+
+        // --- FALLBACK TO LOCAL INDEXEDDB ---
+        try {
+            if (window.OfflineOutbox) {
+                const localRecords = await window.OfflineOutbox.db.outbox
+                    .where('status').equals('pending')
+                    .toArray();
+
+                // Map local outbox records into the shape the UI expects
+                pending = localRecords.map(r => ({
+                    id: r.id,
+                    company_sale_id: r.local_receipt_number, // Use local receipt number
+                    customer_name: r.payload?.customer_name || 'Walk-in',
+                    customer_phone: r.payload?.customer_phone || '',
+                    net_amount: (r.payload?.items || []).reduce(
+                        (sum, i) => sum + (parseFloat(i.price) * parseInt(i.quantity, 10)), 0
+                    ),
+                    sale_date: r.created_at,
+                    is_local: true // Flag so we can style it differently if needed
+                }));
+            }
+        } catch (dbErr) {
+            console.error('[POS] Failed to read local pending sales:', dbErr);
+        }
+    }
+
+    // --- RENDER F8 MODAL ---
+    if (list) {
+        if (!pending.length) {
+            list.innerHTML = '<em style="color:#888;">No pending sales.</em>';
+        } else {
+            list.innerHTML = pending.map(p => `
+                <div class="pending-list-item" style="padding:6px; border-bottom:1px solid #ccc; cursor:pointer; display:flex; justify-content:space-between;" onclick="selectPendingSale(${p.id}, ${p.is_local || false})">
+                    <span>
+                        <b>#${p.company_sale_id}</b> — ${p.customer_name || 'Walk-in'} 
+                        ${p.customer_phone ? '(' + p.customer_phone + ')' : ''}
+                        ${p.is_local ? '<span style="color:#cc0000; font-size:10px;">(Offline)</span>' : ''}
+                    </span>
+                    <span style="color:#cc8800; font-weight:700;">KSh ${parseFloat(p.net_amount).toFixed(2)}</span>
+                </div>
+            `).join('');
+        }
+    }
+
+    // --- RENDER TAB TABLE ---
+    if (tbody) {
+        if (!pending.length) {
+            tbody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 20px; color: #888;">
+                No pending sales found${isOffline ? ' (Offline)' : ''}.
+            </td></tr>`;
+            if (totalEl) totalEl.textContent = 'Total Pending: KSh 0.00';
+        } else {
+            // Calculate total
+            const grandTotal = pending.reduce((sum, p) => sum + parseFloat(p.net_amount || 0), 0);
+            if (totalEl) {
+                totalEl.textContent = `Total Pending: KSh ${grandTotal.toLocaleString('en-KE', {minimumFractionDigits: 2})}`
+                    + (isOffline ? ' (Offline)' : '');
+            }
+
+            // Build rows
+            tbody.innerHTML = pending.map(p => {
+                const dateObj = new Date(p.sale_date);
+                const timeStr = isNaN(dateObj) ? '-' : dateObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+                
+                return `
+                <tr style="border-bottom: 1px solid #eee;">
+                    <td style="padding: 8px;">${timeStr}</td>
+                    <td style="padding: 8px; font-weight: 700; color: #000080;">
+                        #${p.company_sale_id}
+                        ${p.is_local ? '<br><span style="color:#cc0000; font-size:9px; font-weight:400;">Unsynced</span>' : ''}
+                    </td>
+                    <td style="padding: 8px;">
+                        <div>${p.customer_name || 'Walk-in'}</div>
+                        <div style="font-size: 10px; color: #666;">${p.customer_phone || '-'}</div>
+                    </td>
+                    <td style="padding: 8px; text-align: right; font-weight: 700;">KSh ${parseFloat(p.net_amount).toFixed(2)}</td>
+                    <td style="padding: 8px; text-align: center;">
+                        <button class="btn-3d" style="height: 26px; font-size: 11px; background: #cc8800; color: #fff;" 
+                                onclick="selectPendingSale(${p.id}, ${p.is_local || false})">
+                            <i class="fas fa-cash-register"></i> Pay
+                        </button>
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+    }
 }
 
-function selectPendingSale(saleId) {
-    fetch(`/epa_shop/sale/${saleId}/return-data/`).then(res => res.json()).then(data => {
-        if (!data.success) { const errEl = document.getElementById('pendingLookupError'); errEl.textContent = data.error || 'Could not load sale.'; errEl.style.display = 'block'; return; }
+async function selectPendingSale(saleId, isLocal = false) {
+    const errEl = document.getElementById('pendingLookupError');
+
+    // ============================================
+    // OFFLINE MODE: Read from IndexedDB outbox
+    // ============================================
+    if (isLocal) {
+        try {
+            if (!window.OfflineOutbox || !window.OfflineOutbox.db) {
+                throw new Error('Offline database not available.');
+            }
+
+            const record = await window.OfflineOutbox.db.outbox.get(saleId);
+            if (!record) {
+                throw new Error('Offline sale not found in local database.');
+            }
+
+            const payload = record.payload || {};
+            const items = payload.items || [];
+
+            if (!items.length) {
+                throw new Error('Offline sale has no items.');
+            }
+
+            // Reconstruct the cart array from the stored payload
+            cart = items.map(i => ({
+                product_code: i.product_code,
+                name: i.name || i.product_code,
+                brand: i.brand || '',
+                model: i.model || '',
+                category: i.category || 'Accessories',
+                price: parseFloat(i.price) || 0,
+                quantity: parseInt(i.quantity, 10) || 1,
+                unit: i.unit_identifier || null,
+                discountPct: 0,
+                discountAmt: 0,
+                image: i.image || null,
+            }));
+
+            // Build a sale object compatible with openCheckoutForPendingSale
+            const saleForCheckout = {
+                id: record.id,
+                company_sale_id: record.local_receipt_number,
+                customer_name: payload.customer_name || 'Walk-in',
+                customer_phone: payload.customer_phone || '',
+                customer_email: payload.customer_email || '',
+                branch_id: payload.branch_id || '',
+                payment_method: payload.payment_method || 'cash',
+                payment_status: payload.payment_status || 'pending',
+                net_amount: cart.reduce((s, i) => s + (i.price * i.quantity), 0),
+                items: items,
+                is_local: true,
+                local_receipt_number: record.local_receipt_number,
+            };
+
+            pendingSaleData = saleForCheckout;
+            closePendingSalesModal();
+
+            // Hide any previous error
+            if (errEl) errEl.style.display = 'none';
+
+            // Open checkout using the reconstructed data
+            openCheckoutForPendingSale(saleForCheckout);
+
+            showIndicator('📴 Loaded offline pending sale.');
+
+        } catch (err) {
+            console.error('[POS] Failed to load offline pending sale:', err);
+            if (errEl) {
+                errEl.textContent = 'Offline load failed: ' + err.message;
+                errEl.style.display = 'block';
+            }
+        }
+        return;
+    }
+
+    // ============================================
+    // ONLINE MODE: Fetch from server
+    // ============================================
+    try {
+        const res = await fetch(`/epa_shop/sale/${saleId}/return-data/`);
+        const data = await res.json();
+
+        if (!data.success) {
+            if (errEl) {
+                errEl.textContent = data.error || 'Could not load sale.';
+                errEl.style.display = 'block';
+            }
+            return;
+        }
+
         pendingSaleData = data.sale;
         closePendingSalesModal();
+
+        if (errEl) errEl.style.display = 'none';
+
         openCheckoutForPendingSale(data.sale);
-    }).catch(err => { const errEl = document.getElementById('pendingLookupError'); errEl.textContent = 'Error: ' + err.message; errEl.style.display = 'block'; });
+
+    } catch (err) {
+        if (errEl) {
+            errEl.textContent = 'Error: ' + err.message;
+            errEl.style.display = 'block';
+        }
+    }
 }
+
+async function settleLocalPendingSale() {
+    const status = document.getElementById('checkoutStatus');
+    const btn = document.getElementById('checkoutSubmitBtn');
+
+    const namedRadio = document.getElementById('checkoutNamed');
+    const isNamed = namedRadio ? namedRadio.checked : false;
+
+    const customerName = isNamed
+        ? (document.getElementById('checkoutName').value.trim() || 'Walk-in')
+        : 'Walk-in Customer';
+    const customerPhone = isNamed ? document.getElementById('checkoutPhone').value.trim() : '';
+    const customerEmail = isNamed ? document.getElementById('checkoutEmail').value.trim() : '';
+
+    const branchId = document.getElementById('checkoutBranch').value;
+    if (!branchId) {
+        showCheckoutError('⚠️ Please select a branch.');
+        document.getElementById('checkoutBranch').focus();
+        return;
+    }
+
+    // Cash tender validation
+    let tendered = null;
+    if (currentPaymentMethod === 'cash') {
+        tendered = parseFloat(document.getElementById('checkoutTendered').value) || 0;
+        if (tendered < currentTotal) {
+            showCheckoutError(`⚠️ Amount tendered (KSh ${tendered.toFixed(2)}) is less than the total.`);
+            document.getElementById('checkoutTendered').focus();
+            return;
+        }
+    }
+
+    status.className = 'payment-status pending';
+    status.textContent = 'Settling offline sale…';
+    btn.disabled = true;
+
+    try {
+        const record = await window.OfflineOutbox.db.outbox.get(pendingSaleData.id);
+        if (!record) throw new Error('Offline sale record not found.');
+
+        // Update the outbox payload so the eventual sync has the payment info
+        await window.OfflineOutbox.db.outbox.update(record.id, {
+            payload: {
+                ...record.payload,
+                branch_id: branchId,
+                payment_method: currentPaymentMethod,
+                payment_status: 'paid',
+                customer_name: customerName,
+                customer_phone: customerPhone,
+                customer_email: customerEmail,
+            }
+        });
+
+        // Record the completed sale locally
+        await window.OfflineOutbox.saveLocalSale({
+            receipt_number: record.local_receipt_number,
+            sale_date: new Date().toISOString(),
+            total: currentTotal,
+            payment_method: currentPaymentMethod,
+            customer_name: customerName,
+            customer_phone: customerPhone,
+            cashier_name: activeCashier ? activeCashier.name : 'Unknown',
+            sync_status: 'pending',
+            items: cart,
+        });
+
+        // Try to sync immediately
+        window.OfflineOutbox.flushOutbox();
+
+        status.className = 'payment-status success';
+        status.textContent = '✅ Offline sale settled. It will sync when online.';
+
+        setTimeout(() => {
+            closeCheckoutModal();
+            status.className = 'payment-status';
+            status.textContent = '';
+            newTicket();
+        }, 900);
+
+    } catch (err) {
+        console.error('[POS] Failed to settle local pending sale:', err);
+        status.className = 'payment-status error';
+        status.textContent = '❌ ' + (err.message || 'Failed to settle offline sale.');
+    } finally {
+        btn.disabled = false;
+    }
+}
+
 
 // ============================================
 // RETURN
@@ -2628,6 +3360,472 @@ function openShortcutsModal() { buildShortcutsGrid(); document.getElementById('s
 function closeShortcutsModal() { document.getElementById('shortcutsModal').classList.remove('active'); searchInput.focus(); }
 document.getElementById('shortcutsModal').addEventListener('click', function (e) { if (e.target === this) closeShortcutsModal(); });
 
+
+// ============================================
+// FULL NEW ORDERS LOGIC
+// ============================================
+
+function toggleOrderPaymentMode() {
+    const mode = document.querySelector('input[name="order_payment_mode"]:checked').value;
+    document.getElementById('ord_pay_now_fields').style.display = mode === 'now' ? 'block' : 'none';
+}
+
+function toggleOrderRefField() {
+    const selectedMethod = document.querySelector('input[name="ord_payment_method_radio"]:checked').value;
+    // Show reference field for m-pesa and bank
+    const needsRef = ['m-pesa', 'bank'].includes(selectedMethod);
+    document.getElementById('ord_ref_field').style.display = needsRef ? 'block' : 'none';
+}
+
+function showOrderError(msg) {
+    const el = document.getElementById('ord_error');
+    el.textContent = msg;
+    el.style.display = 'block';
+}
+function clearOrderError() {
+    const el = document.getElementById('ord_error');
+    el.style.display = 'none';
+    el.textContent = '';
+}
+
+async function submitAsOrder() {
+    clearOrderError();
+    if (cart.length === 0) {
+        showOrderError('Your ticket is empty. Add items using the main POS scanner first.');
+        return;
+    }
+
+    const branchId = document.getElementById('branchSelect').value;
+    if (!branchId) {
+        showOrderError('Please select a branch in the "Client/Receipt" tab.');
+        return;
+    }
+
+    const mode = document.querySelector('input[name="order_payment_mode"]:checked').value;
+    const custName = document.getElementById('ord_cust_name').value.trim() || 'Walk-in Customer';
+    const custPhone = document.getElementById('ord_cust_phone').value.trim();
+    const custEmail = document.getElementById('ord_cust_email').value.trim();
+    const pmMethod = document.getElementById('ord_payment_method').value;
+    const pmRef = document.getElementById('ord_payment_ref').value.trim();
+
+    if (mode === 'now' && pmMethod === 'm-pesa' && !pmRef) {
+        showOrderError('Please enter the M-Pesa transaction code.');
+        return;
+    }
+
+    const orderData = {
+        branch_id: branchId,
+        customer_name: custName,
+        customer_phone: custPhone,
+        customer_email: custEmail,
+        payment_mode: mode,
+        payment_method: pmMethod,
+        payment_reference: pmRef,
+        items: cart.map(item => ({
+            product_code: item.product_code,
+            name: item.name,
+            quantity: item.quantity,
+            price: item.price,
+            unit_identifier: item.unit || null,
+            product_kind: item.category === 'Phone' ? 'phone' : item.category === 'Electronics' ? 'electronic' : 'accessory'
+        }))
+    };
+
+    const btn = document.getElementById('submitOrderBtn');
+    const origText = btn.innerHTML;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Processing...';
+    btn.disabled = true;
+
+    try {
+        // Try to submit online
+        const res = await fetch('/epa_shop/api/orders/sync/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+            body: JSON.stringify(orderData)
+        });
+
+        if (res.ok) {
+            const data = await res.json();
+            showSuccessToast(mode === 'now' ? '✅ Order completed & paid!' : '✅ Order saved as Pending!');
+            newTicket(); // Clears the cart
+            document.getElementById('ord_cust_name').value = '';
+            document.getElementById('ord_cust_phone').value = '';
+            document.getElementById('ord_cust_email').value = '';
+            document.getElementById('ord_payment_ref').value = '';
+        } else {
+            const data = await res.json();
+            showOrderError(data.error || 'Server rejected the order.');
+            btn.innerHTML = origText;
+            btn.disabled = false;
+        }
+    } catch (err) {
+        // Save offline
+        console.warn('Network failed. Saving order offline...', err);
+        if (!window.OfflineOutbox) {
+            showOrderError('Offline mode not available. Cannot save order.');
+            btn.innerHTML = origText;
+            btn.disabled = false;
+            return;
+        }
+
+        try {
+            const offlineMeta = await window.OfflineOutbox.queueSale(orderData, 'order');
+            showSuccessToast(`📴 Offline Order Saved: ${offlineMeta.local_receipt_number}`);
+            newTicket();
+            document.getElementById('ord_cust_name').value = '';
+            document.getElementById('ord_cust_phone').value = '';
+            document.getElementById('ord_cust_email').value = '';
+            document.getElementById('ord_payment_ref').value = '';
+        } catch (offlineErr) {
+            showOrderError('Critical Error: Could not save order offline.');
+            btn.innerHTML = origText;
+            btn.disabled = false;
+        }
+    }
+}
+
+
+// ============================================
+// DRAFTS LOGIC (With Modal)
+// ============================================
+async function saveOrderDraft() {
+    if (cart.length === 0) { alert("Cart is empty."); return; }
+    
+    const draft = {
+        customer_name: document.getElementById('ord_cust_name').value || 'Walk-in',
+        customer_phone: document.getElementById('ord_cust_phone').value || '',
+        cart: cart
+    };
+    
+    try {
+        const id = await window.OfflineOutbox.saveDraft(draft);
+        showIndicator(`✅ Draft saved!`);
+        // Optionally clear cart here
+    } catch (e) {
+        alert("Failed to save draft: " + e.message);
+    }
+}
+
+async function loadOrderDrafts() {
+    const drafts = await window.OfflineOutbox.getDrafts();
+    const tbody = document.getElementById('draftsTableBody');
+    if (drafts.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;">No drafts found.</td></tr>';
+        return;
+    }
+    
+    tbody.innerHTML = drafts.map(d => `
+        <tr>
+            <td>${d.draft_id}</td>
+            <td>${d.customer_name}</td>
+            <td>${d.customer_phone}</td>
+            <td style="text-align:center;">
+                <button class="btn-3d" style="height:24px; background:#009900; color:#fff;" onclick="restoreDraft('${d.draft_id}')">Load</button>
+                <button class="btn-3d" style="height:24px; background:#cc0000; color:#fff;" onclick="deleteDraft('${d.draft_id}')">Delete</button>
+            </td>
+        </tr>
+    `).join('');
+    
+    document.getElementById('draftsModal').classList.add('active');
+}
+
+async function restoreDraft(draftId) {
+    const drafts = await window.OfflineOutbox.getDrafts();
+    const draft = drafts.find(d => d.draft_id === draftId);
+    if (draft) {
+        cart = draft.cart;
+        document.getElementById('ord_cust_name').value = draft.customer_name;
+        document.getElementById('ord_cust_phone').value = draft.customer_phone;
+        renderTicket();
+        closeDraftsModal();
+        switchTab('pos'); // Go back to the main ticket
+    }
+}
+
+
+function closeDraftsModal() {
+    document.getElementById('draftsModal').classList.remove('active');
+}
+
+function loadSpecificDraft(draftId) {
+    let drafts = JSON.parse(localStorage.getItem('pos_order_drafts') || '[]');
+    const draft = drafts.find(d => d.id === draftId);
+    
+    if (!draft) {
+        alert('Draft not found.');
+        return;
+    }
+
+    // Load items to cart
+    cart = draft.cart;
+    
+    // Load customer fields
+    document.getElementById('ord_cust_name').value = draft.customer_name === 'Walk-in Customer' ? '' : draft.customer_name;
+    document.getElementById('ord_cust_phone').value = draft.customer_phone === '-' ? '' : draft.customer_phone;
+    document.getElementById('ord_cust_email').value = draft.customer_email;
+
+    // Re-render ticket
+    renderTicket();
+    
+    // Close modal and go to POS tab
+    closeDraftsModal();
+    switchTab('pos');
+    
+    showSuccessToast(`📂 Loaded Draft ${draftId}`);
+}
+
+function deleteSpecificDraft(draftId) {
+    if (!confirm('Delete this draft permanently?')) return;
+    
+    let drafts = JSON.parse(localStorage.getItem('pos_order_drafts') || '[]');
+    drafts = drafts.filter(d => d.id !== draftId);
+    localStorage.setItem('pos_order_drafts', JSON.stringify(drafts));
+    
+    // Reload the table
+    loadOrderDrafts();
+}
+
+
+// ============================================
+// TODAY'S SALES LOGIC
+// ============================================
+
+const originalSwitchTab = switchTab;
+switchTab = function(tab) {
+    originalSwitchTab(tab);
+    if (tab === 'todaysales') {
+        loadTodaySales();
+    }
+};
+
+
+async function loadTodaySales() {
+    const tbody = document.getElementById('todaySalesBody');
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">Loading...</td></tr>';
+
+    try {
+        // 1. Try to fetch from the server
+        const response = await fetch('/epa_shop/pos/api/today-sales/');
+        if (!response.ok) throw new Error('Network response was not ok');
+        const data = await response.json();
+        
+        // Render the data from the server
+        renderTodaySales(data);
+        
+    } catch (error) {
+        console.warn("Network failed, loading from local IndexedDB...", error);
+        
+        // 2. Fallback to Local Database
+        try {
+            const localSales = await window.OfflineOutbox.getTodaySales();
+            if (localSales.length > 0) {
+                // You might need a slightly different render function for local data
+                renderLocalTodaySales(localSales); 
+            } else {
+                tbody.innerHTML = '<tr><td colspan="5" class="grid-msg">No sales recorded today (Offline).</td></tr>';
+            }
+        } catch (dbErr) {
+            console.error("Local DB read failed:", dbErr);
+            tbody.innerHTML = '<tr><td colspan="5" style="color:red; text-align:center;">Failed to load sales. Check network or local storage.</td></tr>';
+        }
+    }
+}
+
+function renderLocalTodaySales(sales) {
+    const tbody = document.getElementById('todaySalesBody');
+    const totalEl = document.getElementById('todaySalesTotal');
+
+    if (!sales || sales.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="grid-msg">No sales recorded today (Offline).</td></tr>';
+        if (totalEl) totalEl.textContent = 'Total: KSh 0.00 (Offline)';
+        return;
+    }
+
+    let grandTotal = 0;
+    tbody.innerHTML = sales.map(sale => {
+        const total = parseFloat(sale.total) || 0;
+        grandTotal += total;
+        const timeStr = new Date(sale.sale_date).toLocaleTimeString('en-GB', {
+            hour: '2-digit', minute: '2-digit'
+        });
+        const pendingBadge = sale.sync_status === 'pending'
+            ? '<span style="color:#cc0000; font-size:10px; font-weight:400;">(Unsynced)</span>'
+            : '';
+
+        return `
+        <tr style="border-bottom: 1px solid #eee;">
+            <td style="padding: 8px;">${timeStr}</td>
+            <td style="padding: 8px; font-weight: 700; color: #000080;">
+                #${sale.receipt_number} ${pendingBadge}
+            </td>
+            <td style="padding: 8px;">
+                <div>${sale.customer_name || 'Walk-in'}</div>
+                <div style="font-size: 10px; color: #666;">${sale.customer_phone || '-'}</div>
+            </td>
+            <td style="padding: 8px; text-align: right; font-weight: 700;">KSh ${total.toFixed(2)}</td>
+            <td style="padding: 8px; text-align: center;">
+                <button class="btn-3d" style="height: 26px; font-size: 11px; background: #3366cc; color: #fff;"
+                        onclick="viewLocalSaleReceipt('${sale.receipt_number}')">
+                    <i class="fas fa-receipt"></i> View
+                </button>
+            </td>
+        </tr>`;
+    }).join('');
+
+    if (totalEl) {
+        totalEl.textContent = `Total: KSh ${grandTotal.toLocaleString('en-KE', { minimumFractionDigits: 2 })} (Offline)`;
+    }
+}
+
+function renderTodaySales(data) {
+    const tbody = document.getElementById('todaySalesBody');
+    const totalEl = document.getElementById('todaySalesTotal');
+
+    // Server may return { sales: [] } or just []
+    const sales = Array.isArray(data) ? data : (data.sales || []);
+
+    if (!sales.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="grid-msg">No sales recorded today.</td></tr>';
+        if (totalEl) totalEl.textContent = 'Total: KSh 0.00';
+        return;
+    }
+
+    let grandTotal = 0;
+    tbody.innerHTML = sales.map(s => {
+        const total = parseFloat(s.net_amount || s.total || 0);
+        grandTotal += total;
+        const timeStr = s.sale_date
+            ? new Date(s.sale_date).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+            : '-';
+        const receipt = s.company_sale_id || s.receipt_number || s.id;
+
+        return `
+        <tr style="border-bottom: 1px solid #eee;">
+            <td style="padding: 8px;">${timeStr}</td>
+            <td style="padding: 8px; font-weight: 700; color: #000080;">#${receipt}</td>
+            <td style="padding: 8px;">
+                <div>${s.customer_name || 'Walk-in'}</div>
+                <div style="font-size: 10px; color: #666;">${s.customer_phone || '-'}</div>
+            </td>
+            <td style="padding: 8px; text-align: right; font-weight: 700;">KSh ${total.toFixed(2)}</td>
+            <td style="padding: 8px; text-align: center;">
+                <button class="btn-3d" style="height: 26px; font-size: 11px; background: #3366cc; color: #fff;"
+                        onclick="openReceiptModal(${s.id})">
+                    <i class="fas fa-receipt"></i> View
+                </button>
+            </td>
+        </tr>`;
+    }).join('');
+
+    if (totalEl) {
+        totalEl.textContent = `Total: KSh ${grandTotal.toLocaleString('en-KE', { minimumFractionDigits: 2 })}`;
+    }
+}
+
+// ============================================
+// CUSTOMER LIST LOGIC
+// ============================================
+
+const originalSwitchTab2 = switchTab;
+
+// ============================================
+// MASTER TAB SWITCHER (Fixes all tabs)
+// ============================================
+function switchTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === 'tab-' + tab));
+
+    // Load data dynamically based on which tab was clicked
+    if (tab === 'todaysales') loadTodaySales();
+    else if (tab === 'customer') loadCustomerList();
+    else if (tab === 'pending') loadPendingSalesList();
+    else if (tab === 'sync') loadPendingSync();  // <--- ADD THIS LINE
+}
+
+
+async function loadCustomerList() {
+    const tbody = document.getElementById('customerListBody');
+    if (!tbody) return;
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:#888;">Loading customers...</td></tr>';
+
+    try {
+        // 1. Try network
+        const res = await fetch('/epa_shop/api/customers/');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        
+        const data = await res.json();
+        // Handle different possible response shapes
+        const customers = data.customers || data || []; 
+
+        // Cache for offline use
+        if (window.OfflineOutbox && customers.length) {
+            window.OfflineOutbox.cacheCustomers(customers);
+        }
+
+        allCustomers = customers;
+        renderCustomerList(customers);
+        
+    } catch (err) {
+        console.warn('[POS] Network failed for customers. Using cache...', err);
+
+        // 2. Fallback to IndexedDB
+        try {
+            if (window.OfflineOutbox) {
+                const cached = await window.OfflineOutbox.getCachedCustomers();
+                allCustomers = cached || [];
+                
+                if (allCustomers.length > 0) {
+                    renderCustomerList(allCustomers);
+                    showIndicator('📴 Loaded customers from offline cache');
+                } else {
+                    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#cc0000;">No offline customer cache available.</td></tr>';
+                }
+            } else {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#cc0000;">Offline engine not loaded.</td></tr>';
+            }
+        } catch (dbErr) {
+            console.error('[POS] Failed to read cached customers:', dbErr);
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#cc0000;">Failed to load customers from local storage.</td></tr>';
+        }
+    }
+}
+
+// Helper to render the table rows
+function renderCustomerList(customers) {
+    const tbody = document.getElementById('customerListBody');
+    if (!tbody) return;
+
+    if (!customers || customers.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:20px; color:#888;">No customers found.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = customers.map(c => `
+        <tr style="border-bottom: 1px solid #eee;">
+            <td style="padding: 8px;">${c.name || '-'}</td>
+            <td style="padding: 8px;">${c.email || '-'}</td>
+            <td style="padding: 8px;">${c.phone || '-'}</td>
+            <td style="padding: 8px; text-align: center;">${c.total_sales || 0}</td>
+            <td style="padding: 8px; text-align: right;">${c.loyalty_points || c.points || 0}</td>
+        </tr>
+    `).join('');
+}
+
+// Helper to filter the table when typing in the search box
+function filterCustomerList() {
+    const q = (document.getElementById('customerSearchInput').value || '').toLowerCase();
+    if (!q) { renderCustomerList(allCustomers); return; }
+    
+    const filtered = allCustomers.filter(c =>
+        (c.name || '').toLowerCase().includes(q) ||
+        (c.phone || '').toLowerCase().includes(q) ||
+        (c.email || '').toLowerCase().includes(q)
+    );
+    renderCustomerList(filtered);
+}
+
+
+
 // ============================================
 // HELPERS
 // ============================================
@@ -2703,6 +3901,183 @@ function resetCustomerBlock() {
     hideCustomerError();
 }
 
+
+
+// ============================================
+// LOCK SCREEN LOGIC
+// ============================================
+
+document.addEventListener('DOMContentLoaded', async function() {
+    // 1. Check if PIN is required
+    if (!REQUIRE_POS_PIN) {
+        console.log("[POS] PIN requirement disabled. Unlocking directly.");
+        const lockScreen = document.getElementById('lockScreenOverlay');
+        if (lockScreen) lockScreen.style.display = 'none';
+        activeCashier = { name: 'System', role: 'admin' }; // Dummy cashier
+        document.getElementById('searchProducts').focus();
+        return; // Stop here, don't check for cached cashiers
+    }
+
+    // 2. Existing logic for when PIN IS required
+    if (window.OfflineOutbox && typeof window.OfflineOutbox.getActiveCashier === 'function') {
+        const cachedCashier = await window.OfflineOutbox.getActiveCashier();
+        if (cachedCashier) {
+            unlockPOS(cachedCashier);
+        } else {
+            document.getElementById('lockScreenOverlay').style.display = 'flex';
+            document.getElementById('lock_username').focus();
+        }
+    } else {
+        document.getElementById('lockScreenOverlay').style.display = 'flex';
+    }
+});
+
+
+async function submitLockLogin() {
+    const usernameEl = document.getElementById('lock_username');
+    const pinEl = document.getElementById('lock_pin');
+    const errorEl = document.getElementById('lock_error');
+    
+    if (!usernameEl || !pinEl || !errorEl) {
+        console.error("Lock screen elements missing from DOM.");
+        return;
+    }
+
+    const username = usernameEl.value.trim();
+    const pin = pinEl.value.trim();
+    
+    if (!username || !pin) {
+        errorEl.textContent = 'Please enter both Username and PIN.';
+        errorEl.style.display = 'block';
+        return;
+    }
+
+    errorEl.style.display = 'none';
+    
+    try {
+        // 1. TRY NETWORK LOGIN
+        const res = await fetch('/epa_shop/pos/api/cashier-login/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+            body: JSON.stringify({ username, pin })
+        });
+        
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        
+        if (data.success) {
+            const cashier = data.cashier;
+            
+            let branchId = null;
+            const branchEl = document.getElementById('branchSelect');
+            if (branchEl) {
+                branchId = branchEl.value;
+            }
+
+            // SAVE TO LOCAL INDEXEDDB FOR OFFLINE USE
+            if (window.OfflineOutbox && typeof window.OfflineOutbox.registerCashier === 'function') {
+                try {
+                    await window.OfflineOutbox.registerCashier({
+                        user_id: cashier.id,
+                        name: cashier.name,
+                        pin: pin, // Pass raw pin, it gets hashed
+                        role: cashier.role,
+                        branch_id: branchId
+                    });
+                    console.log(`[POS] Cached cashier ${cashier.name} for offline login.`);
+                } catch (cacheErr) {
+                    console.warn('Could not cache cashier offline:', cacheErr);
+                }
+            }
+            
+            unlockPOS(cashier);
+            usernameEl.value = '';
+            pinEl.value = '';
+            
+        } else {
+            errorEl.textContent = data.error || 'Invalid credentials.';
+            errorEl.style.display = 'block';
+        }
+    } catch (err) {
+        console.warn('Login network error, trying offline verification...', err);
+        
+        // 2. FALLBACK TO OFFLINE VERIFICATION
+        if (window.OfflineOutbox && typeof window.OfflineOutbox.verifyPin === 'function') {
+            try {
+                // Verify ONLY by PIN. 
+                const localCashier = await window.OfflineOutbox.verifyPin(pin);
+                
+                if (localCashier) {
+                    // We found a matching PIN. We relax the username check 
+                    // so you can type "jane@gmail.com" even if the cached name is "Jane Doe".
+                    unlockPOS(localCashier);
+                    usernameEl.value = '';
+                    pinEl.value = '';
+                } else {
+                    errorEl.textContent = 'Offline: Invalid PIN. (Have you logged in online at least once on this device?)';
+                    errorEl.style.display = 'block';
+                }
+            } catch (offlineErr) {
+                console.error('Offline verification error:', offlineErr);
+                errorEl.textContent = 'Offline: Failed to read local database.';
+                errorEl.style.display = 'block';
+            }
+        } else {
+            errorEl.textContent = 'Network error and no offline cache available.';
+            errorEl.style.display = 'block';
+        }
+    }
+}
+
+
+// 3. Function to unlock the screen
+function unlockPOS(cashier) {
+    activeCashier = cashier;
+    document.getElementById('lockScreenOverlay').style.display = 'none';
+    document.getElementById('lock_username').value = '';
+    document.getElementById('lock_pin').value = '';
+    
+    showSuccessToast(`✅ Terminal unlocked by ${cashier.name}`);
+    document.getElementById('searchProducts').focus();
+}
+
+
+
+
+// 4. Handle "Enter" key inside the lock screen inputs
+const lockPinInput = document.getElementById('lock_pin');
+const lockUserInput = document.getElementById('lock_username');
+
+if (lockPinInput) {
+    lockPinInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') submitLockLogin();
+    });
+}
+
+if (lockUserInput) {
+    lockUserInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter' && lockPinInput) lockPinInput.focus();
+    });
+}
+
+
+async function lockTerminal() {
+    if (!REQUIRE_POS_PIN) {
+        if (confirm('Reload POS?')) window.location.reload();
+        return;
+    }
+    
+    if (window.OfflineOutbox && typeof window.OfflineOutbox.lockTerminal === 'function') {
+        await window.OfflineOutbox.lockTerminal();
+    }
+    
+    activeCashier = null;
+    newTicket(); 
+    document.getElementById('lockScreenOverlay').style.display = 'flex';
+    document.getElementById('lock_username').focus();
+}
+
+
 // ============================================
 // KEYBOARD SHORTCUTS
 // ============================================
@@ -2758,6 +4133,203 @@ document.getElementById('paymentModal').addEventListener('click', function (e) {
 document.getElementById('checkoutModal').addEventListener('click', function (e) { if (e.target === this) closeCheckoutModal(); });
 
 // ============================================
+// OFFLINE PRICE CHECKER
+// ============================================
+async function runPriceCheck() {
+    const queryInput = document.getElementById('pc_search_input');
+    const query = queryInput.value.trim();
+    const resultBox = document.getElementById('pc_results');
+    
+    if (!query) {
+        resultBox.innerHTML = '<div style="text-align: center; color: #888; margin-top: 20px;">Please enter a search term.</div>';
+        return;
+    }
+
+    resultBox.innerHTML = '<div style="text-align: center; color: #555; margin-top: 20px;"><i class="fas fa-spinner fa-spin"></i> Searching...</div>';
+
+    if (!window.OfflineOutbox) {
+        resultBox.innerHTML = '<div style="text-align: center; color: #cc0000; margin-top: 20px;">Offline engine not loaded. Refresh the page.</div>';
+        return;
+    }
+
+    try {
+        let matches = [];
+        let source = 'Network';
+
+        // 1. Try Network First (to get the most up-to-date price)
+        try {
+            const res = await fetch(`/epa_shop/pos/search/?q=${encodeURIComponent(query)}`);
+            if (res.ok) {
+                const data = await res.json();
+                if (data.products && data.products.length > 0) {
+                    matches = data.products;
+                }
+            }
+        } catch (netErr) {
+            console.warn("[PriceCheck] Network failed, falling back to local cache...");
+        }
+
+        // 2. Fallback to Local Cache if Network failed or returned nothing
+        if (matches.length === 0) {
+            source = 'Local Cache';
+            const cached = await window.OfflineOutbox.getCachedProducts();
+            
+            if (!cached || cached.length === 0) {
+                resultBox.innerHTML = '<div style="text-align: center; color: #cc0000; margin-top: 20px;">No offline products found. Please sync while online first.</div>';
+                return;
+            }
+
+            const q = query.toLowerCase();
+            matches = cached.filter(p => 
+                (p.name && p.name.toLowerCase().includes(q)) || 
+                (p.product_code && p.product_code.toLowerCase().includes(q)) ||
+                (p.brand && p.brand.toLowerCase().includes(q)) ||
+                (p.barcode && p.barcode.toLowerCase().includes(q)) ||
+                (p.units && Array.isArray(p.units) && p.units.some(u => u.identifier && u.identifier.toLowerCase().includes(q)))
+            );
+        }
+
+        // 3. Render the results
+        if (matches.length === 0) {
+            resultBox.innerHTML = `<div style="text-align: center; color: #cc0000; margin-top: 20px;">No products found for "${query}".</div>`;
+            return;
+        }
+
+        // Render a list of matches
+        const resultsHtml = matches.map(m => {
+            const img = m.image 
+                ? `<img src="${m.image}" style="width: 80px; height: 80px; object-fit: contain; border: 2px solid #ccc; border-radius: 8px;">` 
+                : `<div style="width: 80px; height: 80px; background: #eee; border: 2px solid #ccc; display: flex; align-items: center; justify-content: center; font-size: 30px; border-radius: 8px;">📦</div>`;
+            
+            return `
+                <div style="display: flex; gap: 15px; border: 2px solid #000; border-radius: 8px; padding: 15px; background: #f9f9f9; margin-bottom: 10px;">
+                    ${img}
+                    <div style="flex: 1;">
+                        <h3 style="margin: 0 0 5px 0; font-size: 15px;">${m.name}</h3>
+                        <div style="color: #666; font-size: 11px; margin-bottom: 8px;">
+                            Code: <b>${m.product_code}</b> | Stock: <b>${m.stock}</b>
+                        </div>
+                        <div style="display: flex; gap: 10px;">
+                            <div style="background: #fff; border: 2px solid #000; border-radius: 6px; padding: 5px 10px; flex: 1;">
+                                <div style="font-size: 9px; font-weight: 700; text-transform: uppercase; color: #555;">Selling Price</div>
+                                <div style="font-size: 16px; font-weight: 900;">KSh ${(m.price || 0).toFixed(2)}</div>
+                            </div>
+                            <div style="background: #fff; border: 2px solid #000; border-radius: 6px; padding: 5px 10px; flex: 1;">
+                                <div style="font-size: 9px; font-weight: 700; text-transform: uppercase; color: #555;">Best Price</div>
+                                <div style="font-size: 16px; font-weight: 900;">KSh ${(m.best_price || m.price || 0).toFixed(2)}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        resultBox.innerHTML = `
+            <div style="font-size: 10px; color: #666; margin-bottom: 8px; text-align: right;">
+                Source: <b>${source}</b> | Found: ${matches.length} result(s)
+            </div>
+            ${resultsHtml}
+        `;
+
+    } catch (err) {
+        console.error(err);
+        resultBox.innerHTML = `<div style="text-align: center; color: #cc0000; margin-top: 20px;">Error: ${err.message}</div>`;
+    }
+}
+
+// Auto-run price check on Enter key
+const pcInput = document.getElementById('pc_search_input');
+if (pcInput) {
+    pcInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Enter') { 
+            e.preventDefault(); 
+            runPriceCheck(); 
+        }
+    });
+}
+
+
+// ============================================
+// PENDING SYNC TAB LOGIC
+// ============================================
+async function loadPendingSync() {
+    const tbody = document.getElementById('pendingSyncBody');
+    if (!tbody) return;
+    
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 20px; color: #888;">Loading...</td></tr>';
+
+    if (!window.OfflineOutbox || !window.OfflineOutbox.db) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 20px; color: #cc0000;">Offline DB not initialized. Refresh the page.</td></tr>';
+        return;
+    }
+
+    try {
+        const db = window.OfflineOutbox.db;
+        const sales = await db.outbox.orderBy('created_at').reverse().toArray();
+
+        if (sales.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 20px; color: #009900;"><i class="fas fa-check-circle"></i> No pending records found. Everything is synced!</td></tr>';
+            return;
+        }
+
+        tbody.innerHTML = sales.map(sale => {
+            const statusBadge = sale.status === 'pending' ? '<span class="badge bg-warning text-dark">Pending</span>'
+                             : sale.status === 'synced'  ? '<span class="badge bg-success">Synced</span>'
+                             : `<span class="badge bg-danger">Failed</span>`;
+            
+            const date = new Date(sale.created_at).toLocaleString();
+            const customer = (sale.payload && sale.payload.customer_name) || 'Walk-in Customer';
+            const recordType = sale.type === 'order'
+                ? '<span class="badge bg-info text-dark">Order</span>'
+                : '<span class="badge bg-primary">Sale</span>';
+            const total = Number(((sale.payload && sale.payload.items) || []).reduce(
+                (s,i) => s + (Number(i.price) * Number(i.quantity)), 0
+            )).toLocaleString('en-KE',{minimumFractionDigits:2});
+
+            let actions = '';
+            if(sale.status === 'synced'){
+                actions = `<button class="btn-3d" style="height: 24px; font-size: 10px; background: #000080; color: #fff;" onclick="openReceiptModal(${sale.server_sale_id})">Receipt</button>`;
+            } else if(sale.status === 'failed'){
+                actions = `<button class="btn-3d" style="height: 24px; font-size: 10px; background: #cc0000; color: #fff;" onclick="deleteRecord(${sale.id})">Delete</button>`;
+            } else {
+                actions = `<button class="btn-3d" style="height: 24px; font-size: 10px; background: #009900; color: #fff;" onclick="forceSyncAll()">Sync</button>`;
+            }
+
+            return `<tr style="border-bottom: 1px solid #eee;">
+                <td style="padding: 8px; font-family: monospace; font-weight: 700;">${sale.local_receipt_number}</td>
+                <td style="padding: 8px;">${recordType}</td>
+                <td style="padding: 8px;">${date}</td>
+                <td style="padding: 8px;">${customer}</td>
+                <td style="padding: 8px; text-align: right; font-weight: 700;">KSh ${total}</td>
+                <td style="padding: 8px; text-align: center;">${statusBadge}</td>
+                <td style="padding: 8px; text-align: center;"><div style="display: flex; gap: 4px; justify-content: center;">${actions}</div></td>
+            </tr>`;
+        }).join('');
+    } catch (err) {
+        console.error(err);
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; padding: 20px; color: #cc0000;">Error: ${err.message}</td></tr>`;
+    }
+}
+
+async function forceSyncAll() {
+    if (!navigator.onLine) { alert("You are currently offline. Please connect to the internet to sync."); return; }
+    if (window.OfflineOutbox) { 
+        await window.OfflineOutbox.flushOutbox(); 
+        loadPendingSync(); 
+    }
+}
+
+async function deleteRecord(id) {
+    if (!confirm("Are you sure you want to delete this local record? If it is not synced, the sale will be lost permanently.")) return;
+    try {
+        const db = window.OfflineOutbox.db;
+        await db.outbox.delete(Number(id));
+        loadPendingSync();
+    } catch (err) { alert("Error deleting record: " + err.message); }
+}
+
+
+// ============================================
 // BOOT
 // ============================================
 document.addEventListener('DOMContentLoaded', function () {
@@ -2776,6 +4348,92 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 });
 
+
+// ============================================
+// FINAL AUTOFILL KILLER
+// ============================================
+(function killAutofill() {
+    const searchBox = document.getElementById('searchProducts');
+    if (!searchBox) return;
+
+    // 1. Function to check if the box has an email in it
+    const checkAndClear = () => {
+        const val = searchBox.value.trim();
+        // If it has an '@' symbol, it's the email. Wipe it.
+        if (val.includes('@')) {
+            searchBox.value = '';
+            // Also hide any results that might have appeared from the email
+            const resultsBox = document.getElementById('barcodeResults');
+            if (resultsBox) {
+                resultsBox.classList.remove('active');
+                resultsBox.innerHTML = '';
+            }
+        }
+    };
+
+    // 2. Watch the box for ANY changes
+    const observer = new MutationObserver(checkAndClear);
+    observer.observe(searchBox, { 
+        attributes: true, 
+        attributeFilter: ['value'] 
+    });
+
+    // 3. Also listen for input events (in case the browser types it in)
+    searchBox.addEventListener('input', checkAndClear);
+
+    // 4. Check on page load
+    window.addEventListener('load', () => {
+        setTimeout(checkAndClear, 100);  // Wait 100ms for browser to fill
+        setTimeout(checkAndClear, 500);  // Wait 500ms for slow browsers
+        setTimeout(checkAndClear, 1000); // Final check after 1 second
+    });
+
+    // 5. Check whenever the user clicks into the box
+    searchBox.addEventListener('focus', () => {
+        setTimeout(checkAndClear, 10);
+    });
+})();
+
+
 </script>
 
-{% endblock %}
+</body>
+
+<!-- ============================================ -->
+<!-- LOCK SCREEN OVERLAY                          -->
+<!-- ============================================ -->
+<div id="lockScreenOverlay" style="position: fixed; inset: 0; background: #2c3e50; z-index: 99999; display: flex; align-items: center; justify-content: center; flex-direction: column;">
+    
+    <!-- Company Logo / Name -->
+    <div style="text-align: center; margin-bottom: 30px;">
+        {% if site_logo_url %}
+            <img src="{{ site_logo_url }}" style="max-height: 80px; margin-bottom: 15px;">
+        {% else %}
+            <i class="fas fa-store" style="font-size: 50px; color: #87CEEB; margin-bottom: 15px;"></i>
+        {% endif %}
+        <h2 style="color: #fff; margin: 0; font-size: 24px; font-weight: 900; letter-spacing: 1px;">{{ company.name }}</h2>
+        <p style="color: #aaa; margin-top: 5px;">Terminal Locked</p>
+    </div>
+
+    <!-- Login Box -->
+    <div style="background: #d4d0c8; padding: 25px; border: 3px solid #fff; border-radius: 8px; width: 100%; max-width: 380px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
+        
+        <div style="margin-bottom: 15px;">
+            <label style="display: block; font-weight: 700; font-size: 12px; margin-bottom: 5px;">Cashier Username</label>
+            <input type="text" id="lock_username" class="pos-input full" placeholder="e.g. jane" style="height: 40px; font-size: 16px;" autocomplete="off">
+        </div>
+        
+        <div style="margin-bottom: 20px;">
+            <label style="display: block; font-weight: 700; font-size: 12px; margin-bottom: 5px;">PIN Code</label>
+            <input type="password" id="lock_pin" class="pos-input full" placeholder="••••" style="height: 40px; font-size: 24px; letter-spacing: 5px; text-align: center;" autocomplete="off" inputmode="numeric" pattern="[0-9]*">
+        </div>
+
+        <div id="lock_error" style="display: none; background: #f8d7da; color: #721c24; border: 2px solid #cc0000; padding: 8px; font-size: 12px; margin-bottom: 15px; text-align: center; font-weight: 700;"></div>
+
+        <button onclick="submitLockLogin()" class="btn-3d" style="width: 100%; height: 45px; font-size: 16px; background: #009900; color: #fff; border-color: #66ff66 #003300 #003300 #66ff66;">
+            <i class="fas fa-unlock"></i> UNLOCK TERMINAL
+        </button>
+    </div>
+</div>
+
+</html>
