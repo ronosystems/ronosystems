@@ -682,7 +682,7 @@ def pos_search_imei(request):
             return JsonResponse({'error': 'No company assigned'}, status=400)
 
         search_term = request.GET.get('q', '').strip()
-        if len(search_term) < 3:
+        if len(search_term) < 1:
             return JsonResponse({'units': []})
 
         if is_viewing_company:
