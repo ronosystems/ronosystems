@@ -96,6 +96,9 @@ urlpatterns = [
     path('pos/api/pending-sales/', pos_views.pos_pending_sales, name='pos_pending_sales'),
     path('pos/api/company-sales/', pos_views.pos_company_sales_history, name='pos_company_sales_history'),
     path('api/customers/', pos_views.pos_customer_list, name='pos_customer_list'),
+    path('pos/api/preload-cashiers/', pos_views.pos_preload_cashiers, name='pos_preload_cashiers'),
+    path('api/today-orders/', pos_views.pos_today_orders, name='pos_today_orders'),
+    path('api/pending-orders/', pos_views.pos_pending_orders, name='pos_pending_orders'),
 
 
 

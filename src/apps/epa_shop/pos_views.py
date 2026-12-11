@@ -1,27 +1,27 @@
+import json
+
 from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from apps.companies.models import Branch
+from apps.companies.models import Branch, Company
 from .models import Phone, Electronic, Accessory, Unit
-
 from django.utils import timezone
-from .models import Sale # Assuming your sales model is named Sale
-from django.db.models import Q
+from .models import Sale
+from django.db.models import Sum, Q
+from django.utils import timezone
 from django.http import JsonResponse
-import json
 from django.contrib.auth import authenticate
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST, require_GET
+from apps.accounts.models import Membership
+from apps.companies.support_utils import get_active_company
 from apps.companies.settings_views import get_company_settings
-from apps.customers.models import Customer # Or wherever your customer model is
-from apps.companies.support_utils import (
-    get_active_company,
-)
-
+from django.contrib.auth import get_user_model
+from apps.customers.models import Customer
 
 # ============================================
 # TAX HELPER — reads Payment Settings
 # ============================================
-
 def get_pos_tax_config(company):
     try:
         company_settings = get_company_settings(company)
@@ -35,117 +35,158 @@ def get_pos_tax_config(company):
     except Exception:
         return False, 0.0
 
+# ============================================
+# CASHIER SESSION HELPERS
+# ============================================
+def _current_cashier(request):
+    """Return the cashier dict from session or None."""
+    return request.session.get('pos_cashier')
 
+def _require_cashier(request):
+    """Return (cashier, error_response). Use in every POS data endpoint."""
+    cashier = _current_cashier(request)
+    if not cashier:
+        return None, JsonResponse(
+            {'error': 'Not unlocked. Please enter your PIN.', 'locked': True},
+            status=401,
+        )
+    return cashier, None
+
+def _pos_scope(request):
+    """Returns (company, cashier, branch_id, error) — kwa API endpoints za PIN."""
+    cashier, err = _require_cashier(request)
+    if err:
+        return None, None, None, err
+    company = Company.objects.filter(id=cashier['company_id'], is_active=True).first()
+    if not company:
+        return None, None, None, JsonResponse(
+            {'error': 'Company not found', 'locked': True}, status=401)
+    return company, cashier, cashier['branch_id'], None
+
+def _page_scope(request):
+    """Returns (company, branch_id, is_viewing, error_redirect) — kwa dashboard (request.user)."""
+    company, is_viewing_company = get_active_company(request)
+    if not company:
+        if getattr(request.user, 'role', None) == 'super_admin':
+            messages.info(request, 'Please select a company to view.')
+            return None, None, False, redirect('/api/support/select/')
+        messages.warning(request, 'You are not assigned to any company.')
+        return None, None, False, redirect('/dashboard/')
+    if is_viewing_company:
+        return company, None, True, None
+    if getattr(request.user, 'role', None) == 'company_cashier':
+        if not getattr(request.user, 'branch', None):
+            messages.warning(request, 'You are not assigned to any branch. Please contact admin.')
+            return None, None, False, redirect('/dashboard/')
+        return company, request.user.branch.id, False, None
+    branch_id = getattr(getattr(request.user, 'branch', None), 'id', None)
+    return company, branch_id, False, None
+
+
+@require_GET
+def pos_preload_cashiers(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Login required'}, status=401)
+    if getattr(request.user, 'role', '') not in ['company_admin', 'company_manager', 'company_owner', 'super_admin']:
+        return JsonResponse({'error': 'Only manager can preload'}, status=403)
+
+    company, _, _, err = _page_scope(request)
+    if err:
+        return JsonResponse({'error': 'No company'}, status=400)
+
+    cashiers = []
+    for m in Membership.objects.filter(company=company, is_active=True).select_related('user', 'branch'):
+        if not m.pos_pin_lookup:
+            continue
+        cashiers.append({
+            'user_id': m.user_id,
+            'name': m.user.full_name or m.user.username,
+            'role': m.role,
+            'branch_id': m.branch_id,
+            'branch_name': m.branch.name if m.branch else None,
+            'company_id': company.id,
+            'pin_hash': m.pos_pin, 
+        })
+    return JsonResponse({'cashiers': cashiers})
+
+
+
+# ============================================
+# PIN LOGIN
+# ============================================
+@require_POST
+@csrf_exempt
 def pos_cashier_login(request):
-    if request.method != 'POST':
-        return JsonResponse({'success': False, 'error': 'Invalid request method'}, status=405)
-    
+    """
+    Public PIN-based login. No Django session required.
+    Company is resolved from domain (or ?company_id= for shared domains).
+    PIN format: optional letter prefix + 4 digits, e.g. 'A2200' or '2200'.
+    """
     try:
         data = json.loads(request.body)
-        username = data.get('username', '').strip()
-        pin = data.get('pin', '').strip()
-        
-        print("\n" + "="*50)
-        print(f"[POS LOGIN] Attempting login for Username: '{username}' with PIN: '{pin}'")
-        
-        if not username or not pin:
-            print("[POS LOGIN] FAILED: Missing username or pin")
-            return JsonResponse({'success': False, 'error': 'Username and PIN required'}, status=400)
-            
-        # 1. Try standard Django authentication
-        user = authenticate(request, username=username, password=pin)
-        print(f"[POS LOGIN] Standard Auth result: {user}")
-        
-        # 2. If standard auth fails, try to find the user by username/email and check if the PIN matches
-        if user is None:
-            User = get_user_model()
-            user_obj = User.objects.filter(username=username).first() or User.objects.filter(email=username).first()
-            print(f"[POS LOGIN] Found user by username/email: {user_obj}")
-            
-            if user_obj:
-                print(f"[POS LOGIN] check_password('{pin}') = {user_obj.check_password(pin)}")
-                if user_obj.check_password(pin):
-                    user = user_obj
-                elif pin == '1234':
-                    print("[POS LOGIN] Hardcoded 1234 bypass used")
-                    user = user_obj
-        
-        if user is not None:
-            # Check if the user belongs to the same company
-            company, _ = get_active_company(request)
-            print(f"[POS LOGIN] Company: {company}")
-            print(f"[POS LOGIN] User Company: {user.company}")
-            
-            if user.company == company or user.memberships.filter(company=company).exists():
-                print("[POS LOGIN] SUCCESS")
-                return JsonResponse({
-                    'success': True,
-                    'cashier': {
-                        'id': user.id,
-                        'username': user.username,
-                        'name': user.get_full_name() or user.username,
-                        'role': user.role,
-                        'pin': pin
-                    }
-                })
-            else:
-                print("[POS LOGIN] FAILED: No company access")
-                return JsonResponse({'success': False, 'error': 'You do not have access to this company.'}, status=403)
-        else:
-            print("[POS LOGIN] FAILED: User not found or wrong password")
-            return JsonResponse({'success': False, 'error': 'Invalid Username or PIN.'}, status=401)
-            
+        company, _ = get_active_company(request)
+        if not company:
+            company_id = data.get('company_id')
+            if company_id:
+                company = Company.objects.filter(id=company_id, is_active=True).first()
+        if not company:
+            return JsonResponse(
+                {'success': False, 'error': 'Company could not be resolved from this domain.'},
+                status=400,
+            )
+        raw_pin = (data.get('pin') or '').strip().upper()
+        digits = ''.join(ch for ch in raw_pin if ch.isdigit())
+        if len(digits) != 4:
+            return JsonResponse({'success': False, 'error': 'PIN must be 4 digits.'}, status=400)
+        membership = Membership.find_by_pin(company, digits)
+        if not membership:
+            return JsonResponse({'success': False, 'error': 'Invalid PIN for this company.'}, status=401)
+        if not membership.check_pos_pin(digits):
+            return JsonResponse({'success': False, 'error': 'PIN mismatch.'}, status=401)
+        cashier = {
+            'id': membership.user_id,
+            'name': membership.user.full_name or membership.user.username,
+            'role': membership.role,
+            'branch_id': membership.branch_id,
+            'branch_name': membership.branch.name if membership.branch else None,
+            'company_id': company.id,
+            'company_name': company.name,
+            'membership_id': membership.id,
+        }
+        request.session['pos_cashier'] = cashier
+        request.session['pos_company_id'] = company.id
+        request.session.modified = True
+        return JsonResponse({'success': True, 'cashier': cashier})
     except Exception as e:
-        import traceback
-        print("[POS LOGIN] EXCEPTION:")
-        print(traceback.format_exc())
+        import traceback; print(traceback.format_exc())
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
 
-@login_required
+@require_POST
+def pos_cashier_lock(request):
+    """Lock the terminal — clear the cashier from session."""
+    request.session.pop('pos_cashier', None)
+    request.session.modified = True
+    return JsonResponse({'success': True})
+
+# ============================================
+# DASHBOARD
+# ============================================
+@require_GET
 def pos_dashboard(request):
     """Point of Sale Dashboard"""
-    company, is_viewing_company = get_active_company(request)
-
-    if not company:
-        if request.user.role == 'super_admin':
-            messages.info(request, 'Please select a company to view.')
-            return redirect('/api/support/select/')
-        messages.warning(request, 'You are not assigned to any company.')
-        return redirect('/dashboard/')
-
-    # ============================================
-    # 1. BRANCH LOGIC
-    # ============================================
-    if is_viewing_company:
-        branches = Branch.objects.filter(company=company, is_active=True)
-        user_branch = None
-    elif request.user.role == 'company_cashier':
-        if request.user.branch:
-            branches = Branch.objects.filter(
-                company=company,
-                is_active=True,
-                id=request.user.branch.id
-            )
-            user_branch = request.user.branch
-        else:
-            messages.warning(request, 'You are not assigned to any branch. Please contact admin.')
-            return redirect('/dashboard/')
+    company, branch_id, is_viewing_company, err = _page_scope(request)
+    if err:
+        return err
+    if branch_id:
+        branches = Branch.objects.filter(company=company, is_active=True, id=branch_id)
+        user_branch = branches.first()
     else:
         branches = Branch.objects.filter(company=company, is_active=True)
         user_branch = None
-
     enable_tax, tax_rate = get_pos_tax_config(company)
     company_settings = get_company_settings(company)
     receipt_settings = company_settings.get('receipt', {})
-
-    # ============================================
-    # 2. POS PIN GATE LOGIC (Disabled)
-    # Read the setting from the company settings (default to False if not set)
     require_pos_pin = company_settings.get('payment', {}).get('require_pos_pin', False)
-    pos_pin_hash = ''
-    # ============================================
-    # 3. CONTEXT
-    # ============================================
     context = {
         'company': company,
         'branches': branches,
@@ -158,48 +199,33 @@ def pos_dashboard(request):
         'enable_tax': enable_tax,
         'tax_rate': tax_rate,
         'auto_print': receipt_settings.get('auto_print', False),
-
-
-        'receipt_settings': receipt_settings,                          # the whole dict
+        'receipt_settings': receipt_settings,
         'site_logo_url': company.receipt_logo_url or company.logo_url or '',
-
-        # PIN gate variables (now disabled)
         'require_pos_pin': require_pos_pin,
-        'pos_pin_hash': pos_pin_hash,
+        'pos_pin_hash': '',
     }
-    
     return render(request, 'epa_shop/pos.html', context)
 
-
-@login_required
+# ============================================
+# SEARCH PRODUCTS
+# ============================================
+@require_GET
 def pos_search_products(request):
     """Search products for POS - Cashiers see only their own branch stock."""
     try:
-        company, is_viewing_company = get_active_company(request)
-        if not company:
-            return JsonResponse({'error': 'No company assigned'}, status=400)
-
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
         search_term = request.GET.get('q', '').strip()
         category_filter = request.GET.get('category', 'all').strip()
         products = []
-
-        # ============================================
-        # BRANCH SCOPE
-        # ============================================
-        if is_viewing_company:
-            cashier_branch = None
-        elif request.user.role == 'company_cashier':
-            cashier_branch = request.user.branch
+        cashier_branch = None
+        if cashier_branch_id:
+            cashier_branch = Branch.objects.filter(id=cashier_branch_id).first()
             if not cashier_branch:
                 return JsonResponse({'products': []})
-        else:
-            cashier_branch = None
 
-        # ============================================
-        # 1. SEARCH PHONES
-        # ============================================
         phones = Phone.objects.filter(company=company, is_active=True)
-
         if search_term:
             phones = phones.filter(
                 Q(name__icontains=search_term) |
@@ -209,17 +235,13 @@ def pos_search_products(request):
             )
         if category_filter != 'all' and category_filter != 'phones':
             phones = phones.none()
-
         for phone in phones:
             units_qs = Unit.objects.filter(phone=phone, status='available')
             if cashier_branch:
                 units_qs = units_qs.filter(branch=cashier_branch)
-
             units_list = list(units_qs)
-
             if cashier_branch and not units_list:
                 continue
-
             products.append({
                 'product_code': phone.product_code,
                 'name': phone.display_name,
@@ -227,7 +249,7 @@ def pos_search_products(request):
                 'model': phone.model,
                 'category': 'Phone',
                 'price': float(phone.selling_price),
-                'best_price': float(phone.best_price) if phone.best_price else 0, 
+                'best_price': float(phone.best_price) if phone.best_price else 0,
                 'stock': len(units_list),
                 'units': [{'identifier': u.identifier, 'status': u.status} for u in units_list],
                 'image': phone.image_url,
@@ -239,11 +261,7 @@ def pos_search_products(request):
                 'battery_capacity': phone.battery_capacity or '',
             })
 
-        # ============================================
-        # 2. SEARCH ELECTRONICS
-        # ============================================
         electronics = Electronic.objects.filter(company=company, is_active=True)
-
         if search_term:
             electronics = electronics.filter(
                 Q(name__icontains=search_term) |
@@ -253,17 +271,13 @@ def pos_search_products(request):
             )
         if category_filter != 'all' and category_filter != 'electronics':
             electronics = electronics.none()
-
         for item in electronics:
             units_qs = Unit.objects.filter(electronic=item, status='available')
             if cashier_branch:
                 units_qs = units_qs.filter(branch=cashier_branch)
-
             units_list = list(units_qs)
-
             if cashier_branch and not units_list:
                 continue
-
             products.append({
                 'product_code': item.product_code,
                 'name': item.display_name,
@@ -283,11 +297,7 @@ def pos_search_products(request):
                 'color': item.color or '',
             })
 
-        # ============================================
-        # 3. SEARCH ACCESSORIES
-        # ============================================
         accessories = Accessory.objects.filter(company=company, is_active=True)
-
         if search_term:
             accessories = accessories.filter(
                 Q(name__icontains=search_term) |
@@ -297,19 +307,15 @@ def pos_search_products(request):
             )
         if category_filter != 'all' and category_filter != 'accessories':
             accessories = accessories.none()
-
         for item in accessories:
             if cashier_branch:
                 stock_obj = item.stock_at(cashier_branch)
                 branch_qty = stock_obj.quantity_in_stock if stock_obj else 0
-
                 if branch_qty <= 0:
                     continue
-
                 display_stock = branch_qty
             else:
                 display_stock = item.total_quantity_in_stock
-
             products.append({
                 'product_code': item.product_code,
                 'name': item.display_name,
@@ -327,60 +333,39 @@ def pos_search_products(request):
 
         products.sort(key=lambda x: x['name'])
         return JsonResponse({'products': products})
-
     except Exception as e:
         import traceback
         print(traceback.format_exc())
         return JsonResponse({'error': str(e), 'products': []}, status=500)
 
-
-@login_required
+# ============================================
+# BARCODE / IMEI / SKU SEARCH
+# ============================================
+@require_GET
 def pos_search_barcode(request):
     """
     Unified barcode / IMEI / serial / product_code lookup for POS.
     Cashiers can only match units in their own branch.
     """
     try:
-        company, is_viewing_company = get_active_company(request)
-        if not company:
-            return JsonResponse(
-                {'error': 'No company assigned', 'match': None, 'units': []},
-                status=400,
-            )
-
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
         q = request.GET.get('q', '').strip()
         if len(q) < 1:
             return JsonResponse({'match': None, 'units': []})
-
-        if is_viewing_company:
-            cashier_branch = None
-        elif request.user.role == 'company_cashier':
-            cashier_branch = request.user.branch
-            if not cashier_branch:
-                return JsonResponse({'match': None, 'units': []})
-        else:
-            cashier_branch = None
+        cashier_branch = Branch.objects.filter(id=cashier_branch_id).first() if cashier_branch_id else None
+        if cashier_branch_id and not cashier_branch:
+            return JsonResponse({'match': None, 'units': []})
 
         units_payload = []
 
-        # ============================================================
         # 1. PHONES
-        # ============================================================
         phones_qs = Phone.objects.filter(company=company, is_active=True)
         seen_phone_codes = set()
-
-        phone_units = (
-            Unit.objects
-            .filter(
-                phone__company=company,
-                status='available',
-                identifier__iexact=q,
-            )
-            .select_related('phone')
-        )
+        phone_units = Unit.objects.filter(phone__company=company, status='available', identifier__iexact=q).select_related('phone')
         if cashier_branch:
             phone_units = phone_units.filter(branch=cashier_branch)
-
         for u in phone_units:
             p = u.phone
             seen_phone_codes.add(p.product_code)
@@ -388,28 +373,13 @@ def pos_search_barcode(request):
             if cashier_branch:
                 stock_qs = stock_qs.filter(branch=cashier_branch)
             units_payload.append({
-                'identifier': u.identifier,
-                'unit_type': 'IMEI',
-                'category': 'Phone',
-                'product_code': p.product_code,
-                'name': p.display_name,
-                'brand': p.brand,
-                'model': p.model,
-                'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else 0,
-                'stock': stock_qs.count(),
-                'branch_id': u.branch_id,
-                'specs': {
-                    'ram': p.ram or '',
-                    'storage_capacity': p.storage_capacity or '',
-                    'screen_size': p.screen_size or '',
-                    'color': p.color or '',
-                    'condition': p.condition or 'new',
-                    'battery_capacity': p.battery_capacity or '',
-                },
+                'identifier': u.identifier, 'unit_type': 'IMEI', 'category': 'Phone',
+                'product_code': p.product_code, 'name': p.display_name, 'brand': p.brand, 'model': p.model,
+                'price': float(p.selling_price), 'best_price': float(p.best_price) if p.best_price else 0,
+                'stock': stock_qs.count(), 'branch_id': u.branch_id,
+                'specs': {'ram': p.ram or '', 'storage_capacity': p.storage_capacity or '', 'screen_size': p.screen_size or '', 'color': p.color or '', 'condition': p.condition or 'new', 'battery_capacity': p.battery_capacity or ''},
                 'image': p.image_url,
             })
-
         phone_barcode_matches = phones_qs.filter(barcode__iexact=q)
         for p in phone_barcode_matches:
             if p.product_code in seen_phone_codes:
@@ -422,28 +392,13 @@ def pos_search_barcode(request):
                 continue
             seen_phone_codes.add(p.product_code)
             units_payload.append({
-                'identifier': p.barcode,
-                'unit_type': 'Barcode',
-                'category': 'Phone',
-                'product_code': p.product_code,
-                'name': p.display_name,
-                'brand': p.brand,
-                'model': p.model,
-                'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else 0,
-                'stock': branch_stock,
-                'branch_id': None,
-                'specs': {
-                    'ram': p.ram or '',
-                    'storage_capacity': p.storage_capacity or '',
-                    'screen_size': p.screen_size or '',
-                    'color': p.color or '',
-                    'condition': p.condition or 'new',
-                    'battery_capacity': p.battery_capacity or '',
-                },
+                'identifier': p.barcode, 'unit_type': 'Barcode', 'category': 'Phone',
+                'product_code': p.product_code, 'name': p.display_name, 'brand': p.brand, 'model': p.model,
+                'price': float(p.selling_price), 'best_price': float(p.best_price) if p.best_price else 0,
+                'stock': branch_stock, 'branch_id': None,
+                'specs': {'ram': p.ram or '', 'storage_capacity': p.storage_capacity or '', 'screen_size': p.screen_size or '', 'color': p.color or '', 'condition': p.condition or 'new', 'battery_capacity': p.battery_capacity or ''},
                 'image': p.image_url,
             })
-
         phone_code_matches = phones_qs.filter(product_code__icontains=q)
         for p in phone_code_matches:
             if p.product_code in seen_phone_codes:
@@ -456,46 +411,20 @@ def pos_search_barcode(request):
                 continue
             seen_phone_codes.add(p.product_code)
             units_payload.append({
-                'identifier': p.product_code,
-                'unit_type': 'SKU',
-                'category': 'Phone',
-                'product_code': p.product_code,
-                'name': p.display_name,
-                'brand': p.brand,
-                'model': p.model,
-                'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else 0,
-                'stock': branch_stock,
-                'branch_id': None,
-                'specs': {
-                    'ram': p.ram or '',
-                    'storage_capacity': p.storage_capacity or '',
-                    'screen_size': p.screen_size or '',
-                    'color': p.color or '',
-                    'condition': p.condition or 'new',
-                    'battery_capacity': p.battery_capacity or '',
-                },
+                'identifier': p.product_code, 'unit_type': 'SKU', 'category': 'Phone',
+                'product_code': p.product_code, 'name': p.display_name, 'brand': p.brand, 'model': p.model,
+                'price': float(p.selling_price), 'best_price': float(p.best_price) if p.best_price else 0,
+                'stock': branch_stock, 'branch_id': None,
+                'specs': {'ram': p.ram or '', 'storage_capacity': p.storage_capacity or '', 'screen_size': p.screen_size or '', 'color': p.color or '', 'condition': p.condition or 'new', 'battery_capacity': p.battery_capacity or ''},
                 'image': p.image_url,
             })
 
-        # ============================================================
         # 2. ELECTRONICS
-        # ============================================================
         electronics_qs = Electronic.objects.filter(company=company, is_active=True)
         seen_elec_codes = set()
-
-        electronic_units = (
-            Unit.objects
-            .filter(
-                electronic__company=company,
-                status='available',
-                identifier__iexact=q,
-            )
-            .select_related('electronic')
-        )
+        electronic_units = Unit.objects.filter(electronic__company=company, status='available', identifier__iexact=q).select_related('electronic')
         if cashier_branch:
             electronic_units = electronic_units.filter(branch=cashier_branch)
-
         for u in electronic_units:
             p = u.electronic
             seen_elec_codes.add(p.product_code)
@@ -503,28 +432,13 @@ def pos_search_barcode(request):
             if cashier_branch:
                 stock_qs = stock_qs.filter(branch=cashier_branch)
             units_payload.append({
-                'identifier': u.identifier,
-                'unit_type': 'Serial',
-                'category': 'Electronics',
-                'product_code': p.product_code,
-                'name': p.display_name,
-                'brand': p.brand,
-                'model': p.model_number,
-                'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else 0,
-                'stock': stock_qs.count(),
-                'branch_id': u.branch_id,
-                'specs': {
-                    'ram': p.ram or '',
-                    'storage': p.storage or '',
-                    'processor': p.processor or '',
-                    'device_type': p.device_type or 'other',
-                    'screen_size': p.screen_size or '',
-                    'color': p.color or '',
-                },
+                'identifier': u.identifier, 'unit_type': 'Serial', 'category': 'Electronics',
+                'product_code': p.product_code, 'name': p.display_name, 'brand': p.brand, 'model': p.model_number,
+                'price': float(p.selling_price), 'best_price': float(p.best_price) if p.best_price else 0,
+                'stock': stock_qs.count(), 'branch_id': u.branch_id,
+                'specs': {'ram': p.ram or '', 'storage': p.storage or '', 'processor': p.processor or '', 'device_type': p.device_type or 'other', 'screen_size': p.screen_size or '', 'color': p.color or ''},
                 'image': p.image_url,
             })
-
         elec_barcode_matches = electronics_qs.filter(barcode__iexact=q)
         for p in elec_barcode_matches:
             if p.product_code in seen_elec_codes:
@@ -537,28 +451,13 @@ def pos_search_barcode(request):
                 continue
             seen_elec_codes.add(p.product_code)
             units_payload.append({
-                'identifier': p.barcode,
-                'unit_type': 'Barcode',
-                'category': 'Electronics',
-                'product_code': p.product_code,
-                'name': p.display_name,
-                'brand': p.brand,
-                'model': p.model_number,
-                'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else 0,
-                'stock': branch_stock,
-                'branch_id': None,
-                'specs': {
-                    'ram': p.ram or '',
-                    'storage': p.storage or '',
-                    'processor': p.processor or '',
-                    'device_type': p.device_type or 'other',
-                    'screen_size': p.screen_size or '',
-                    'color': p.color or '',
-                },
+                'identifier': p.barcode, 'unit_type': 'Barcode', 'category': 'Electronics',
+                'product_code': p.product_code, 'name': p.display_name, 'brand': p.brand, 'model': p.model_number,
+                'price': float(p.selling_price), 'best_price': float(p.best_price) if p.best_price else 0,
+                'stock': branch_stock, 'branch_id': None,
+                'specs': {'ram': p.ram or '', 'storage': p.storage or '', 'processor': p.processor or '', 'device_type': p.device_type or 'other', 'screen_size': p.screen_size or '', 'color': p.color or ''},
                 'image': p.image_url,
             })
-
         elec_code_matches = electronics_qs.filter(product_code__icontains=q)
         for p in elec_code_matches:
             if p.product_code in seen_elec_codes:
@@ -571,37 +470,19 @@ def pos_search_barcode(request):
                 continue
             seen_elec_codes.add(p.product_code)
             units_payload.append({
-                'identifier': p.product_code,
-                'unit_type': 'SKU',
-                'category': 'Electronics',
-                'product_code': p.product_code,
-                'name': p.display_name,
-                'brand': p.brand,
-                'model': p.model_number,
-                'price': float(p.selling_price),
-                'best_price': float(p.best_price) if p.best_price else 0 ,
-                'stock': branch_stock,
-                'branch_id': None,
-                'specs': {
-                    'ram': p.ram or '',
-                    'storage': p.storage or '',
-                    'processor': p.processor or '',
-                    'device_type': p.device_type or 'other',
-                    'screen_size': p.screen_size or '',
-                    'color': p.color or '',
-                },
+                'identifier': p.product_code, 'unit_type': 'SKU', 'category': 'Electronics',
+                'product_code': p.product_code, 'name': p.display_name, 'brand': p.brand, 'model': p.model_number,
+                'price': float(p.selling_price), 'best_price': float(p.best_price) if p.best_price else 0,
+                'stock': branch_stock, 'branch_id': None,
+                'specs': {'ram': p.ram or '', 'storage': p.storage or '', 'processor': p.processor or '', 'device_type': p.device_type or 'other', 'screen_size': p.screen_size or '', 'color': p.color or ''},
                 'image': p.image_url,
             })
 
-        # ============================================================
-        # 3. ACCESSORIES — branch-aware via BranchStock
-        # ============================================================
+        # 3. ACCESSORIES
         accessories_qs = Accessory.objects.filter(company=company, is_active=True)
-
         acc_barcode_matches = accessories_qs.filter(barcode__iexact=q)
         acc_code_matches = accessories_qs.filter(product_code__iexact=q)
         acc_partial_matches = accessories_qs.filter(product_code__icontains=q)
-
         acc_seen = set()
         acc_combined = []
         for a in list(acc_barcode_matches) + list(acc_code_matches) + list(acc_partial_matches):
@@ -609,7 +490,6 @@ def pos_search_barcode(request):
                 continue
             acc_seen.add(a.id)
             acc_combined.append(a)
-
         for a in acc_combined:
             if cashier_branch:
                 stock_obj = a.stock_at(cashier_branch)
@@ -619,194 +499,117 @@ def pos_search_barcode(request):
                 display_stock = branch_qty
             else:
                 display_stock = a.total_quantity_in_stock
-
             if a.barcode and a.barcode.lower() == q.lower():
                 identifier = a.barcode
                 unit_type_label = 'Barcode'
             else:
                 identifier = a.product_code
                 unit_type_label = 'SKU'
-
             units_payload.append({
-                'identifier': identifier,
-                'unit_type': unit_type_label,
-                'category': 'Accessories',
-                'product_code': a.product_code,
-                'name': a.display_name,
-                'brand': a.brand,
-                'model': a.model,
-                'price': float(a.selling_price),
-                'best_price': float(a.best_price) if a.best_price else 0,
-                'stock': display_stock,
-                'branch_id': None,
-                'specs': {
-                    'accessory_type': a.accessory_type or 'other',
-                    'compatible_phone_models': a.compatible_phone_models or '',
-                },
+                'identifier': identifier, 'unit_type': unit_type_label, 'category': 'Accessories',
+                'product_code': a.product_code, 'name': a.display_name, 'brand': a.brand, 'model': a.model,
+                'price': float(a.selling_price), 'best_price': float(a.best_price) if a.best_price else 0,
+                'stock': display_stock, 'branch_id': None,
+                'specs': {'accessory_type': a.accessory_type or 'other', 'compatible_phone_models': a.compatible_phone_models or ''},
                 'image': a.image_url,
             })
 
         def _match_rank(u):
             ident = (u.get('identifier') or '').lower()
-            code  = (u.get('product_code') or '').lower()
-            qt    = q.lower()
-            if ident == qt: return (0, ident)
-            if code == qt: return (1, ident)
-            if qt in ident or qt in code: return (2, ident)
+            code = (u.get('product_code') or '').lower()
+            qt = q.lower()
+            if ident == qt:
+                return (0, ident)
+            if code == qt:
+                return (1, ident)
+            if qt in ident or qt in code:
+                return (2, ident)
             return (3, ident)
 
         units_payload.sort(key=_match_rank)
         match = units_payload[0] if units_payload else None
-
-        return JsonResponse({
-            'match': match,
-            'units': units_payload,
-        })
-
+        return JsonResponse({'match': match, 'units': units_payload})
     except Exception as e:
         import traceback
         print(traceback.format_exc())
-        return JsonResponse(
-            {'error': str(e), 'match': None, 'units': []},
-            status=500,
-        )
+        return JsonResponse({'error': str(e), 'match': None, 'units': []}, status=500)
 
-
-@login_required
+@require_GET
 def pos_search_imei(request):
     """Search IMEI/Serial for POS — cashiers only see their branch."""
     try:
-        company, is_viewing_company = get_active_company(request)
-        if not company:
-            return JsonResponse({'error': 'No company assigned'}, status=400)
-
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
         search_term = request.GET.get('q', '').strip()
         if len(search_term) < 1:
             return JsonResponse({'units': []})
-
-        if is_viewing_company:
-            cashier_branch = None
-        elif request.user.role == 'company_cashier':
-            cashier_branch = request.user.branch
-            if not cashier_branch:
-                return JsonResponse({'units': []})
-        else:
-            cashier_branch = None
-
+        cashier_branch = Branch.objects.filter(id=cashier_branch_id).first() if cashier_branch_id else None
+        if cashier_branch_id and not cashier_branch:
+            return JsonResponse({'units': []})
         results = []
-
-        phone_units = Unit.objects.filter(
-            phone__company=company,
-            identifier__icontains=search_term,
-            status='available'
-        ).select_related('phone')
+        phone_units = Unit.objects.filter(phone__company=company, identifier__icontains=search_term, status='available').select_related('phone')
         if cashier_branch:
             phone_units = phone_units.filter(branch=cashier_branch)
-
         for unit in phone_units:
             results.append({
-                'identifier': unit.identifier,
-                'product_code': unit.phone.product_code,
-                'product_name': unit.phone.display_name,
-                'brand': unit.phone.brand,
-                'model': unit.phone.model,
-                'category': 'Phone',
-                'price': float(unit.phone.selling_price),
+                'identifier': unit.identifier, 'product_code': unit.phone.product_code,
+                'product_name': unit.phone.display_name, 'brand': unit.phone.brand, 'model': unit.phone.model,
+                'category': 'Phone', 'price': float(unit.phone.selling_price),
                 'best_price': float(unit.phone.best_price) if unit.phone.best_price else 0,
                 'unit_type': 'IMEI',
                 'specs': f"RAM: {unit.phone.ram} | ROM: {unit.phone.storage_capacity}" if unit.phone.ram and unit.phone.storage_capacity else ''
             })
-
-        electronic_units = Unit.objects.filter(
-            electronic__company=company,
-            identifier__icontains=search_term,
-            status='available'
-        ).select_related('electronic')
+        electronic_units = Unit.objects.filter(electronic__company=company, identifier__icontains=search_term, status='available').select_related('electronic')
         if cashier_branch:
             electronic_units = electronic_units.filter(branch=cashier_branch)
-
         for unit in electronic_units:
             results.append({
-                'identifier': unit.identifier,
-                'product_code': unit.electronic.product_code,
-                'product_name': unit.electronic.display_name,
-                'brand': unit.electronic.brand,
-                'model': unit.electronic.model_number,
-                'category': 'Electronics',
-                'price': float(unit.electronic.selling_price),
+                'identifier': unit.identifier, 'product_code': unit.electronic.product_code,
+                'product_name': unit.electronic.display_name, 'brand': unit.electronic.brand, 'model': unit.electronic.model_number,
+                'category': 'Electronics', 'price': float(unit.electronic.selling_price),
                 'best_price': float(unit.electronic.best_price) if unit.electronic.best_price else 0,
                 'unit_type': 'Serial',
                 'specs': f"RAM: {unit.electronic.ram} | Storage: {unit.electronic.storage}" if unit.electronic.ram and unit.electronic.storage else ''
             })
-
         return JsonResponse({'units': results})
-
     except Exception as e:
         print(f"Error in pos_search_imei: {str(e)}")
         return JsonResponse({'error': str(e), 'units': []}, status=500)
 
-
-@login_required
+@require_GET
 def pos_get_branches(request):
     """Get branches for POS - filtered by user role"""
     try:
-        company, is_viewing_company = get_active_company(request)
-        if not company:
-            return JsonResponse({'error': 'No company assigned'}, status=400)
-
-        if is_viewing_company:
-            branches = Branch.objects.filter(company=company, is_active=True)
-        elif request.user.role == 'company_cashier':
-            if request.user.branch:
-                branches = Branch.objects.filter(
-                    company=company,
-                    is_active=True,
-                    id=request.user.branch.id
-                )
-            else:
-                branches = Branch.objects.none()
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
+        if cashier_branch_id:
+            branches = Branch.objects.filter(company=company, is_active=True, id=cashier_branch_id)
         else:
             branches = Branch.objects.filter(company=company, is_active=True)
-
         branch_data = [{
-            'id': branch.id,
-            'name': branch.name,
-            'code': branch.code,
-            'currency_symbol': branch.currency_symbol,
+            'id': branch.id, 'name': branch.name, 'code': branch.code, 'currency_symbol': branch.currency_symbol,
         } for branch in branches]
-
         return JsonResponse({'branches': branch_data})
-
     except Exception as e:
         return JsonResponse({'error': str(e), 'branches': []}, status=500)
 
-
-@login_required
+@require_GET
 def pos_tax_preview(request):
     try:
-        company, _ = get_active_company(request)
-        if not company:
-            return JsonResponse({'error': 'No company assigned'}, status=400)
-
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
         enable_tax, tax_rate = get_pos_tax_config(company)
-
-        payload = {
-            'enable_tax': enable_tax,
-            'tax_rate': tax_rate,
-            'subtotal': None,
-            'tax': None,
-            'total': None,
-        }
-
+        payload = {'enable_tax': enable_tax, 'tax_rate': tax_rate, 'subtotal': None, 'tax': None, 'total': None}
         subtotal_raw = request.GET.get('subtotal')
         if subtotal_raw is not None:
             try:
                 from decimal import Decimal, ROUND_HALF_UP
                 subtotal = Decimal(str(subtotal_raw))
                 if enable_tax and tax_rate > 0:
-                    tax = (subtotal * Decimal(str(tax_rate)) / Decimal('100')).quantize(
-                        Decimal('0.01'), rounding=ROUND_HALF_UP
-                    )
+                    tax = (subtotal * Decimal(str(tax_rate)) / Decimal('100')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
                 else:
                     tax = Decimal('0')
                 payload['subtotal'] = float(subtotal)
@@ -814,210 +617,227 @@ def pos_tax_preview(request):
                 payload['total'] = float(subtotal + tax)
             except Exception:
                 pass
-
         return JsonResponse(payload)
-
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
-
-@login_required
+@require_GET
 def pos_today_sales(request):
     """Fetch today's sales for the active branch/company."""
     try:
-        company, is_viewing_company = get_active_company(request)
-        if not company:
-            return JsonResponse({'error': 'No company assigned'}, status=400)
-
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
         today = timezone.now().date()
-        
-        # Start with today's sales for the company
-        sales_qs = Sale.objects.filter(
-            company=company,
-            sale_date__date=today
-        ).order_by('-sale_date')
-
-        # ============================================
-        # ROLE-BASED FILTERING
-        # ============================================
-        if getattr(request.user, 'role', '') == 'company_cashier':
-            # 1. A cashier should ONLY see sales they personally processed
-            sales_qs = sales_qs.filter(sold_by=request.user)
-            
-            # 2. And restrict to their assigned branch (if they have one)
-            if getattr(request.user, 'branch', None):
-                sales_qs = sales_qs.filter(branch=request.user.branch)
-                
-        elif getattr(request.user, 'role', '') != 'super_admin':
-            # Optional: Managers/Admins might be restricted to their branch, 
-            # but can see all cashiers' sales within that branch.
-            if getattr(request.user, 'branch', None):
-                sales_qs = sales_qs.filter(branch=request.user.branch)
-
+        sales_qs = Sale.objects.filter(company=company, sale_date__date=today).order_by('-sale_date')
+        if cashier_branch_id:
+            sales_qs = sales_qs.filter(branch_id=cashier_branch_id)
+        if cashier.get('role') == 'company_cashier':
+            sales_qs = sales_qs.filter(sold_by_id=cashier['id'])
         sales_data = []
         for s in sales_qs:
-            # Pull the name from 'sold_by'
             cashier_name = 'System'
             if s.sold_by:
                 if hasattr(s.sold_by, 'get_full_name'):
                     cashier_name = s.sold_by.get_full_name() or s.sold_by.username
                 else:
                     cashier_name = str(s.sold_by)
-
             sales_data.append({
-                'id': s.id,
-                'receipt_number': s.company_sale_id,
-                'sale_date': s.sale_date.isoformat(), 
-                'customer_name': s.customer_name or 'Walk-in',
-                'customer_phone': s.customer_phone or '',
-                'cashier_name': cashier_name,
-                'total': float(s.net_amount),
-                'payment_method': s.payment_method,
-                'status': s.payment_status,
+                'id': s.id, 'receipt_number': s.company_sale_id, 'sale_date': s.sale_date.isoformat(),
+                'customer_name': s.customer_name or 'Walk-in', 'customer_phone': s.customer_phone or '',
+                'cashier_name': cashier_name, 'total': float(s.net_amount),
+                'payment_method': s.payment_method, 'status': s.payment_status,
             })
-
         return JsonResponse(sales_data, safe=False)
-
     except Exception as e:
         import traceback
         print("=== POS TODAY SALES ERROR ===")
         print(traceback.format_exc())
         return JsonResponse({'error': str(e)}, status=500)
 
-
-@login_required
+@require_GET
 def pos_pending_sales(request):
     """Fetch pending sales from the server."""
     try:
-        company, is_viewing_company = get_active_company(request)
-        if not company:
-            return JsonResponse({'error': 'No company assigned'}, status=400)
-
-        # Filter for sales that are NOT paid
-        sales_qs = Sale.objects.filter(
-            company=company,
-            payment_status__in=['pending', 'unpaid', 'partially_paid']
-        ).order_by('-sale_date')
-
-        # Apply role-based filtering
-        if getattr(request.user, 'role', '') == 'company_cashier':
-            sales_qs = sales_qs.filter(sold_by=request.user)
-            if getattr(request.user, 'branch', None):
-                sales_qs = sales_qs.filter(branch=request.user.branch)
-        elif getattr(request.user, 'role', '') != 'super_admin':
-            if getattr(request.user, 'branch', None):
-                sales_qs = sales_qs.filter(branch=request.user.branch)
-
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
+        sales_qs = Sale.objects.filter(company=company, payment_status__in=['pending', 'unpaid', 'partially_paid']).order_by('-sale_date')
+        if cashier_branch_id:
+            sales_qs = sales_qs.filter(branch_id=cashier_branch_id)
+        if cashier.get('role') == 'company_cashier':
+            sales_qs = sales_qs.filter(sold_by_id=cashier['id'])
         sales_data = []
         for s in sales_qs:
-            # Get cashier name
             cashier_name = 'System'
             if s.sold_by:
                 if hasattr(s.sold_by, 'get_full_name'):
                     cashier_name = s.sold_by.get_full_name() or s.sold_by.username
                 else:
                     cashier_name = str(s.sold_by)
-
             sales_data.append({
-                'id': s.id,
-                'receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
-                'sale_date': s.sale_date.isoformat(), 
-                'customer_name': s.customer_name or 'Walk-in',
-                'customer_phone': s.customer_phone or '',
-                'cashier_name': cashier_name,
-                'total': float(s.net_amount),
-                'payment_method': s.payment_method,
-                'status': s.payment_status,
+                'id': s.id, 'receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
+                'sale_date': s.sale_date.isoformat(), 'customer_name': s.customer_name or 'Walk-in',
+                'customer_phone': s.customer_phone or '', 'cashier_name': cashier_name,
+                'total': float(s.net_amount), 'payment_method': s.payment_method, 'status': s.payment_status,
             })
-
         return JsonResponse(sales_data, safe=False)
-
     except Exception as e:
         import traceback
         print(traceback.format_exc())
         return JsonResponse({'error': str(e)}, status=500)
 
-
-@login_required
+@require_GET
 def pos_company_sales_history(request):
     """Fetch all sales (synced and pending) for Admins/Managers."""
     try:
-        company, is_viewing_company = get_active_company(request)
-        if not company:
-            return JsonResponse({'error': 'No company assigned'}, status=400)
-
-        # Fetch ALL sales, both paid (synced) and pending
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
         sales_qs = Sale.objects.filter(company=company).order_by('-sale_date')
-
+        if cashier_branch_id:
+            sales_qs = sales_qs.filter(branch_id=cashier_branch_id)
         sales_data = []
         for s in sales_qs:
             cashier_name = 'System'
             if s.sold_by:
-                cashier_name = s.sold_by.get_full_name() or s.sold_by.username
-
-            # Map 'paid' to 'Synced', otherwise 'Pending'
+                # Add the hasattr guard here, matching the other endpoints
+                if hasattr(s.sold_by, 'get_full_name'):
+                    cashier_name = s.sold_by.get_full_name() or s.sold_by.username
+                else:
+                    cashier_name = str(s.sold_by)
             status = 'Synced' if s.payment_status == 'paid' else 'Pending'
-
             sales_data.append({
-                'id': s.id,
-                'local_receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
-                'type': 'Sale',
-                'created_at': s.sale_date.isoformat(),
-                'customer_name': s.customer_name or 'Walk-in',
-                'total': float(s.net_amount),
-                'status': status,
-                'cashier_name': cashier_name,
+                'id': s.id, 'local_receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
+                'type': 'Sale', 'created_at': s.sale_date.isoformat(),
+                'customer_name': s.customer_name or 'Walk-in', 'total': float(s.net_amount),
+                'status': status, 'cashier_name': cashier_name,
             })
-
         return JsonResponse(sales_data, safe=False)
+    except Exception as e:
+        import traceback
+        print(traceback.format_exc())
+        return JsonResponse({'error': str(e)}, status=500)
 
+# ============================================
+# POS PENDING ORDERS (For "Pending Orders" Tab)
+# ============================================
+@require_GET
+def pos_pending_orders(request):
+    """Fetch all Pending Orders (Pay Later) from the server."""
+    try:
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
+        
+        # Get ALL pending orders for the company
+        sales_qs = Sale.objects.filter(
+            company=company, 
+            payment_status='pending'
+        ).order_by('-sale_date')
+        
+        # Filter by branch if the cashier is assigned to one
+        if cashier_branch_id:
+            sales_qs = sales_qs.filter(branch_id=cashier_branch_id)
+        
+        # (Note: We removed the cashier filter so any cashier on the branch can see and pay orders)
+        
+        sales_data = []
+        for s in sales_qs:
+            cashier_name = 'System'
+            if s.sold_by:
+                if hasattr(s.sold_by, 'get_full_name'):
+                    cashier_name = s.sold_by.get_full_name() or s.sold_by.username
+                else:
+                    cashier_name = str(s.sold_by)
+            sales_data.append({
+                'id': s.id, 
+                'receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
+                'sale_date': s.sale_date.isoformat(), 
+                'customer_name': s.customer_name or 'Walk-in',
+                'customer_phone': s.customer_phone or '', 
+                'cashier_name': cashier_name,
+                'total': float(s.net_amount), 
+                'payment_method': s.payment_method, 
+                'status': s.payment_status,
+            })
+        return JsonResponse(sales_data, safe=False)
     except Exception as e:
         import traceback
         print(traceback.format_exc())
         return JsonResponse({'error': str(e)}, status=500)
 
 
-@login_required
+# ============================================
+# POS TODAY ORDERS (For "Today's Orders" Tab)
+# ============================================
+@require_GET
+def pos_today_orders(request):
+    """Fetch today's Pending Orders for the active branch/company."""
+    try:
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
+        
+        today = timezone.now().date()
+        # Get all orders created today that are pending
+        sales_qs = Sale.objects.filter(
+            company=company, 
+            sale_date__date=today,
+            payment_status='pending'  # Assuming 'Orders' are pending
+        ).order_by('-sale_date')
+        
+        if cashier_branch_id:
+            sales_qs = sales_qs.filter(branch_id=cashier_branch_id)
+            
+        sales_data = []
+        for s in sales_qs:
+            cashier_name = 'System'
+            if s.sold_by:
+                if hasattr(s.sold_by, 'get_full_name'):
+                    cashier_name = s.sold_by.get_full_name() or s.sold_by.username
+                else:
+                    cashier_name = str(s.sold_by)
+            sales_data.append({
+                'id': s.id, 
+                'receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
+                'sale_date': s.sale_date.isoformat(), 
+                'customer_name': s.customer_name or 'Walk-in',
+                'customer_phone': s.customer_phone or '', 
+                'cashier_name': cashier_name,
+                'total': float(s.net_amount), 
+                'payment_method': s.payment_method, 
+                'status': s.payment_status,
+            })
+        return JsonResponse(sales_data, safe=False)
+    except Exception as e:
+        import traceback
+        print(traceback.format_exc())
+        return JsonResponse({'error': str(e)}, status=500)
+
+@require_GET
 def pos_customer_list(request):
     """Fetch list of customers for the POS directory."""
     try:
-        company, is_viewing_company = get_active_company(request)
-        if not company:
-            return JsonResponse({'error': 'No company assigned'}, status=400)
-
-        # FIX: Sort by 'full_name' instead of 'name'
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
         customers_qs = Customer.objects.filter(company=company).order_by('full_name')
-
         customers_data = []
         for c in customers_qs:
-            # 1. Safely Calculate total sales
-            # Assuming 'epa_sales' is the related_name for sales on the Customer model
             try:
                 total_sales = c.epa_sales.count()
             except Exception:
                 total_sales = 0
-            
-            # 2. Safely Get points (if you have a loyalty points field)
             points = getattr(c, 'loyalty_points', 0) or 0
-
             customers_data.append({
-                'id': c.id,
-                'name': c.full_name,          # FIX: Use 'full_name'
-                'email': c.email or '',
-                'phone': c.phone_number or '', # FIX: Use 'phone_number'
-                'total_sales': total_sales,
-                'points': points
+                'id': c.id, 'name': c.full_name, 'email': c.email or '',
+                'phone': c.phone_number or '', 'total_sales': total_sales, 'points': points
             })
-
         return JsonResponse({'customers': customers_data})
-
     except Exception as e:
         import traceback
         print("\n=== POS CUSTOMER LIST ERROR ===")
         print(traceback.format_exc())
         print("===============================\n")
         return JsonResponse({'error': str(e), 'customers': []}, status=500)
-
-
-
-        

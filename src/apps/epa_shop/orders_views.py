@@ -10,12 +10,11 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
-from django.db.models import Sum, Q
+from django.db.models import Sum, Q, Case, When, Value, IntegerField
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
 from django.views.decorators.http import require_POST
-from django.db.models import Q, Sum, Case, When, Value, IntegerField
 from apps.companies.models import Branch
 from apps.companies.support_utils import get_active_company
 from apps.mpesa.models import MpesaTransaction
@@ -345,7 +344,14 @@ def order_lookup_by_code(request):
 @login_required
 @require_POST
 def order_process(request):
-    """Submit a multi-item order."""
+    """
+    Submit a multi-item order.
+    
+    FIXED: When the request comes from the POS (PIN-based login), request.user
+    may be AnonymousUser because the cashier is only unlocked via POS session,
+    not Django auth. We detect this and look up the cashier user from the
+    POS session to properly link sold_by to the cashier.
+    """
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
 
@@ -438,12 +444,27 @@ def order_process(request):
             unit_identifier=item.get('unit_identifier') or None,
         ))
 
+    # ---- Resolve the actual user for sold_by ----
+    # If POS cashier session exists, use that; otherwise use request.user
+    pos_cashier = request.session.get('pos_cashier')
+    sale_user = request.user
+    
+    if pos_cashier and pos_cashier.get('id'):
+        try:
+            from django.contrib.auth import get_user_model
+            User = get_user_model()
+            pos_user = User.objects.filter(id=pos_cashier['id']).first()
+            if pos_user:
+                sale_user = pos_user
+        except Exception:
+            pass
+
     # ---- Delegate to create_sale ----
     try:
         sale = create_sale(SaleInput(
             company=company,
             branch=branch,
-            user=request.user,
+            user=sale_user,  # <-- Uses actual POS cashier
             customer_name=customer_name,
             customer_phone=customer_phone,
             customer_email=customer_email,
@@ -536,9 +557,6 @@ def order_delete_draft(request, draft_id):
     return JsonResponse({'success': True})
 
 
-# ============================================
-# ORDER LIST PAGE
-# ============================================
 # ============================================
 # ORDER LIST PAGE
 # ============================================

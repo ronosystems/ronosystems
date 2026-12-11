@@ -7,7 +7,11 @@ from django.db import models
 from django.conf import settings as django_settings
 import random
 import string
+import hashlib
 
+def _pin_lookup(company_id, pin):
+    digits = ''.join(ch for ch in str(pin or '') if ch.isdigit())
+    return hashlib.sha256(f"{company_id}:{digits}".encode()).hexdigest()
 
 class User(AbstractUser):
     ROLE_CHOICES = (
@@ -227,7 +231,6 @@ class User(AbstractUser):
         db_table = 'rono_users'
         ordering = ['-created_at']
 
-
 # ============================================================
 # MEMBERSHIP
 # ============================================================
@@ -257,7 +260,7 @@ class Membership(models.Model):
         max_length=128, blank=True, null=True,
         help_text="Hashed 4-digit PIN for POS offline unlock."
     )
-    
+
     pos_pin_plain = models.CharField(
         max_length=4, blank=True, null=True,
         help_text="Plaintext PIN for admin reveal (less secure)."
@@ -282,6 +285,12 @@ class Membership(models.Model):
     # Transient field (not saved to DB) - holds raw PIN for display after creation
     _raw_pin_for_display = None
 
+    # Deterministic, indexable lookup for O(1) PIN login
+    pos_pin_lookup = models.CharField(
+        max_length=64, blank=True, null=True, db_index=True,
+        help_text="sha256(company_id:pin) — deterministic, used for fast login lookup."
+    )
+
     class Meta:
         db_table = 'rono_memberships'
         ordering = ['-created_at']
@@ -290,7 +299,21 @@ class Membership(models.Model):
                 fields=['user', 'company'],
                 name='unique_user_company_membership'
             ),
+            # Guarantee one PIN per company
+            models.UniqueConstraint(
+                fields=['company', 'pos_pin_lookup'],
+                name='unique_pin_per_company',
+                condition=models.Q(pos_pin_lookup__isnull=False) & ~models.Q(pos_pin_lookup=''),
+            ),
         ]
+
+    @classmethod
+    def find_by_pin(cls, company, raw_pin):
+        """O(1) lookup of the membership that owns this PIN."""
+        lookup = _pin_lookup(company.id, raw_pin)
+        return cls.objects.select_related('user', 'company', 'branch').filter(
+            company=company, pos_pin_lookup=lookup, is_active=True
+        ).first()
 
     def __str__(self):
         return f"{self.company_username} @ {self.company} ({self.role})"
@@ -310,9 +333,11 @@ class Membership(models.Model):
     # POS PIN HELPERS
     # ============================================================
     def set_pos_pin(self, raw_pin):
-        """Hash and set the POS PIN."""
-        self.pos_pin = make_password(raw_pin)
-        self.pos_pin_plain = raw_pin  # Keep plaintext for admin reveal
+        """Hash and set the POS PIN + deterministic lookup for find_by_pin()."""
+        digits = ''.join(ch for ch in str(raw_pin or '') if ch.isdigit())
+        self.pos_pin = make_password(digits)
+        self.pos_pin_plain = digits
+        self.pos_pin_lookup = _pin_lookup(self.company_id, digits)
 
     def check_pos_pin(self, raw_pin):
         """Verify a raw PIN against the stored hash."""
@@ -321,30 +346,13 @@ class Membership(models.Model):
         return check_password(raw_pin, self.pos_pin)
 
     def generate_unique_pos_pin(self):
-        """
-        Generate a unique 4-digit PIN for this company.
-        Checks against all active memberships in the same company.
-        """
-        for _ in range(100):
-            pin = str(secrets.randbelow(9000) + 1000)  # 1000-9999
-
-            # Check for duplicates
-            is_duplicate = False
-            existing = Membership.objects.filter(
-                company=self.company, is_active=True
-            ).exclude(pk=self.pk if self.pk else 0)
-
-            for m in existing:
-                if m.pos_pin and check_password(pin, m.pos_pin):
-                    is_duplicate = True
-                    break
-
-            if not is_duplicate:
+        """Generate a unique 4-digit PIN for this company (via lookup)."""
+        for _ in range(200):
+            pin = str(secrets.randbelow(9000) + 1000)
+            lookup = _pin_lookup(self.company_id, pin)
+            if not Membership.objects.filter(company=self.company, pos_pin_lookup=lookup).exists():
                 return pin
-
-        # Fallback: timestamp-based
-        import time
-        return str(int(time.time()) % 10000).zfill(4)
+        raise RuntimeError("Could not generate unique PIN after 200 tries")
 
     # ============================================================
     # USERNAME GENERATION
@@ -378,6 +386,14 @@ class Membership(models.Model):
             raw_pin = self.generate_unique_pos_pin()
             self.set_pos_pin(raw_pin)
             self._raw_pin_for_display = raw_pin
+
+        # 2b. Self-heal: if plain PIN exists but lookup is missing, rebuild it.
+        # This fixes old rows (JANE, JOHN DOE) on next save.
+        if self.pos_pin_plain and not self.pos_pin_lookup:
+            self.pos_pin_lookup = _pin_lookup(self.company_id, self.pos_pin_plain)
+
+        # 2c. If lookup exists but plain is missing, keep lookup as-is.
+        # Do not clear lookup here.
 
         # 3. Unset other primary memberships
         if self.is_primary and self.is_active:

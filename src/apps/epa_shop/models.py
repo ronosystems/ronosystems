@@ -9,6 +9,8 @@ from django.conf import settings
 from django.conf import settings as django_settings
 from apps.companies.models import Company
 from apps.customers.models import Customer
+from django.db import models, IntegrityError
+from django.db.models import Sum
 from decimal import Decimal
 
 
@@ -231,25 +233,52 @@ class BaseProduct(models.Model):
 
     def save(self, *args, **kwargs):
         skip_auto_generate = kwargs.pop('skip_auto_generate', False)
+        
+        # 1. If skipping, just save normally
         if skip_auto_generate:
             super().save(*args, **kwargs)
             return
-        if not self.product_code:
-            for _ in range(20):
-                new_code = self.generate_unique_product_code()
-                from .models import Phone, Electronic, Accessory
-                code_exists = False
-                for model in [Phone, Electronic, Accessory]:
-                    if model.objects.filter(company=self.company, product_code=new_code).exclude(pk=self.pk).exists():
-                        code_exists = True
-                        break
-                if not code_exists:
-                    self.product_code = new_code
+
+        # 2. If we already have a product_code, save normally
+        if self.product_code:
+            super().save(*args, **kwargs)
+            return
+
+        from .models import Phone, Electronic, Accessory
+        
+        # 3. Retry loop to handle concurrent saves (race conditions)
+        for attempt in range(20):
+            # Generate the next sequential code
+            new_code = self.generate_unique_product_code()
+            
+            # Quick check to prevent obvious duplicates
+            code_exists = False
+            for model in [Phone, Electronic, Accessory]:
+                if model.objects.filter(company=self.company, product_code=new_code).exclude(pk=self.pk).exists():
+                    code_exists = True
                     break
-            else:
-                import time
-                timestamp = int(time.time() * 1000) % 1000000
-                self.product_code = f"{self.get_company_prefix()}{str(timestamp).zfill(6)}"
+            
+            if code_exists:
+                continue
+                
+            self.product_code = new_code
+            
+            try:
+                # Try to save. The DB will throw IntegrityError if another thread grabbed it.
+                super().save(*args, **kwargs)
+                return # Success!
+            except IntegrityError:
+                # Race condition caught! 
+                # Clear the code and loop again to get the new highest number.
+                self.product_code = None
+                if attempt == 19:
+                    # If we failed 20 times, throw the error up.
+                    raise 
+        
+        # 4. Fallback (Extreme edge case)
+        import time
+        timestamp = int(time.time() * 1000) % 1000000
+        self.product_code = f"{self.get_company_prefix()}{str(timestamp).zfill(6)}"
         super().save(*args, **kwargs)
 
     @property
@@ -264,7 +293,9 @@ class BaseProduct(models.Model):
         return s.quantity_in_stock if s else 0
 
     def total_stock(self):
-        return self.branch_stocks.aggregate(t=__import__('django.db.models', fromlist=['Sum']).Sum('quantity_in_stock'))['t'] or 0
+        # Cleaned up the weird __import__ hack
+        from django.db.models import Sum
+        return self.branch_stocks.aggregate(t=Sum('quantity_in_stock'))['t'] or 0
 
     @property
     def display_name(self):
@@ -276,9 +307,6 @@ class BaseProduct(models.Model):
         if b and m:
             return f"{b} {m}"
         return b or m or self.name
-
-
-
 
 
 # ============================================
@@ -853,6 +881,27 @@ class Unit(models.Model):
         return f"{self.identifier} ({self.status})"
 
 
+    def save(self, *args, **kwargs):
+        # Keep the generic FK in sync with the explicit FKs.
+        # Whichever explicit FK is set wins.
+        if self.phone_id:
+            self.content_type = ContentType.objects.get_for_model(Phone)
+            self.object_id = self.phone_id
+        elif self.electronic_id:
+            self.content_type = ContentType.objects.get_for_model(Electronic)
+            self.object_id = self.electronic_id
+        elif self.content_type_id and self.object_id:
+            # Generic fields already set manually — resolve the explicit FK
+            # so phone/electronic are never out of sync either.
+            if self.content_type.model == 'phone' and not self.phone_id:
+                self.phone_id = self.object_id
+            elif self.content_type.model == 'electronic' and not self.electronic_id:
+                self.electronic_id = self.object_id
+        super().save(*args, **kwargs)
+
+
+
+
 # ============================================
 # SALE
 # ============================================
@@ -863,15 +912,13 @@ class Sale(models.Model):
 
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='epa_sales')
     branch = models.ForeignKey('companies.Branch', on_delete=models.CASCADE, related_name='sales')
-    customer = models.ForeignKey('Customer', on_delete=models.SET_NULL, null=True, blank=True, related_name='sales')
-
     cashier_pin_id = models.CharField(
         max_length=100, blank=True,
         help_text="Hashed PIN of the cashier who made the offline sale."
     )
 
     sale_number = models.PositiveIntegerField(default=1, editable=False)
-    company_sale_id = models.CharField(max_length=50, unique=True, blank=True, editable=False)
+    company_sale_id = models.CharField(max_length=50, blank=True, editable=False)
     barcode_number = models.CharField(max_length=50, unique=True, null=True, blank=True, db_index=True, editable=False)
 
     customer = models.ForeignKey(
@@ -879,7 +926,7 @@ class Sale(models.Model):
         on_delete=models.SET_NULL, 
         null=True, 
         blank=True, 
-        related_name='epa_sales' # Changed related_name so it doesn't conflict
+        related_name='epa_sales'
     )
 
     customer_name = models.CharField(max_length=200)
@@ -928,7 +975,11 @@ class Sale(models.Model):
             models.Index(fields=['company_sale_id']),
             models.Index(fields=['barcode_number']),
         ]
-        unique_together = [['company', 'sale_number']]
+        unique_together = [
+            ['company', 'sale_number'],
+            ['company', 'company_sale_id'], 
+            ['company', 'barcode_number'],
+        ]
 
     def __str__(self):
         return f"Sale #{self.company_sale_id} - {self.customer_name}"

@@ -26,6 +26,7 @@ from apps.mpesa.models import MpesaTransaction
 from django.http import Http404
 import openpyxl
 from openpyxl.styles import Font, PatternFill
+from apps.accounts.models import User
 from django.http import HttpResponse
 from uuid import UUID
 # ==== NEW: sale service imports ====
@@ -127,11 +128,20 @@ def process_sale(request):
             unit_identifier=item.get('unit_identifier') or None,
         ))
 
+    # POS cashier aliye-unlock (Elsie/Jane) — sio Django login (FIELDMAX ADMIN)
+    pos_user = request.user
+    pos_cashier = request.session.get('pos_cashier') or {}
+    pos_cashier_id = pos_cashier.get('id')
+    if pos_cashier_id:
+        _u = User.objects.filter(pk=pos_cashier_id).first()
+        if _u:
+            pos_user = _u
+
     try:
         sale = create_sale(SaleInput(
             company=company,
             branch=branch,
-            user=request.user,
+            user=pos_user,
             customer_name=customer_name,
             customer_phone=customer_phone,
             customer_email=customer_email,
@@ -1355,6 +1365,15 @@ def sale_create(request):
                         is_active=True
                     )
 
+            # POS cashier aliye-unlock (Elsie/Jane) — sio Django login (FIELDMAX ADMIN)
+            pos_cashier_user = request.user
+            pos_cashier = request.session.get('pos_cashier') or {}
+            pos_cashier_id = pos_cashier.get('id')
+            if pos_cashier_id:
+                _u = User.objects.filter(pk=pos_cashier_id).first()
+                if _u:
+                    pos_cashier_user = _u
+
             with transaction.atomic():
                 sale = Sale.objects.create(
                     company=company,
@@ -1369,7 +1388,7 @@ def sale_create(request):
                     net_amount=selling_price,
                     payment_status='paid',
                     payment_method=payment_method,
-                    sold_by=request.user,
+                    sold_by=pos_cashier_user,
                     sale_date=timezone.now()
                 )
 
@@ -1392,7 +1411,7 @@ def sale_create(request):
                     branch=branch,
                     unit=unit_to_sell,
                     notes=f"Sale - {customer_name}",
-                    performed_by=request.user
+                    performed_by=pos_cashier_user
                 )
 
                 unit_cost, line_cogs = _snapshot_cogs(product, selling_price, 1)

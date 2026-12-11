@@ -296,7 +296,16 @@ class SaleListCreateView(CompanyScopedMixin, generics.ListCreateAPIView):
         return queryset
 
     def perform_create(self, serializer):
-        serializer.save(company=self.get_company(), sold_by=self.request.user)
+        # POS cashier aliye-unlock (Elsie/Jane) — sio Django login (FIELDMAX ADMIN)
+        pos_cashier_user = self.request.user
+        pos_cashier = self.request.session.get('pos_cashier') or {}
+        pos_cashier_id = pos_cashier.get('id')
+        if pos_cashier_id:
+            _u = User.objects.filter(pk=pos_cashier_id).first()
+            if _u:
+                pos_cashier_user = _u
+
+        serializer.save(company=self.get_company(), sold_by=pos_cashier_user)
 
 
 class SaleDetailView(CompanyScopedMixin, generics.RetrieveUpdateDestroyAPIView):

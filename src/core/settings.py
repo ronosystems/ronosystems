@@ -310,9 +310,20 @@ elif USE_SQLITE:
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
             'NAME': BASE_DIR / 'db.sqlite3',
+            'OPTIONS': {
+                # 1. Wait up to 20 seconds for a lock to release
+                'timeout': 20,
+                
+                # 2. Use IMMEDIATE mode to acquire the write lock at the start
+                # of the transaction, preventing deadlocks.
+                'transaction_mode': 'IMMEDIATE',
+                
+                # 3. Enable WAL mode for better read/write concurrency
+                'init_command': 'PRAGMA journal_mode=WAL;',
+            },
         }
     }
-    log_to_stderr("✅ Using SQLite database for local development")
+    log_to_stderr("✅ Using SQLite database for local development (Optimized for concurrency)")
 else:
     DATABASE_URL = os.getenv('DATABASE_URL')
     if DATABASE_URL:

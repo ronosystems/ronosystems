@@ -59,3 +59,13 @@ def get_effective_branch(request):
     if user.role in ['super_admin', 'company_admin', 'company_manager', 'stock_controller']:
         return None
     return user.branch if user.branch else None
+
+
+def get_company_by_domain(request):
+    host = request.get_host().split(':')[0]           # fieldmax.shop
+    subdomain = host.split('.')[0]                    # fieldmax
+    from apps.companies.models import Company
+    return (
+        Company.objects.filter(subdomain__iexact=subdomain, is_active=True).first()
+        or Company.objects.filter(custom_domain__iexact=host, is_active=True).first()
+    )
