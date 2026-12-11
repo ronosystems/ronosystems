@@ -36,7 +36,6 @@ def get_pos_tax_config(company):
         return False, 0.0
 
 
-@login_required
 def pos_cashier_login(request):
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Invalid request method'}, status=405)

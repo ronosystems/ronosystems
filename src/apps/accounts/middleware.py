@@ -20,6 +20,7 @@ PUBLIC_PREFIXES = (
     '/contact/', '/about/', '/features/', '/pricing/',
     '/companies/apply/', 
     '/manifest.json', '/sw.js', '/favicon.ico',
+    '/epa_shop/pos/api/cashier-login/',
 )
 
 PUBLIC_PATHS = (

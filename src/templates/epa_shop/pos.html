@@ -1730,7 +1730,7 @@ async function submitLockLogin() {
                 if (pc) pc.style.display = 'flex';
                 userIn.value = '';
                 pinIn.value = '';
-                resetButton(); // Restore button for next time
+                resetButton();
                 loadProducts();
                 showIndicator(`Welcome back, ${c.name}!`);
                 return;
@@ -1740,15 +1740,29 @@ async function submitLockLogin() {
         }
     }
 
-    // 2. Try Server Login
+    // 2. Try Server Login with a 10-second Timeout
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000); // 10s
+
     try {
         const res = await fetch('/epa_shop/pos/api/cashier-login/', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-            body: JSON.stringify({ username, pin })
+            body: JSON.stringify({ username, pin }),
+            signal: controller.signal          // <-- attach timeout signal
         });
+
+        clearTimeout(timeoutId);               // <-- clear on success
+
+        // Defensive: if server redirects to HTML login page, res.json() would throw
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+            throw new Error('Server returned non-JSON response (likely a login redirect). ' +
+                            'Check that /epa_shop/pos/api/cashier-login/ is in PUBLIC_PREFIXES.');
+        }
+
         const data = await res.json();
-        
+
         if (data.success) {
             if (window.OfflineOutbox) {
                 await window.OfflineOutbox.registerCashier({
@@ -1761,19 +1775,30 @@ async function submitLockLogin() {
             if (pc) pc.style.display = 'flex';
             userIn.value = '';
             pinIn.value = '';
-            resetButton(); // Restore button for next time
+            resetButton();
             loadProducts();
             showIndicator(`Welcome, ${data.cashier.name}!`);
         } else {
             if (err) { err.textContent = data.error || 'Invalid credentials.'; err.style.display = 'block'; }
             pinIn.value = '';
-            resetButton(); // Restore button on failure
+            resetButton();
         }
     } catch (e) {
-        if (err) { err.textContent = 'Connection error. Try again or use offline PIN.'; err.style.display = 'block'; }
-        resetButton(); // Restore button on failure
+        clearTimeout(timeoutId);
+
+        if (e.name === 'AbortError') {
+            if (err) { err.textContent = 'Server is taking too long to respond. Check your internet connection.'; err.style.display = 'block'; }
+        } else if (e.message && e.message.includes('non-JSON')) {
+            if (err) { err.textContent = 'Server misconfiguration. Please contact support.'; err.style.display = 'block'; }
+            console.error('POS login failed:', e.message);
+        } else {
+            if (err) { err.textContent = 'Connection error. Try again or use offline PIN.'; err.style.display = 'block'; }
+        }
+        resetButton();
     }
 }
+
+
 
 
 
