@@ -442,7 +442,7 @@
                     </div>
 
                     <!-- Submit Button -->
-                    <button type="submit" style="width: 100%; padding: 14px; border: none; border-radius: 50px; background: linear-gradient(90deg, #1e4e6d 0%, #2d5f7c 100%); color: #ffffff; font-family: 'Open Sans', Arial, sans-serif; font-weight: 700; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 6px 18px rgba(30, 78, 109, 0.25); transition: all 0.25s ease;" onmouseover="this.style.transform='translateY(-1px)'; this.style.boxShadow='0 12px 26px rgba(30, 78, 109, 0.35)';" onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 6px 18px rgba(30, 78, 109, 0.25)';">
+                    <button type="submit" id="unlockSubmitBtn" style="width: 100%; padding: 14px; border: none; border-radius: 50px; background: linear-gradient(90deg, #1e4e6d 0%, #2d5f7c 100%); color: #ffffff; font-family: 'Open Sans', Arial, sans-serif; font-weight: 700; font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; box-shadow: 0 6px 18px rgba(30, 78, 109, 0.25); transition: all 0.25s ease;" onmouseover="this.style.transform='translateY(-1px)'; this.style.boxShadow='0 12px 26px rgba(30, 78, 109, 0.35)';" onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 6px 18px rgba(30, 78, 109, 0.25)';">
                         <i class="fas fa-unlock"></i> UNLOCK NOW
                     </button>
                 </form>
@@ -1686,12 +1686,16 @@ async function endSession() {
     if (user) user.focus();
 }
 
+
+
 async function submitLockLogin() {
     const userIn = document.getElementById('lock_username');
     const pinIn = document.getElementById('lock_pin');
     const err = document.getElementById('lockScreenError');
     const ls = document.getElementById('lockScreen');
     const pc = document.getElementById('posContainer');
+    const submitBtn = document.getElementById('unlockSubmitBtn');
+
     if (!userIn || !pinIn) return;
 
     const username = userIn.value.trim();
@@ -1703,23 +1707,40 @@ async function submitLockLogin() {
     }
     if (err) err.style.display = 'none';
 
+    // --- NEW: Change Button Text & Disable ---
+    const originalBtnHtml = submitBtn.innerHTML;
+    submitBtn.disabled = true;
+    submitBtn.style.opacity = '0.7';
+    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> UNLOCKING POS.......';
+
+    // Helper function to restore button if login fails
+    const resetButton = () => {
+        submitBtn.disabled = false;
+        submitBtn.style.opacity = '1';
+        submitBtn.innerHTML = originalBtnHtml;
+    };
+
+    // 1. Try Offline Login First
     if (window.OfflineOutbox) {
         try {
             const c = await window.OfflineOutbox.verifyPin(pin);
             if (c) {
                 activeCashier = c;
-                updateCashierBadge(activeCashier.name);
                 if (ls) ls.style.display = 'none';
                 if (pc) pc.style.display = 'flex';
                 userIn.value = '';
                 pinIn.value = '';
+                resetButton(); // Restore button for next time
                 loadProducts();
                 showIndicator(`Welcome back, ${c.name}!`);
                 return;
             }
-        } catch (e) {}
+        } catch (e) {
+            console.warn('Offline login error:', e);
+        }
     }
 
+    // 2. Try Server Login
     try {
         const res = await fetch('/epa_shop/pos/api/cashier-login/', {
             method: 'POST',
@@ -1727,6 +1748,7 @@ async function submitLockLogin() {
             body: JSON.stringify({ username, pin })
         });
         const data = await res.json();
+        
         if (data.success) {
             if (window.OfflineOutbox) {
                 await window.OfflineOutbox.registerCashier({
@@ -1735,21 +1757,26 @@ async function submitLockLogin() {
                 await window.OfflineOutbox.verifyPin(pin);
             }
             activeCashier = data.cashier;
-            updateCashierBadge(activeCashier.name);
             if (ls) ls.style.display = 'none';
             if (pc) pc.style.display = 'flex';
             userIn.value = '';
             pinIn.value = '';
+            resetButton(); // Restore button for next time
             loadProducts();
             showIndicator(`Welcome, ${data.cashier.name}!`);
         } else {
             if (err) { err.textContent = data.error || 'Invalid credentials.'; err.style.display = 'block'; }
             pinIn.value = '';
+            resetButton(); // Restore button on failure
         }
     } catch (e) {
         if (err) { err.textContent = 'Connection error. Try again or use offline PIN.'; err.style.display = 'block'; }
+        resetButton(); // Restore button on failure
     }
 }
+
+
+
 
 // ============================================
 // OFFLINE RECEIPT BUILDER
