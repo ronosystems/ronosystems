@@ -363,7 +363,7 @@ def pos_search_barcode(request):
         # 1. PHONES
         phones_qs = Phone.objects.filter(company=company, is_active=True)
         seen_phone_codes = set()
-        phone_units = Unit.objects.filter(phone__company=company, status='available', identifier__iexact=q).select_related('phone')
+        phone_units = Unit.objects.filter(phone__company=company, status='available', identifier__icontains=q).select_related('phone')
         if cashier_branch:
             phone_units = phone_units.filter(branch=cashier_branch)
         for u in phone_units:
@@ -422,7 +422,7 @@ def pos_search_barcode(request):
         # 2. ELECTRONICS
         electronics_qs = Electronic.objects.filter(company=company, is_active=True)
         seen_elec_codes = set()
-        electronic_units = Unit.objects.filter(electronic__company=company, status='available', identifier__iexact=q).select_related('electronic')
+        electronic_units = Unit.objects.filter(electronic__company=company, status='available', identifier__icontains=q).select_related('electronic')
         if cashier_branch:
             electronic_units = electronic_units.filter(branch=cashier_branch)
         for u in electronic_units:
@@ -730,17 +730,14 @@ def pos_pending_orders(request):
         if err:
             return err
         
-        # Get ALL pending orders for the company
+        # Get ALL pending orders for the company (no date filter)
         sales_qs = Sale.objects.filter(
             company=company, 
             payment_status='pending'
         ).order_by('-sale_date')
         
-        # Filter by branch if the cashier is assigned to one
         if cashier_branch_id:
             sales_qs = sales_qs.filter(branch_id=cashier_branch_id)
-        
-        # (Note: We removed the cashier filter so any cashier on the branch can see and pay orders)
         
         sales_data = []
         for s in sales_qs:
@@ -766,8 +763,7 @@ def pos_pending_orders(request):
         import traceback
         print(traceback.format_exc())
         return JsonResponse({'error': str(e)}, status=500)
-
-
+        
 # ============================================
 # POS TODAY ORDERS (For "Today's Orders" Tab)
 # ============================================

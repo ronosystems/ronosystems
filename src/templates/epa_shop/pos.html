@@ -1537,40 +1537,41 @@ let _lastPendingLookupTime = 0;
 let _pendingErrTimer = null;
 let allCustomers = []; 
 let activeCashier = null;
-
-function getPOSCashier() {
-    if (window.activeCashier && window.activeCashier.name) return window.activeCashier;
-    if (typeof activeCashier !== 'undefined' && activeCashier && activeCashier.name) return activeCashier;
-    try {
-        const stored = localStorage.getItem('pos_cashier') || localStorage.getItem('activeCashier');
-        if (stored) { const j = JSON.parse(stored); if (j && (j.name || j.full_name)) return { id: j.id, name: j.name || j.full_name }; }
-    } catch(e) {}
-    const badge = document.getElementById('cashierNameDisplay');
-    if (badge && badge.textContent && badge.textContent.trim() !== 'Cashier') return { id: null, name: badge.textContent.trim() };
-    return null;
-}
-
 let barcodeDebounce = null;
-let _searchDebounce = null;
 let pinValue = '';
 let _toastTimeout = null;
 let _indicatorTimeout = null;
 let pcDebounce = null;
 let _pcCurrentResults = [];
+let _searchDebounce = null;
+let _searchIndex = [];
+let _searchIndexBuiltFor = 0;
+let _currentSearchResults = [];
+
+
+// ============================================
+// UTILITY FUNCTIONS
+// ============================================
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+function round2(num) {
+    return Math.round((Number(num) + Number.EPSILON) * 100) / 100;
+}
 
 
 
 const CURRENCY = 'KSh ';
-function money(n) {
-    return CURRENCY + Number(n).toLocaleString('en-KE', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-    });
-}
 const PRINTER_DB_NAME = 'pos-printer';
 const PRINTER_DB_STORE = 'devices';
+const SEARCH_RESULT_LIMIT = 10;
 const PRINTER_DB_KEY = 'xprinter';
-
 const CATEGORY_MAP = { phones: 'Phone', electronics: 'Electronics', accessories: 'Accessories' };
 const CATEGORY_EMOJI = { Phone: '📱', Electronics: '💻', Accessories: '🎧' };
 const REQUIRE_POS_PIN = {{ require_pos_pin|yesno:"true,false" }};
@@ -1578,6 +1579,23 @@ const POS_ENABLE_TAX = {{ enable_tax|yesno:"true,false" }};
 const POS_TAX_RATE   = {{ tax_rate|default:0 }};
 const BARCODE_MIN_LEN = 6;
 const POS_AUTO_PRINT = {{ auto_print|yesno:"true,false" }};
+const PAYMENT_LABELS = {
+    cash:   'CASH',
+    mpesa:  'M-PESA',
+    bank:   'DEBIT CARD',
+    points: 'POINTS',
+};
+const searchInput = document.getElementById('searchProducts');
+const searchWrap = searchInput ? searchInput.closest('div[style*="position"]') : null;
+const barcodeResults = document.getElementById('barcodeResults');
+const previewPanel = document.getElementById('previewPanel');
+const userRole = "{{ user_role }}";
+const userBranchId = "{{ user_branch.id|default:'' }}";
+const userBranchName = "{{ user_branch.name|default:'' }}";
+const pcSearchInput = document.getElementById('pc_search_input');
+const pcSuggestions = document.getElementById('pc_suggestions');
+
+
 
 const POS_RECEIPT_SETTINGS = {
     show_logo:             {{ receipt_settings.show_logo|yesno:"true,false" }},
@@ -1625,37 +1643,75 @@ const POS_RECEIPT_SETTINGS = {
     logo_url:              "{{ site_logo_url|escapejs }}",
 };
 
-window.POS_RECEIPT_SETTINGS = POS_RECEIPT_SETTINGS;
-window.POS_ENABLE_TAX = POS_ENABLE_TAX;
-window.POS_TAX_RATE = POS_TAX_RATE;
-
-const PAYMENT_LABELS = {
-    cash:   'CASH',
-    mpesa:  'M-PESA',
-    bank:   'DEBIT CARD',
-    points: 'POINTS',
-};
-window.PAYMENT_LABELS = PAYMENT_LABELS;
 
 
-
-
-const searchInput = document.getElementById('searchProducts');
-const searchWrap = searchInput ? searchInput.closest('div[style*="position"]') : null;
-const barcodeResults = document.getElementById('barcodeResults');
-const previewPanel = document.getElementById('previewPanel');
-const userRole = "{{ user_role }}";
-const userBranchId = "{{ user_branch.id|default:'' }}";
-const userBranchName = "{{ user_branch.name|default:'' }}";
-const originalSwitchTab = switchTab;
-const pcSearchInput = document.getElementById('pc_search_input');
-const pcSuggestions = document.getElementById('pc_suggestions');
+function money(n) {
+    return CURRENCY + Number(n).toLocaleString('en-KE', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    });
+}
+function downloadPDF() { window.print(); }
+function openPaymentModal(method) { completeSale(); }
+function onF8Click() { if (cart.length === 0) openPendingSalesPicker(); else payLater(); }
+function returnSale() { alert('Return feature requires backend connection.'); }
+function loadPendingOrdersList() { showIndicator('Pending orders list loaded'); }
+function loadPendingSync() { showIndicator('Pending sync loaded'); }
+function loadTodaySales() { showIndicator('Today sales loaded'); }
 
 
 
+// ============================================
+// TOASTS / INDICATORS
+// ============================================
+function showSuccessToast(message) {
+    const toast = document.getElementById('successToast');
+    if (!toast) return;
+    if (_toastTimeout) clearTimeout(_toastTimeout);
+    toast.textContent = message;
+    toast.style.display = 'block';
+    toast.classList.add('active');
+    _toastTimeout = setTimeout(() => {
+        toast.style.display = 'none';
+        toast.classList.remove('active');
+    }, 3000);
+}
+function showIndicator(message, isError = false) {
+    const indicator = document.getElementById('stockUpdateIndicator');
+    if (!indicator) return;
+    if (_indicatorTimeout) clearTimeout(_indicatorTimeout);
+    indicator.textContent = message;
+    indicator.style.display = 'block';
+    indicator.classList.toggle('error', !!isError);
+    _indicatorTimeout = setTimeout(() => {
+        indicator.style.display = 'none';
+    }, 3000);
+}
 
 
 
+// ============================================================
+// POS  LOGIN
+// ============================================================
+function getCsrfToken() {
+    const name = 'csrftoken';
+    for (let cookie of document.cookie.split(';')) {
+        cookie = cookie.trim();
+        if (cookie.startsWith(name + '=')) return cookie.substring(name.length + 1);
+    }
+    return '';
+}
+function getPOSCashier() {
+    if (window.activeCashier && window.activeCashier.name) return window.activeCashier;
+    if (typeof activeCashier !== 'undefined' && activeCashier && activeCashier.name) return activeCashier;
+    try {
+        const stored = localStorage.getItem('pos_cashier') || localStorage.getItem('activeCashier');
+        if (stored) { const j = JSON.parse(stored); if (j && (j.name || j.full_name)) return { id: j.id, name: j.name || j.full_name }; }
+    } catch(e) {}
+    const badge = document.getElementById('cashierNameDisplay');
+    if (badge && badge.textContent && badge.textContent.trim() !== 'Cashier') return { id: null, name: badge.textContent.trim() };
+    return null;
+}
 (function lockBranchForCashier() {
     const branchSelect = document.getElementById('checkoutBranch');
     const branchNote = document.getElementById('checkoutBranchNote');
@@ -1670,57 +1726,6 @@ const pcSuggestions = document.getElementById('pc_suggestions');
     }
     if (branchSelect.options.length === 2) branchSelect.selectedIndex = 1;
 })();
-
-function getCsrfToken() {
-    const name = 'csrftoken';
-    for (let cookie of document.cookie.split(';')) {
-        cookie = cookie.trim();
-        if (cookie.startsWith(name + '=')) return cookie.substring(name.length + 1);
-    }
-    return '';
-}
-
-// ============================================
-// TOASTS / INDICATORS
-// ============================================
-
-function showSuccessToast(message) {
-    const toast = document.getElementById('successToast');
-    if (!toast) return;
-    if (_toastTimeout) clearTimeout(_toastTimeout);
-    toast.textContent = message;
-    toast.style.display = 'block';
-    toast.classList.add('active');
-    _toastTimeout = setTimeout(() => {
-        toast.style.display = 'none';
-        toast.classList.remove('active');
-    }, 3000);
-}
-
-function showIndicator(message, isError = false) {
-    const indicator = document.getElementById('stockUpdateIndicator');
-    if (!indicator) return;
-    if (_indicatorTimeout) clearTimeout(_indicatorTimeout);
-    indicator.textContent = message;
-    indicator.style.display = 'block';
-    indicator.classList.toggle('error', !!isError);
-    _indicatorTimeout = setTimeout(() => {
-        indicator.style.display = 'none';
-    }, 3000);
-}
-
-
-// ============================================================
-// FULL FIX 5 — submitLockLogin + unlockUI (Cashier Badge)
-// + preloadCashiersForOffline + lockTerminal
-// Inahitaji: window.POS_COMPANY_ID = "{{ company.id }}"
-//           Outbox v2.3
-// ============================================================
-
-// ------------------------------------------------------------
-// 1. MANAGER PRELOAD — Asubuhi ONLINE, anabonyeza button
-//    kwenye Status Bar: "Preload for Offline"
-// ------------------------------------------------------------
 async function preloadCashiersForOffline() {
     const btn = document.getElementById('preloadBtn');
     const label = document.getElementById('preloadBtnLabel');
@@ -1752,10 +1757,6 @@ async function preloadCashiersForOffline() {
         if (btn) btn.disabled = false;
     }
 }
-
-// ------------------------------------------------------------
-// 2. UNLOCK UI — Fungua POS + Weka Cashier Badge + Pakia data
-// ------------------------------------------------------------
 async function unlockUI(c, welcomeMsg) {
     const ls = document.getElementById('lockScreen');
     const pc = document.getElementById('posContainer');
@@ -1804,49 +1805,6 @@ async function unlockUI(c, welcomeMsg) {
 
     if (welcomeMsg) showIndicator(welcomeMsg);
 }
-
-
-
-// ============================================================
-// PIN KEYPAD — inajaza #lock_pin (hidden) + inaonyesha dots
-// ============================================================
-function pinRender() {
-    const dots = document.getElementById('pinDots');
-    const hidden = document.getElementById('lock_pin');
-    if (hidden) hidden.value = pinValue;
-    if (dots) {
-        // Onyesha • kwa kila digit, na • nyeupe-faint kwa zilizobaki
-        dots.textContent = '•'.repeat(pinValue.length) || '';
-        dots.style.opacity = pinValue.length ? '1' : '0.3';
-        if (!pinValue.length) dots.textContent = '••••';
-    }
-}
-function pinKey(digit) {
-    if (pinValue.length >= 4) return;
-    pinValue += digit;
-    pinRender();
-    // Auto-submit ukimaliza digits 4 — kama kwenye picha
-    if (pinValue.length === 4) {
-        setTimeout(() => submitLockLogin(), 250);
-    }
-}
-function pinClear() {
-    pinValue = '';
-    pinRender();
-}
-function pinBackspace() {
-    pinValue = pinValue.slice(0, -1);
-    pinRender();
-}
-function pinResetOnError() {
-    pinValue = '';
-    pinRender();
-}
-
-
-// ------------------------------------------------------------
-// 3. SUBMIT LOCK LOGIN — Offline (preload) + Server login
-// ------------------------------------------------------------
 async function submitLockLogin() {
     const pinIn = document.getElementById('lock_pin');
     const err = document.getElementById('lockScreenError');
@@ -1980,49 +1938,96 @@ function lockTerminal() {
     const pinIn = document.getElementById('lock_pin');
     const err = document.getElementById('lockScreenError');
 
-    // Futa active cashier kutoka memory + IndexedDB
+    // Clear active cashier from memory + IndexedDB
     activeCashier = null;
     window.activeCashier = null;
     if (window.OfflineOutbox) {
         window.OfflineOutbox.lockTerminal().catch(() => {});
     }
 
-    // Ficha Cashier Badge
+    // Hide Cashier Badge
     const badge = document.getElementById('cashierBadge');
     if (badge) badge.style.display = 'none';
 
-    // Ficha POS, onyesha Lock
+    // Hide POS, show Lock
     if (pc) pc.style.display = 'none';
     if (ls) ls.style.display = 'flex';
     if (err) err.style.display = 'none';
+    
+    // Clear PIN
+    pinValue = '';
+    pinRender();
     if (pinIn) {
         pinIn.value = '';
         setTimeout(() => pinIn.focus(), 100);
     }
-
-    // Usifute cart — cashier akirudi ataendelea
-    // Kama unataka kufuta cart uki-lock, uncomment hii:
-    // if (typeof clearCart === 'function') clearCart();
 }
 async function endSession() {
+    // Lock offline DB
     if (window.OfflineOutbox) {
         try { await window.OfflineOutbox.lockTerminal(); } catch (e) {}
     }
+    
+    // Clear cashier
     activeCashier = null;
+    window.activeCashier = null;
     updateCashierBadge(null);
+    
+    // Clear cart (starts fresh next time)
     clearCart();
+    
+    // Show lock screen
     const ls = document.getElementById('lockScreen');
     const pc = document.getElementById('posContainer');
     if (ls) ls.style.display = 'flex';
     if (pc) pc.style.display = 'none';
+    
+    // Clear inputs
     const user = document.getElementById('lock_username');
     const pin = document.getElementById('lock_pin');
     const err = document.getElementById('lockScreenError');
     if (user) user.value = '';
     if (pin) pin.value = '';
     if (err) err.style.display = 'none';
+    
+    pinValue = '';
+    pinRender();
     if (user) user.focus();
 }
+function pinRender() {
+    const dots = document.getElementById('pinDots');
+    const hidden = document.getElementById('lock_pin');
+    if (hidden) hidden.value = pinValue;
+    if (dots) {
+        // Onyesha • kwa kila digit, na • nyeupe-faint kwa zilizobaki
+        dots.textContent = '•'.repeat(pinValue.length) || '';
+        dots.style.opacity = pinValue.length ? '1' : '0.3';
+        if (!pinValue.length) dots.textContent = '••••';
+    }
+}
+function pinKey(digit) {
+    if (pinValue.length >= 4) return;
+    pinValue += digit;
+    pinRender();
+    // Auto-submit ukimaliza digits 4 — kama kwenye picha
+    if (pinValue.length === 4) {
+        setTimeout(() => submitLockLogin(), 250);
+    }
+}
+function pinClear() {
+    pinValue = '';
+    pinRender();
+}
+function pinBackspace() {
+    pinValue = pinValue.slice(0, -1);
+    pinRender();
+}
+function pinResetOnError() {
+    pinValue = '';
+    pinRender();
+}
+
+
 
 
 // ============================================
@@ -2266,11 +2271,6 @@ document.addEventListener("DOMContentLoaded", function () {
 <\/script>
 </body></html>`;
 }
-
-
-// ============================================
-// OFFLINE RECEIPT MODAL HELPERS
-// ============================================
 function showOfflineReceipt(html) {
     const iframe = document.getElementById('offlineReceiptIframe');
     const modal  = document.getElementById('offlineReceiptModal');
@@ -2329,18 +2329,24 @@ async function viewLocalSaleReceipt(receiptNumber) {
 }
 
 
+
+
 // ============================================
-// PRODUCT PREVIEW LOGIC
+// PRODUCTS SEARCH PREVIEW LOGIC
 // ============================================
 function showPreviewPanel(product, unitIdentifier = null) {
     currentProduct = product;
     selectedUnit = null;
     document.getElementById('previewName').textContent = product.name;
     document.getElementById('previewMeta').textContent = `${product.brand || ''} ${product.model || ''}`.trim() || product.category;
-    document.getElementById('previewStock').textContent = `Stock: ${product.stock}`;
+    document.getElementById('previewStock').textContent = `Stock: ${product.stock || 0}`;
+    
     const imgDiv = document.getElementById('previewImg');
     if (product.image) imgDiv.innerHTML = `<img src="${product.image}" alt="">`;
-    else { const emoji = CATEGORY_EMOJI[product.category] || '📦'; imgDiv.innerHTML = `<span>${emoji}</span>`; }
+    else { 
+        const emoji = CATEGORY_EMOJI[product.category] || '📦'; 
+        imgDiv.innerHTML = `<span>${emoji}</span>`; 
+    }
 
     const qtyContainer = document.getElementById('qtyFieldContainer');
     const identifierContainer = document.getElementById('identifierFieldContainer');
@@ -2356,6 +2362,7 @@ function showPreviewPanel(product, unitIdentifier = null) {
     identifierInput.value = '';
     btnAdd.disabled = false;
 
+    // Handle Phones/Electronics vs Accessories
     if (product.category === 'Accessories') {
         qtyContainer.style.display = 'block';
         identifierContainer.style.display = 'none';
@@ -2373,8 +2380,16 @@ function showPreviewPanel(product, unitIdentifier = null) {
         const labelText = product.category === 'Phone' ? 'Search IMEI Number *' : 'Search Serial Number *';
         identifierLabel.textContent = labelText;
         btnAdd.disabled = true;
-        if (unitIdentifier) { selectedUnit = unitIdentifier; identifierInput.value = unitIdentifier; btnAdd.disabled = false; updatePreviewSubtotal(); }
-        else { identifierInput.value = ''; setTimeout(() => identifierInput.focus(), 50); }
+        
+        if (unitIdentifier) { 
+            selectedUnit = unitIdentifier; 
+            identifierInput.value = unitIdentifier; 
+            btnAdd.disabled = false; 
+            updatePreviewSubtotal(); 
+        } else { 
+            identifierInput.value = ''; 
+            setTimeout(() => identifierInput.focus(), 50); 
+        }
 
         identifierInput.oninput = function() {
             const q = this.value.trim();
@@ -2418,25 +2433,30 @@ function showPreviewPanel(product, unitIdentifier = null) {
             }, 300);
         };
     }
-    priceInput.value = product.price.toFixed(2);
+    priceInput.value = (product.price || 0).toFixed(2);
     priceInput.oninput = updatePreviewSubtotal;
     updatePreviewSubtotal();
     previewPanel.classList.add('active');
 }
+
 function selectAvailableUnit(identifier) {
     selectedUnit = identifier;
     document.getElementById('previewIdentifier').value = identifier;
     document.getElementById('identifierResults').classList.remove('active');
     document.getElementById('btnAddToTicket').disabled = false;
 }
+
 function updatePreviewSubtotal() {
     const isAccessory = currentProduct && currentProduct.category === 'Accessories';
     const qty = isAccessory ? (parseFloat(document.getElementById('previewQty').value) || 0) : 1;
     const price = parseFloat(document.getElementById('previewPrice').value) || 0;
     document.getElementById('previewSubtotal').textContent = money(qty * price);
 }
+
+// ============================================
+// ADD TO TICKET / ORDERS ROUTING
+// ============================================
 function confirmAddToTicket() {
-    // 1. Validate the scanner state
     if (!currentProduct) {
         showIndicator('No product selected. Please scan or search.', true);
         return;
@@ -2446,44 +2466,45 @@ function confirmAddToTicket() {
     const qty = parseInt(document.getElementById('previewQty').value) || 1;
     const unitVal = document.getElementById('previewIdentifier').value.trim();
     
-    // Validate IMEI/Serial if required
     if (['Phone', 'Electronics'].includes(currentProduct.category) && !unitVal) {
         showIndicator('Please scan an IMEI or Serial number.', true);
         return;
     }
 
-    // 2. Build the item object
+    // Build the item object exactly as your POS expects it
     const itemToAdd = {
+        id: currentProduct.product_code,
         product_code: currentProduct.product_code,
         name: currentProduct.name,
         price: price,
-        quantity: qty,
+        qty: qty,
+        total: (price * qty),
         category: currentProduct.category,
-        unit: unitVal || null, // IMEI/Serial
+        unit: unitVal || null,
+        identifier: unitVal || null,
+        image: currentProduct.image
     };
 
-    // 3. Route to the correct cart based on tab
-    if (window.activeCartMode === 'orders') {
+    // Check which tab is active to route correctly
+    const activeTab = document.querySelector('.tab-btn.active')?.dataset.tab;
+    
+    if (activeTab === 'orders') {
         // --- ADD TO PENDING ORDER CART ---
         orderCart.push(itemToAdd);
-        
-        // Refresh the order preview table
         if (typeof renderOrderPreview === 'function') {
             renderOrderPreview();
         }
-        showIndicator('Item added to Order (Pay Later)');
+        showIndicator('✅ Item added to Order (Pay Later)');
     } else {
         // --- ADD TO STANDARD PAID TICKET CART ---
         cart.push(itemToAdd);
-        
-        // Refresh the main POS ticket table
         if (typeof renderTicket === 'function') {
             renderTicket();
         }
-        showIndicator('Item added to Ticket');
+        showIndicator('✅ Item added to Ticket');
     }
 
-    // 4. Reset the scanner and hide the preview panel
+    // Reset scanner
     document.getElementById('searchProducts').value = '';
     document.getElementById('searchProducts').focus();
     
@@ -2496,59 +2517,54 @@ function confirmAddToTicket() {
     document.getElementById('previewIdentifier').value = '';
 }
 
+
 // ============================================
-// PRODUCTS: LOAD / SEARCH
+// LOAD PRODUCTS (Online + Offline Merge)
 // ============================================
 async function loadProducts() {
-    // 1. Check if we are offline
-    if (!navigator.onLine) {
+    let online = [];
+    if (navigator.onLine) {
         try {
-            // Pull products from IndexedDB
-            const cached = await window.OfflineOutbox.getCachedProducts();
-            if (cached && cached.length > 0) {
-                allProducts = cached;
-                filteredProducts = cached;
-                console.log(`[POS] Loaded ${cached.length} products from offline cache.`);
-                // If you have a function that renders the products, call it here
-                // renderProductList(); 
-            } else {
-                console.warn('[POS] Offline, but no products in cache!');
-                showIndicator('No offline products available. Please sync while online.', true);
+            // Fetch ALL products (no search term)
+            const res = await fetch('/epa_shop/pos/search/?q=');
+            const ct = res.headers.get('content-type') || '';
+            if (ct.includes('application/json')) {
+                const data = await res.json();
+                online = data.products || [];
             }
-            return; // Stop here, don't try to fetch
-        } catch (err) {
-            console.error('[POS] Failed to read offline products:', err);
-            return;
-        }
+        } catch (e) { console.warn('Online product fetch:', e); }
     }
-
-    // 2. If online, fetch from server as usual
+    
+    // Load offline cache
+    let offline = [];
     try {
-        const res = await fetch('/epa_shop/pos/search/');
-        const data = await res.json();
-        allProducts = data.products || [];
-        filteredProducts = allProducts;
-        
-        // Save to IndexedDB so it's available next time we go offline
-        if (window.OfflineOutbox) {
-            await window.OfflineOutbox.cacheProducts(allProducts);
+        if (window.OfflineOutbox && window.OfflineOutbox.getAllProducts) {
+            offline = await window.OfflineOutbox.getAllProducts();
         }
-        
-        // If you have a function that renders the products, call it here
-        // renderProductList();
-    } catch (e) {
-        console.error("Failed to load products", e);
-        // If the fetch fails even though navigator.onLine is true, try offline fallback
-        const cached = await window.OfflineOutbox.getCachedProducts();
-        if (cached && cached.length > 0) {
-            allProducts = cached;
-            filteredProducts = cached;
-        }
-    }
-}
-function applyFilters() {
+    } catch (e) { console.warn('Offline product read:', e); }
 
+    // Merge
+    const byKey = new Map();
+    for (const p of offline) byKey.set(String(p.product_code), p);
+    for (const p of online) byKey.set(String(p.product_code), p);
+    allProducts = Array.from(byKey.values());
+
+    // Save to offline cache
+    if (online.length && window.OfflineOutbox && window.OfflineOutbox.saveProducts) {
+        try { await window.OfflineOutbox.saveProducts(online); } catch (e) {}
+    }
+    
+    _searchIndexBuiltFor = 0;
+    buildSearchIndex();
+    console.log(`[POS] Products loaded: ${allProducts.length}`);
 }
+
+
+
+
+// ============================================
+// SCANNER UI FUNCTIONS
+// ============================================
 function hideBarcodeResults() { 
     const resultsBox = document.getElementById('barcodeResults');
     if (resultsBox) {
@@ -2556,343 +2572,208 @@ function hideBarcodeResults() {
         resultsBox.innerHTML = ''; 
     }
 }
-function renderBarcodeResults(units) {
-    const resultsBox = document.getElementById('barcodeResults');
-    if (!resultsBox) {
-        console.warn('[POS] barcodeResults element not found in DOM');
-        return;
-    }
-    
-    resultsBox.innerHTML = units.map((u, i) => {
-        const tag = u.unit_type === 'IMEI' ? 'imei' : u.unit_type === 'Serial' ? 'serial' : u.unit_type === 'Barcode' ? 'barcode' : 'sku';
-        return `<div class="barcode-result-item" data-index="${i}">
-            <div class="row-top"><span class="identifier">${u.identifier}</span><span class="badge-tag ${tag}">${u.unit_type}</span></div>
-            <div>${u.name} <span style="color:#666;">(${u.brand} ${u.model})</span></div>
-            <div style="display:flex; justify-content:space-between; font-size:11px; color:#555;"><span>KSh ${u.price.toLocaleString()}</span><span>Stock: ${u.stock}</span></div>
-        </div>`;
-    }).join('');
-    
-    resultsBox.querySelectorAll('.barcode-result-item').forEach((el, idx) => {
-        el.addEventListener('click', () => autoAddBarcodeMatch(units[idx]));
-    });
-    
-    resultsBox.classList.add('active');
-}
-
 
 // ============================================
-// LIVE SEARCH SUGGESTIONS (Typeahead)
+// SEARCH INPUT LISTENERS (LIVE TYPING & ENTER)
 // ============================================
-searchInput.addEventListener('input', function() {
-    const query = this.value.trim().toLowerCase();
-    
+
+function onSearchInput(e) {
+    const q = e.target.value.trim();
     if (_searchDebounce) clearTimeout(_searchDebounce);
-    
-    if (query.length < 1) {
-        barcodeResults.innerHTML = '';
-        barcodeResults.classList.remove('active');
+
+    if (q.length < 1) {
+        hideBarcodeResults();
         return;
     }
 
-    _searchDebounce = setTimeout(async () => {
-        // ==========================================
-        // 1. OFFLINE SEARCH
-        // ==========================================
-        if (!navigator.onLine) {
-            const matches = allProducts.filter(p => {
-                const name = (p.name || '').toLowerCase();
-                const code = (p.product_code || '').toLowerCase();
-                const brand = (p.brand || '').toLowerCase();
-                const model = (p.model || '').toLowerCase();
-                return name.includes(query) || code.includes(query) || brand.includes(query) || model.includes(query);
-            });
+    // 1. Instantly show local product matches (Name, Model, Code)
+    renderSearchSuggestions(q);
 
-            if (matches.length > 0) {
-                let html = '';
-                matches.slice(0, 10).forEach(u => {
-                    const badgeClass = u.category === 'Phone' ? 'imei' : 
-                                       u.category === 'Electronics' ? 'serial' : 'sku';
-                    
-                    html += `
-                        <div class="barcode-result-item" onclick="selectSuggestion('${u.product_code}', 'SKU', '${u.product_code}')">
-                            <div class="row-top">
-                                <span>${u.name}</span>
-                                <span>${money(u.price)}</span>
-                            </div>
-                            <div style="font-size: 11px; color: #555;">
-                                <span class="identifier">${u.product_code}</span>
-                                <span class="badge-tag ${badgeClass}" style="margin-left: 8px;">${u.category || 'Item'}</span>
-                                <span style="margin-left: 8px;">Stock: ${u.stock || 0}</span>
-                            </div>
-                        </div>
-                    `;
-                });
-                barcodeResults.innerHTML = html;
-                barcodeResults.classList.add('active');
-            } else {
-                barcodeResults.innerHTML = `
-                    <div class="barcode-no-match">
-                        No offline product found for "<b>${query}</b>"
-                    </div>
-                `;
-                barcodeResults.classList.add('active');
-            }
-            return; // Exit early
-        }
-
-        // ==========================================
-        // 2. ONLINE SEARCH
-        // ==========================================
-        try {
-            const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(query)}`);
-            if (!res.ok) throw new Error('Network error');
-            const data = await res.json();
-            
-            let units = data.units || [];
-
-            if (units.length === 0) {
-                const imeiRes = await fetch(`/epa_shop/pos/search-imei/?q=${encodeURIComponent(query)}`);
-                const imeiData = await imeiRes.json();
-                units = (imeiData.units || []).map(u => ({
-                    identifier: u.identifier,
-                    product_code: u.product_code,
-                    name: u.product_name,
-                    brand: u.brand,
-                    model: u.model,
-                    category: u.category,
-                    price: u.price,
-                    unit_type: u.unit_type,
-                    stock: 1,
-                }));
-            }
-            
-            if (units.length > 0) {
-                let html = '';
-                units.forEach(u => {
-                    const badgeClass = u.unit_type === 'IMEI' ? 'imei' : 
-                                       u.unit_type === 'Serial' ? 'serial' : 
-                                       u.unit_type === 'Barcode' ? 'barcode' : 'sku';
-                    
-                    html += `
-                        <div class="barcode-result-item" onclick="selectSuggestion('${u.product_code}', '${u.unit_type}', '${u.identifier || ''}')">
-                            <div class="row-top">
-                                <span>${u.name}</span>
-                                <span>${money(u.price)}</span>
-                            </div>
-                            <div style="font-size: 11px; color: #555;">
-                                <span class="identifier">${u.identifier || u.product_code}</span>
-                                <span class="badge-tag ${badgeClass}" style="margin-left: 8px;">${u.unit_type}</span>
-                                <span style="margin-left: 8px;">Stock: ${u.stock || 1}</span>
-                            </div>
-                        </div>
-                    `;
-                });
-                barcodeResults.innerHTML = html;
-                barcodeResults.classList.add('active');
-            } else {
-                barcodeResults.innerHTML = `
-                    <div class="barcode-no-match">
-                        No product or IMEI found for "<b>${query}</b>"
-                    </div>
-                `;
-                barcodeResults.classList.add('active');
-            }
-        } catch (err) {
-            console.error('Suggestion search failed:', err);
-        }
-    }, 300);
-});
-async function selectSuggestion(productCode, unitType, identifier) {
-    barcodeResults.classList.remove('active');
-    searchInput.value = '';
-    
-    // ==========================================
-    // OFFLINE SELECT SUGGESTION
-    // ==========================================
-    if (!navigator.onLine) {
-        const product = allProducts.find(p => p.product_code === productCode);
-        if (product) {
-            if (unitType === 'IMEI' || unitType === 'Serial') {
-                showPreviewPanel(product, identifier);
-            } else {
-                showPreviewPanel(product);
-            }
-        }
-        return;
-    }
-
-    // ==========================================
-    // ONLINE SELECT SUGGESTION
-    // ==========================================
-    fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(identifier || productCode)}`)
-        .then(res => res.json())
-        .then(data => {
-            if (data.match) {
-                const match = data.match;
-                const product = {
-                    product_code: match.product_code,
-                    name: match.name,
-                    brand: match.brand,
-                    model: match.model,
-                    category: match.category,
-                    price: parseFloat(match.price),
-                    stock: match.stock,
-                    image: match.image || null,
-                    units: (data.units || []).filter(u => u.product_code === match.product_code).map(u => ({
-                        identifier: u.identifier,
-                        status: 'available'
-                    }))
-                };
-                
-                if (unitType === 'IMEI' || unitType === 'Serial') {
-                    showPreviewPanel(product, identifier);
-                } else {
-                    showPreviewPanel(product);
-                }
-            }
-        })
-        .catch(err => console.error('Failed to load product:', err));
-}
-searchInput.addEventListener('keydown', async function (e) {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    const q = this.value.trim();
-    if (!q) { if (cart.length === 0) return; completeSale(); return; }
-    
-    if (looksLikeIdentifier(q)) {
-        // ==========================================
-        // OFFLINE ENTER KEY (Exact identifier match)
-        // ==========================================
-        if (!navigator.onLine) {
-            const product = allProducts.find(p => p.product_code.toLowerCase() === q.toLowerCase() || p.name.toLowerCase() === q.toLowerCase());
-            if (product) {
-                showPreviewPanel(product);
-                searchInput.value = '';
-            } else {
-                showIndicator(`❌ No offline match for "${q}"`, true);
-            }
-            return;
-        }
-
-        // ==========================================
-        // ONLINE ENTER KEY
-        // ==========================================
-        let result = await runBarcodeSearch(q, true);
-        
-        if (!result || !result.match) {
+    // 2. If the user is typing numbers (likely an IMEI/Barcode), search the server too
+    if (/^\d+$/.test(q) || q.length >= 6) {
+        _searchDebounce = setTimeout(async () => {
             try {
-                const imeiRes = await fetch(`/epa_shop/pos/search-imei/?q=${encodeURIComponent(q)}`);
-                const imeiData = await imeiRes.json();
-                if (imeiData.units && imeiData.units.length > 0) {
-                    const match = imeiData.units[0];
-                    const product = allProducts.find(p => p.product_code === match.product_code);
-                    if (product) {
-                        showPreviewPanel(product, match.identifier);
-                        searchInput.value = '';
-                        return;
+                const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(q)}`);
+                const data = await res.json();
+                
+                if (data.units && data.units.length > 0) {
+                    const box = document.getElementById('barcodeResults');
+                    if (box.querySelector('.barcode-no-match')) box.innerHTML = '';
+                    
+                    const serverMatches = data.units.map(u => ({
+                        _product: {
+                            product_code: u.product_code,
+                            name: u.name,
+                            brand: u.brand,
+                            model: u.model,
+                            category: u.category,
+                            price: u.price,
+                            stock: u.stock || 1,
+                            image: u.image || null,
+                            units: [{ identifier: u.identifier }]
+                        },
+                        _displayName: u.name || '(unnamed)',
+                        _displayCode: u.product_code || '',
+                        _displayModel: u.model || '',
+                        _displayBrand: u.brand || '',
+                        _category: (u.category || '').toLowerCase()
+                    }));
+
+                    const existingCodes = _currentSearchResults.map(r => r._product.product_code);
+                    const newMatches = serverMatches.filter(m => !existingCodes.includes(m._product.product_code));
+                    
+                    if (newMatches.length > 0) {
+                        _currentSearchResults = [..._currentSearchResults, ...newMatches];
+                        renderSearchResultsFromArray(_currentSearchResults, q);
                     }
                 }
             } catch (err) {
-                console.error('IMEI fallback failed:', err);
+                console.warn('Server search failed during typing:', err);
             }
-            showIndicator(`❌ No match for "${q}"`, true);
-            return;
-        }
-        
-        if (result.match) { autoAddBarcodeMatch(result.match); return; }
+        }, 300);
     }
-    
-    const first = allProducts.find(p => p.name.toLowerCase().includes(q.toLowerCase()) && p.stock > 0);
-    if (first) showPreviewPanel(first);
+}
+
+function renderSearchResultsFromArray(results, query) {
+    const box = document.getElementById('barcodeResults');
+    if (!box || !results.length) return;
+
+    box.innerHTML = results.map((rec, i) => {
+        const p = rec._product;
+        const price = p.price != null ? money(p.price) : money(0);
+        const meta = [];
+        if (rec._displayCode) meta.push('Code: ' + escapeHtml(rec._displayCode));
+        if (rec._displayModel) meta.push('Model: ' + escapeHtml(rec._displayModel));
+        if (rec._displayBrand) meta.push(escapeHtml(rec._displayBrand));
+        
+        const isImei = p.units && p.units.length > 0 && p.units[0].identifier && p.units[0].identifier.toLowerCase().includes(query.toLowerCase());
+        const badgeColor = isImei ? '#cce5ff' : '#d4edda';
+        const badgeText = isImei ? 'IMEI/Serial' : (p.category || 'Product');
+
+        return `
+            <div class="barcode-result-item" data-index="${i}" onclick="pickSearchResult(${i})">
+                <div class="row-top">
+                    <span>${escapeHtml(rec._displayName)}</span>
+                    <span>${escapeHtml(price)}</span>
+                </div>
+                <div style="margin-top:2px;">
+                    <span class="badge-tag" style="background:${badgeColor}; border:1px solid #999;">${escapeHtml(badgeText)}</span>
+                    <span style="color:#555; font-size:11px; margin-left:6px;">${meta.join(' • ')}</span>
+                </div>
+            </div>`;
+    }).join('');
+    box.classList.add('active');
+}
+
+async function onSearchKeyDown(e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        const q = e.target.value.trim();
+        if (!q) return;
+        
+        if (_currentSearchResults.length > 0) {
+            pickSearchResult(0);
+        } else {
+            showIndicator(`❌ No products matched "${q}"`, true);
+        }
+    } else if (e.key === 'Escape') {
+        hideBarcodeResults();
+    }
+}
+
+function initSearchInput() {
+    const inp = document.getElementById('searchProducts');
+    if (!inp || inp._wired) return;
+    inp._wired = true;
+    inp.addEventListener('input', onSearchInput);
+    inp.addEventListener('keydown', onSearchKeyDown);
+}
+
+document.addEventListener('click', (e) => {
+    const box = document.getElementById('barcodeResults');
+    const inp = document.getElementById('searchProducts');
+    if (!box || !inp) return;
+    if (!box.contains(e.target) && e.target !== inp) hideBarcodeResults();
 });
-function looksLikeIdentifier(q) {
-    return /^[A-Z0-9\-_]{6,}$/i.test(q);
-}
-async function runBarcodeSearch(q, silent = false) {
-    // ==========================================
-    // OFFLINE FALLBACK (Prevent crash)
-    // ==========================================
-    if (!navigator.onLine) {
-        const product = allProducts.find(p => p.product_code.toLowerCase() === q.toLowerCase());
-        return product ? { match: product, units: [product] } : null;
-    }
 
-    try {
-        const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(q)}`);
-        if (!res.ok) throw new Error('Network error');
-        const data = await res.json();
-        
-        if (!data.units || data.units.length === 0) {
-            if (!silent) {
-                const resultsBox = document.getElementById('barcodeResults');
-                if (resultsBox) {
-                    resultsBox.innerHTML = `<div class="barcode-no-match">No match for "${q}"</div>`;
-                    resultsBox.classList.add('active');
-                }
-            }
-            return null;
-        }
-        
-        if (!silent) renderBarcodeResults(data.units);
-        return data;
-    } catch (err) { 
-        console.error(err); 
-        return null; 
-    }
-}
-function autoAddBarcodeMatch(match) {
-    if (!match) return;
-    hideBarcodeResults();
-    
-    const searchBox = document.getElementById('searchProducts');
-    if (searchBox) searchBox.value = '';
-    
-    const product = allProducts.find(p => p.product_code === match.product_code);
-    if (product) {
-        let unitId = null;
-        if (match.unit_type === 'IMEI' || match.unit_type === 'Serial') unitId = match.identifier;
-        showPreviewPanel(product, unitId);
-    }
-}
-document.addEventListener('click', function (e) {if (searchWrap && !searchWrap.contains(e.target)) hideBarcodeResults();});
+// Boot the search
+initSearchInput();
+
 
 
 // ============================================
-// TICKET / CART
+//  POS ORDERS  AND  TICKET / CART
 // ============================================
+
 function isSameLine(a, b) {
-    return a.product_code === b.product_code && Number(a.price).toFixed(2) === Number(b.price).toFixed(2) && (a.unit || null) === (b.unit || null);
+    // Ensure both price and unit match for merging
+    return a.product_code === b.product_code && 
+           Number(a.price).toFixed(2) === Number(b.price).toFixed(2) && 
+           (a.unit || null) === (b.unit || null);
 }
+
 function addLineToTicket(line) {
     const existing = cart.find(i => isSameLine(i, line));
-    if (existing) existing.quantity += line.quantity;
-    else cart.push(line);
+    if (existing) {
+        existing.quantity += line.quantity;
+    } else {
+        cart.push(line);
+    }
     saveCartState();
     renderTicket();
 }
+
+function normalizeCartItem(item) {
+    if (item.quantity === undefined && item.qty !== undefined) {
+        item.quantity = item.qty;
+    }
+    return item;
+}
+
 function renderTicket() {
     const tbody = document.getElementById('ticketBody');
+    if (!tbody) return;
+
     if (cart.length === 0) {
         tbody.innerHTML = `<tr><td colspan="9" class="empty-ticket">Ticket is empty — scan a barcode or use the search above.</td></tr>`;
-        updateTotalsBar(); updateF8Button(); return;
+        updateTotalsBar(); 
+        updateF8Button(); 
+        return;
     }
+
     const rate = POS_ENABLE_TAX && POS_TAX_RATE > 0 ? POS_TAX_RATE : 0;
-    tbody.innerHTML = cart.map((item, i) => {
+
+    tbody.innerHTML = cart.map((rawItem, i) => {
+        const item = normalizeCartItem(rawItem);
         const lineTotal = item.price * item.quantity;
+        
         let discount = 0;
         if (item.discountPct) discount = lineTotal * item.discountPct / 100;
         else if (item.discountAmt) discount = item.discountAmt * item.quantity;
+        
         const netLine = Math.max(0, lineTotal - discount);
         const lineTax = rate > 0 ? netLine * rate / (100 + rate) : 0;
+        
         let previewHtml;
         const product = allProducts.find(p => p.product_code === item.product_code);
         const imgSrc = item.image || (product && product.image);
-        if (imgSrc) previewHtml = `<div class="ticket-preview"><img src="${imgSrc}" alt=""></div>`;
-        else { const emoji = CATEGORY_EMOJI[item.category] || CATEGORY_EMOJI[(product && product.category)] || '📦'; previewHtml = `<div class="ticket-preview"><span class="emoji">${emoji}</span></div>`; }
+        
+        if (imgSrc) {
+            previewHtml = `<div class="ticket-preview"><img src="${imgSrc}" alt=""></div>`;
+        } else { 
+            const emoji = CATEGORY_EMOJI[item.category] || CATEGORY_EMOJI[(product && product.category)] || '📦'; 
+            previewHtml = `<div class="ticket-preview"><span class="emoji">${emoji}</span></div>`; 
+        }
+        
+        const unitText = item.unit ? ` · <b>Unit:</b> ${item.unit}` : '';
+
         return `<tr data-index="${i}" class="${i === selectedTicketIndex ? 'active-row' : ''}" onclick="selectTicketRow(${i})">
             <td class="col-index">${i + 1}</td>
             <td class="col-preview">${previewHtml}</td>
-            <td class="col-product"><div class="ticket-prod-name">${item.name}</div><div class="ticket-prod-meta">${item.brand || ''} ${item.model || ''} ${item.unit ? ' · <b>Unit:</b> ' + item.unit : ''}</div></td>
+            <td class="col-product">
+                <div class="ticket-prod-name">${escapeHtml(item.name)}</div>
+                <div class="ticket-prod-meta">${escapeHtml(item.brand || '')} ${escapeHtml(item.model || '')}${unitText}</div>
+            </td>
             <td class="col-qty">${item.quantity}</td>
             <td class="col-price">${item.price.toFixed(2)}</td>
             <td class="col-disc">${discount.toFixed(2)}</td>
@@ -2901,54 +2782,81 @@ function renderTicket() {
             <td><button class="rm-row" onclick="event.stopPropagation(); removeLine(${i})">✕</button></td>
         </tr>`;
     }).join('');
-    updateTotalsBar(); updateF8Button();
+    
+    updateTotalsBar(); 
+    updateF8Button();
 }
+
 function selectTicketRow(idx) { 
-    selectedTicketIndex = idx; renderTicket(); 
+    selectedTicketIndex = idx; 
+    renderTicket(); 
 }
+
 function removeLine(idx) {
     if (idx < 0 || idx >= cart.length) return;
     cart.splice(idx, 1);
     if (selectedTicketIndex === idx) selectedTicketIndex = -1;
     else if (selectedTicketIndex > idx) selectedTicketIndex -= 1;
     saveCartState();
-    renderTicket(); updateTotalsBar();
+    renderTicket(); 
+    updateTotalsBar();
 }
+
 function updateTotalsBar() {
     let subtotal = 0;
-    cart.forEach(item => {
+    cart.forEach(rawItem => {
+        const item = normalizeCartItem(rawItem);
         const lineTotal = item.price * item.quantity;
         let discount = 0;
         if (item.discountPct) discount = lineTotal * item.discountPct / 100;
         else if (item.discountAmt) discount = item.discountAmt * item.quantity;
         subtotal += Math.max(0, lineTotal - discount);
     });
+
     let taxTotal = 0;
     const rate = POS_ENABLE_TAX && POS_TAX_RATE > 0 ? POS_TAX_RATE : 0;
     if (rate > 0) taxTotal = subtotal * rate / (100 + rate);
+    
     const grandTotal = subtotal;
     currentTotal = grandTotal;
-    document.getElementById('subtotalDisplay').textContent = money(subtotal);
-    document.getElementById('taxRateDisplay').textContent = rate.toFixed(2).replace(/\.00$/, '') + '%';
-    document.getElementById('taxDisplay').textContent = money(taxTotal);
-    document.getElementById('totalDisplay').textContent = money(grandTotal);
-    document.getElementById('paidDisplay').textContent = '0';
-    document.getElementById('dueDisplay').textContent = money(grandTotal);
-    document.getElementById('typeDisplay').textContent = PAYMENT_LABELS[currentPaymentMethod] || 'CASH';
+
+    // Ensure these elements exist to prevent crashes
+    const elSubtotal = document.getElementById('subtotalDisplay');
+    if (elSubtotal) elSubtotal.textContent = money(subtotal);
+    
+    const elTaxRate = document.getElementById('taxRateDisplay');
+    if (elTaxRate) elTaxRate.textContent = rate.toFixed(2).replace(/\.00$/, '') + '%';
+    
+    const elTax = document.getElementById('taxDisplay');
+    if (elTax) elTax.textContent = money(taxTotal);
+    
+    const elTotal = document.getElementById('totalDisplay');
+    if (elTotal) elTotal.textContent = money(grandTotal);
+    
+    const elPaid = document.getElementById('paidDisplay');
+    if (elPaid) elPaid.textContent = '0';
+    
+    const elDue = document.getElementById('dueDisplay');
+    if (elDue) elDue.textContent = money(grandTotal);
+    
+    const elType = document.getElementById('typeDisplay');
+    if (elType) elType.textContent = PAYMENT_LABELS[currentPaymentMethod] || 'CASH';
+
     const btn = document.getElementById('completeSaleBtn');
     const btnTotal = document.getElementById('btnTotal');
+    
     if (btnTotal) btnTotal.textContent = `KSh ${grandTotal.toFixed(2)}`;
     if (btn) btn.disabled = (cart.length === 0);
 }
 
-
-// ============================================
-// CART PERSISTENCE
-// ============================================
 function saveCartState() {
-    try { localStorage.setItem('pos_cart', JSON.stringify(cart)); }
-    catch (e) { console.warn('Could not save cart:', e); }
+    try { 
+        localStorage.setItem('pos_cart', JSON.stringify(cart)); 
+    } catch (e) { 
+        console.warn('Could not save cart:', e); 
+    }
 }
+
 function loadCartState() {
     try {
         const saved = localStorage.getItem('pos_cart');
@@ -2957,11 +2865,17 @@ function loadCartState() {
             if (!Array.isArray(cart)) cart = [];
             renderTicket();
         }
-    } catch (e) { console.warn('Could not load cart:', e); cart = []; }
+    } catch (e) { 
+        console.warn('Could not load cart:', e); 
+        cart = []; 
+    }
 }
+
 function clearCart() { 
-    if (cart.length === 0) return; newTicket(); 
+    if (cart.length === 0) return; 
+    newTicket(); 
 }
+
 function newTicket() {
     cart = [];
     selectedTicketIndex = -1;
@@ -2974,17 +2888,196 @@ function newTicket() {
     searchInput.focus();
 }
 
+// ============================================
+// ORDERS (PAY LATER)
+// ============================================
+function renderOrderPreview() {
+    const tbody = document.getElementById('orderPreviewBody');
+    const totalDisplay = document.getElementById('ord_total_display');
+    
+    if (!tbody) return;
+
+    if (orderCart.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 20px; color: #888;">No items added yet.</td></tr>';
+        if (totalDisplay) totalDisplay.textContent = money(0);
+        return;
+    }
+
+    let html = '';
+    let total = 0;
+
+    orderCart.forEach((rawItem, index) => {
+        const item = normalizeCartItem(rawItem);
+        const rowTotal = item.price * item.quantity;
+        total += rowTotal;
+        
+        html += `
+            <tr>
+                <td style="padding: 6px; border-bottom: 1px solid #eee;">
+                    <div style="font-weight: 700;">${escapeHtml(item.name)}</div>
+                    ${item.unit ? `<small style="color:#666;">${escapeHtml(item.unit)}</small>` : ''}
+                </td>
+                <td style="padding: 6px; border-bottom: 1px solid #eee; text-align: center;">${item.quantity}</td>
+                <td style="padding: 6px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(rowTotal)}</td>
+                <td style="padding: 6px; border-bottom: 1px solid #eee; text-align: center;">
+                    <button type="button" style="background: none; border: none; color: #cc0000; cursor: pointer; font-size: 16px;" onclick="removeOrderItem(${index})">✕</button>
+                </td>
+            </tr>
+        `;
+    });
+
+    tbody.innerHTML = html;
+    if (totalDisplay) totalDisplay.textContent = money(total);
+}
+
+function removeOrderItem(index) {
+    orderCart.splice(index, 1);
+    renderOrderPreview();
+}
+
+function toggleOrderPaymentMode() {
+    const modeEl = document.querySelector('input[name="order_payment_mode"]:checked');
+    if (!modeEl) return;
+    const mode = modeEl.value;
+    const fields = document.getElementById('ord_pay_now_fields');
+    if (fields) fields.style.display = mode === 'now' ? 'block' : 'none';
+}
+
+function toggleOrderRefField() {
+    const selectedEl = document.querySelector('input[name="ord_payment_method_radio"]:checked');
+    if (!selectedEl) return;
+    const selectedMethod = selectedEl.value;
+    const needsRef = ['m-pesa', 'bank'].includes(selectedMethod);
+    const refField = document.getElementById('ord_ref_field');
+    if (refField) refField.style.display = needsRef ? 'block' : 'none';
+}
+
+function showOrderError(msg) {
+    const el = document.getElementById('ord_error');
+    if (el) { 
+        el.textContent = msg; 
+        el.style.display = 'block'; 
+    }
+}
+
+function clearOrderError() {
+    const el = document.getElementById('ord_error');
+    if (el) { 
+        el.style.display = 'none'; 
+        el.textContent = ''; 
+    }
+}
+
+async function submitAsOrder() {
+    clearOrderError();
+    
+    if (orderCart.length === 0) {
+        showOrderError('Your order is empty. Add items using the main POS scanner while this tab is active.');
+        return;
+    }
+
+    const branchEl = document.getElementById('checkoutBranch');
+    const branchId = branchEl ? branchEl.value : '';
+    if (!branchId) {
+        showOrderError('Please select a branch.');
+        return;
+    }
+
+    const custName = document.getElementById('ord_cust_name').value.trim() || 'Walk-in Customer';
+    const custPhone = document.getElementById('ord_cust_phone').value.trim();
+    const custEmail = document.getElementById('ord_cust_email').value.trim();
+
+    const clientUuid = (typeof crypto !== 'undefined' && crypto.randomUUID) 
+        ? crypto.randomUUID() 
+        : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+            const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+            return v.toString(16);
+        });
+
+    const saleData = {
+        client_uuid: clientUuid,
+        branch_id: branchId,
+        customer_type: 'named',
+        customer_name: custName,
+        customer_phone: custPhone,
+        customer_email: custEmail,
+        payment_method: 'cash', 
+        payment_reference: null,
+        payment_status: 'pending', 
+        payment_mode: 'later',     
+        items: orderCart.map(rawItem => {
+            const item = normalizeCartItem(rawItem);
+            return {
+                product_code: item.product_code,
+                quantity: item.quantity,
+                price: item.price,
+                unit_identifier: item.unit || null,
+                product_kind: item.category === 'Phone' ? 'phone' : item.category === 'Electronics' ? 'electronic' : 'accessory'
+            };
+        })
+    };
+
+    const clearOrderUI = () => {
+        orderCart = [];
+        renderOrderPreview();
+        const nameInput = document.getElementById('ord_cust_name');
+        const phoneInput = document.getElementById('ord_cust_phone');
+        const emailInput = document.getElementById('ord_cust_email');
+        if (nameInput) nameInput.value = '';
+        if (phoneInput) phoneInput.value = '';
+        if (emailInput) emailInput.value = '';
+    };
+
+    try {
+        const res = await fetch('/api/epa_shop/orders/sync/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+            body: JSON.stringify(saleData)
+        });
+        const data = await res.json();
+        if (data.success) {
+            showSuccessToast(`✅ Order created: ${data.company_sale_id || data.order_number}`);
+            clearOrderUI();
+        } else {
+            showOrderError(data.error || 'Failed to submit order.');
+        }
+    } catch (err) {
+        // OFFLINE FALLBACK
+        if (window.OfflineOutbox && window.OfflineOutbox.queueSale) {
+            try {
+                const offlineMeta = await window.OfflineOutbox.queueSale(saleData, 'order');
+                showSuccessToast(`📴 Offline Order saved: ${offlineMeta.local_receipt_number}`);
+                clearOrderUI();
+            } catch (offlineErr) {
+                showOrderError('Offline save failed: ' + offlineErr.message);
+            }
+        } else {
+            showOrderError('Network error: ' + err.message);
+        }
+    }
+}
+
+
+
+
+
 
 // ============================================
-// CHECKOUT / PAYMENT
+// POS CHECKOUT / PAYMENT
 // ============================================
 function openPaymentModal(method) { 
-    if (cart.length === 0) { alert('Ticket is empty. Add items first.'); 
-    return; } completeSale(); 
+    if (cart.length === 0) { 
+        alert('Ticket is empty. Add items first.'); 
+        return; 
+    } 
+    completeSale(); 
 }
+
 function closePaymentModal() { 
-    document.getElementById('paymentModal').classList.remove('active'); 
+    const modal = document.getElementById('paymentModal');
+    if (modal) modal.classList.remove('active'); 
 }
+
 async function completeSaleInternal(customer) {
     if (cart.length === 0) { alert('Ticket is empty.'); return false; }
     if (!customer) return false;
@@ -3003,6 +3096,7 @@ async function completeSaleInternal(customer) {
         branchName = opt ? opt.textContent.replace(/\s*\(.*\)$/, '').trim() : 'Main';
     }
 
+    // Ensure item properties match your backend requirements
     const saleData = {
         branch_id: branchId,
         branch_name: branchName,
@@ -3018,7 +3112,7 @@ async function completeSaleInternal(customer) {
             brand:           item.brand || '',
             model:           item.model || '',
             category:        item.category || '',
-            quantity:        item.quantity,
+            quantity:        item.quantity || item.qty || 1, // Safely handle both
             price:           item.price,
             unit_identifier: item.unit || null,
             product_kind:    item.category === 'Phone' ? 'phone' : item.category === 'Electronics' ? 'electronic' : 'accessory'
@@ -3049,12 +3143,12 @@ async function completeSaleInternal(customer) {
             localStorage.removeItem('pos_cart');
             renderTicket();
             
-            try { refreshProductsAfterSale(); } catch(e) { console.warn(e); }
+            try { if (typeof refreshProductsAfterSale === 'function') refreshProductsAfterSale(); } catch(e) { console.warn(e); }
             
             if (POS_AUTO_PRINT && data.sale_id) {
-                printReceiptDirectly(data.sale_id);
+                if (typeof printReceiptDirectly === 'function') printReceiptDirectly(data.sale_id);
             } else if (data.sale_id) {
-                setTimeout(() => openReceiptModal(data.sale_id), 300);
+                if (typeof openReceiptModal === 'function') setTimeout(() => openReceiptModal(data.sale_id), 300);
             }
             
             return true;
@@ -3071,12 +3165,14 @@ async function completeSaleInternal(customer) {
             const cartSnapshot = cart.map(i => ({ ...i }));
             const offlineMeta = await window.OfflineOutbox.queueSale(saleData);
             showSuccessToast(`📴 Offline Sale Saved: ${offlineMeta.local_receipt_number}`);
-            const html = await buildOfflineReceiptHTML(offlineMeta, saleData, cartSnapshot);
-            showOfflineReceipt(html);
+            
+            if (typeof buildOfflineReceiptHTML === 'function' && typeof showOfflineReceipt === 'function') {
+                const html = await buildOfflineReceiptHTML(offlineMeta, saleData, cartSnapshot);
+                showOfflineReceipt(html);
+            }
             
             cart = [];
             renderTicket();
-            
             return true;
         } catch (offlineErr) {
             console.error('Failed to save offline:', offlineErr);
@@ -3085,6 +3181,7 @@ async function completeSaleInternal(customer) {
         }
     }
 }
+
 function completeSale() {
     if (cart.length === 0) { alert('Ticket is empty.'); return; }
     document.getElementById('checkoutTotalDisplay').textContent = `KSh ${currentTotal.toFixed(2)}`;
@@ -3113,6 +3210,7 @@ function completeSale() {
         }
     }, 100);
 }
+
 function populateCheckoutBranch() {
     const dst = document.getElementById('checkoutBranch');
     if (dst) {
@@ -3128,25 +3226,33 @@ function populateCheckoutBranch() {
         }
     }
 }
+
 function closeCheckoutModal() { 
-    document.getElementById('checkoutModal').classList.remove('active'); searchInput.focus(); 
+    const modal = document.getElementById('checkoutModal');
+    if (modal) modal.classList.remove('active'); 
+    if (searchInput) searchInput.focus(); 
 }
+
 function onCheckoutCustomerTypeChange() {
     const isNamed = document.getElementById('checkoutNamed').checked;
     document.getElementById('checkoutNamedFields').style.display = isNamed ? 'block' : 'none';
     document.getElementById('checkoutWalkinNote').style.display = isNamed ? 'none' : 'block';
     hideCheckoutError();
 }
+
 function selectCheckoutPaymentMethod(method) {
     currentPaymentMethod = method;
     document.querySelectorAll('#checkoutModal .checkout-pm').forEach(b => { b.classList.toggle('active', b.dataset.pm === method); });
+    
     const cashPanel = document.getElementById('checkoutCashPanel');
     const refPanel = document.getElementById('checkoutRefPanel');
     const refLabel = document.getElementById('checkoutRefLabel');
     const mpesaPanel = document.getElementById('checkoutMpesaPanel');
+    
     if (cashPanel) cashPanel.style.display = 'none'; 
     if (refPanel) refPanel.style.display = 'none'; 
     if (mpesaPanel) mpesaPanel.style.display = 'none';
+    
     if (method === 'cash') {
         if (cashPanel) cashPanel.style.display = 'block';
         const changeEl = document.getElementById('checkoutChange');
@@ -3159,10 +3265,12 @@ function selectCheckoutPaymentMethod(method) {
         const confirmStep = document.getElementById('mpesaConfirmStep');
         if (stkStep) stkStep.style.display = 'block';
         if (confirmStep) confirmStep.style.display = 'none';
+        
         const amtEl = document.getElementById('mpesaConfirmAmount');
         if (amtEl) amtEl.value = currentTotal.toFixed(2);
         const expEl = document.getElementById('mpesaExpectedAmount');
         if (expEl) expEl.textContent = 'KSh ' + currentTotal.toFixed(2);
+        
         const named = document.getElementById('checkoutNamed');
         const walkin = document.getElementById('checkoutWalkin');
         if (named) named.checked = true;
@@ -3183,6 +3291,7 @@ function selectCheckoutPaymentMethod(method) {
     }
     hideCheckoutError();
 }
+
 function mpesaShowConfirmStep() {
     document.getElementById('mpesaStkStep').style.display = 'none';
     document.getElementById('mpesaConfirmStep').style.display = 'block';
@@ -3192,15 +3301,18 @@ function mpesaShowConfirmStep() {
     }
     setTimeout(() => document.getElementById('mpesaConfirmCode').focus(), 80);
 }
+
 function mpesaShowStkStep() {
     document.getElementById('mpesaStkStep').style.display = 'block';
     document.getElementById('mpesaConfirmStep').style.display = 'none';
     setTimeout(() => document.getElementById('mpesaStkPhone').focus(), 80);
 }
+
 function sendMpesaStkPush() {
     const phoneEl = document.getElementById('mpesaStkPhone');
     const statusEl = document.getElementById('mpesaStkStatus');
     const phone = (phoneEl.value || '').trim();
+    
     if (!/^[+\d][\d\s\-()]{6,}$/.test(phone)) { 
         statusEl.style.display = 'block'; 
         statusEl.style.background = '#f8d7da'; 
@@ -3209,11 +3321,13 @@ function sendMpesaStkPush() {
         phoneEl.focus(); 
         return; 
     }
+    
     document.getElementById('checkoutPhone').value = phone;
     statusEl.style.display = 'block'; 
     statusEl.style.background = '#fff3cd'; 
     statusEl.style.color = '#856404'; 
     statusEl.innerHTML = '⏳ Sending STK push…';
+    
     fetch('/mpesa/stk-push/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
@@ -3235,9 +3349,11 @@ function sendMpesaStkPush() {
         statusEl.textContent = '❌ ' + err.message; 
     });
 }
+
 function pollMpesaStkStatus(requestId, attemptsLeft) {
     const checkoutModal = document.getElementById('checkoutModal');
     if (!checkoutModal || !checkoutModal.classList.contains('active')) return;
+    
     if (!requestId || attemptsLeft <= 0) {
         const statusEl = document.getElementById('mpesaStkStatus');
         if (statusEl) {
@@ -3247,6 +3363,7 @@ function pollMpesaStkStatus(requestId, attemptsLeft) {
         }
         return;
     }
+    
     fetch(`/mpesa/stk-status/?request_id=${encodeURIComponent(requestId)}`)
         .then(res => res.json())
         .then(data => {
@@ -3279,10 +3396,12 @@ function pollMpesaStkStatus(requestId, attemptsLeft) {
             setTimeout(() => pollMpesaStkStatus(requestId, attemptsLeft - 1), 5000); 
         });
 }
+
 function confirmMpesaMessage() {
     const codeEl = document.getElementById('mpesaConfirmCode');
     const statusEl = document.getElementById('mpesaConfirmStatus');
     const code = (codeEl.value || '').trim().toUpperCase();
+    
     if (!code) { 
         statusEl.style.display = 'block'; 
         statusEl.style.background = '#f8d7da'; 
@@ -3291,10 +3410,12 @@ function confirmMpesaMessage() {
         codeEl.focus(); 
         return; 
     }
+    
     statusEl.style.display = 'block'; 
     statusEl.style.background = '#fff3cd'; 
     statusEl.style.color = '#856404'; 
     statusEl.innerHTML = '🔎 Searching for transaction <b>' + code + '</b>…';
+    
     fetch('/mpesa/confirm/', { 
         method: 'POST', 
         headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() }, 
@@ -3320,6 +3441,7 @@ function confirmMpesaMessage() {
         statusEl.textContent = '❌ ' + err.message; 
     });
 }
+
 function updateCheckoutChange() {
     const tendered = parseFloat(document.getElementById('checkoutTendered').value) || 0;
     const change = tendered - currentTotal;
@@ -3327,12 +3449,15 @@ function updateCheckoutChange() {
     if (change >= 0) { el.textContent = `KSh ${change.toFixed(2)}`; el.style.color = '#009900'; }
     else { el.textContent = `KSh ${Math.abs(change).toFixed(2)} short`; el.style.color = '#cc0000'; }
 }
+
 function handleCheckoutEnter(e, currentField) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
     hideCheckoutError();
+    
     const isNamed = document.getElementById('checkoutNamed').checked;
     const pm = currentPaymentMethod;
+    
     if (currentField === 'tendered') {
         const tendered = parseFloat(document.getElementById('checkoutTendered').value) || 0;
         if (tendered < currentTotal) { showCheckoutError(`⚠️ Amount tendered (KSh ${tendered.toFixed(2)}) is less than the total.`); return; }
@@ -3341,6 +3466,7 @@ function handleCheckoutEnter(e, currentField) {
         if (isNamed) { document.getElementById('checkoutName').focus(); return; }
         submitCheckout(); return;
     }
+    
     if (currentField === 'reference') {
         const ref = document.getElementById('checkoutReference').value.trim();
         if (pm === 'mpesa' && !/^[+\d][\d\s\-()]{6,}$/.test(ref)) { showCheckoutError('⚠️ Enter a valid M-Pesa phone number.'); return; }
@@ -3350,33 +3476,41 @@ function handleCheckoutEnter(e, currentField) {
         if (isNamed) { document.getElementById('checkoutName').focus(); return; }
         submitCheckout(); return;
     }
+    
     if (currentField === 'branch') {
         if (!document.getElementById('checkoutBranch').value) { showCheckoutError('⚠️ Please select a branch.'); return; }
         if (isNamed) { document.getElementById('checkoutName').focus(); return; }
         submitCheckout(); return;
     }
+    
     if (!isNamed) { submitCheckout(); return; }
+    
     if (currentField === 'name') { document.getElementById('checkoutPhone').focus(); return; }
+    
     if (currentField === 'phone') {
         const phone = document.getElementById('checkoutPhone').value.trim();
         if (!phone) { showCheckoutError('⚠️ Customer phone is required.'); return; }
         if (!/^[+\d][\d\s\-()]{6,}$/.test(phone)) { showCheckoutError('⚠️ Please enter a valid customer phone number.'); return; }
         document.getElementById('checkoutEmail').focus(); return;
     }
+    
     if (currentField === 'email') {
         const email = document.getElementById('checkoutEmail').value.trim();
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showCheckoutError('⚠️ Enter a valid email address, or leave blank.'); return; }
         submitCheckout();
     }
 }
+
 function showCheckoutError(msg) { 
     const el = document.getElementById('checkoutError'); 
-if(el){ el.textContent = msg; el.style.display = 'block'; } }
+    if(el){ el.textContent = msg; el.style.display = 'block'; } 
+}
+
 function hideCheckoutError() { 
     const el = document.getElementById('checkoutError'); 
-    if(el){ el.style.display = 'none'; 
-    el.textContent = ''; } 
+    if(el){ el.style.display = 'none'; el.textContent = ''; } 
 }
+
 async function submitCheckout() {
     hideCheckoutError();
 
@@ -3500,11 +3634,7 @@ async function submitCheckout() {
 
             try {
                 if (window.OfflineOutbox && window.OfflineOutbox.saveLocalSale) {
-                    const receiptNumber =
-                        (window._lastSaleReceiptNumber) ||
-                        (document.getElementById('refNumberDisplay')?.textContent) ||
-                        ('SALE-' + Date.now());
-
+                    const receiptNumber = (window._lastSaleReceiptNumber) || (document.getElementById('refNumberDisplay')?.textContent) || ('SALE-' + Date.now());
                     await window.OfflineOutbox.saveLocalSale({
                         receipt_number: receiptNumber,
                         sale_date: new Date().toISOString(),
@@ -3535,9 +3665,11 @@ async function submitCheckout() {
         btn.disabled = false; 
     }
 }
-function submitPendingCheckout() {
 
+function submitPendingCheckout() {
+    // Implementation for server-based pending sales
 }
+
 function printReceiptDirectly(saleId) {
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed'; iframe.style.right = '0'; iframe.style.bottom = '0'; iframe.style.width = '0'; iframe.style.height = '0'; iframe.style.border = '0';
@@ -3550,6 +3682,7 @@ function printReceiptDirectly(saleId) {
     };
     document.body.appendChild(iframe);
 }
+
 function payLater() {
     if (cart.length === 0) { alert('Ticket is empty.'); return; }
     const namedRadio = document.getElementById('checkoutNamed');
@@ -3572,7 +3705,7 @@ function payLater() {
         payment_status: 'pending', 
         items: cart.map(item => ({ 
             product_code: item.product_code, 
-            quantity: item.quantity, 
+            quantity: item.quantity || item.qty || 1, 
             price: item.price, 
             unit_identifier: item.unit || null 
         })) 
@@ -3588,7 +3721,7 @@ function payLater() {
             showSuccessToast(`💾 Saved as pending — KSh ${currentTotal.toFixed(2)}`); 
             const saleId = data.sale_id; 
             newTicket(); 
-            refreshProductsAfterSale(); 
+            if (typeof refreshProductsAfterSale === 'function') refreshProductsAfterSale(); 
             loadPendingPayments(); 
             if (saleId) setTimeout(() => openReceiptModal(saleId, true), 300); 
         }
@@ -3596,10 +3729,6 @@ function payLater() {
     }).catch(err => alert('Error: ' + err.message));
 }
 
-
-// ============================================
-// POS  SALES
-// ============================================
 function loadPendingPayments() {
     const list = document.getElementById('pendingPaymentsList');
     if (!list) return;
@@ -3616,6 +3745,7 @@ function loadPendingPayments() {
         `).join('');
     }).catch(err => console.error(err));
 }
+
 function openCheckoutForPendingSale(sale) {
     checkoutMode = 'pending';
     pendingSaleData = sale;
@@ -3674,6 +3804,7 @@ function openCheckoutForPendingSale(sale) {
 
     setTimeout(() => { document.getElementById('checkoutTendered').focus(); }, 100);
 }
+
 function openPendingSalesModal() {
     pendingSaleData = null; _lastPendingLookup = ''; _lastPendingLookupTime = 0;
     const modal = document.getElementById('pendingSalesModal');
@@ -3687,10 +3818,13 @@ function openPendingSalesModal() {
     loadPendingSalesList();
     requestAnimationFrame(() => { if (lookupInput) { lookupInput.value = ''; lookupInput.focus(); } });
 }
+
 function closePendingSalesModal() { 
-    document.getElementById('pendingSalesModal').classList.remove('active'); 
-    searchInput.focus(); 
+    const modal = document.getElementById('pendingSalesModal');
+    if (modal) modal.classList.remove('active'); 
+    if (searchInput) searchInput.focus(); 
 }
+
 async function loadPendingSalesList() {
     const tbody = document.getElementById('pendingSalesBody');
     const totalDisplay = document.getElementById('pendingSalesTotal');
@@ -3699,14 +3833,10 @@ async function loadPendingSalesList() {
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px;">Loading...</td></tr>';
     if (totalDisplay) totalDisplay.textContent = 'Total Pending: KSh 0.00';
 
-    // ==========================================
-    // 1. OFFLINE LOGIC (Fetch from IndexedDB)
-    // ==========================================
     if (!navigator.onLine) {
         try {
-            // Fetch pending sales from local Dexie DB
             const localSales = await window.OfflineOutbox.db.local_sales
-                .where('sync_status').equals('pending') // <--- FIXED TYPO HERE
+                .where('sync_status').equals('pending')
                 .reverse()
                 .toArray();
 
@@ -3720,7 +3850,6 @@ async function loadPendingSalesList() {
             let grandTotal = 0;
 
             localSales.forEach(sale => {
-                // Force it to be a number, fallback to 0 if NaN
                 const saleTotal = parseFloat(sale.total) || 0; 
                 grandTotal += saleTotal;
 
@@ -3752,8 +3881,7 @@ async function loadPendingSalesList() {
             
             tbody.innerHTML = html;
             if (totalDisplay) totalDisplay.textContent = `Total Pending: ${money(grandTotal)}`;
-            return; // Stop here since we handled the offline state
-
+            return; 
         } catch (error) {
             console.error("Offline pending sales error:", error);
             tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding:20px;">Error loading local pending sales.</td></tr>';
@@ -3761,16 +3889,10 @@ async function loadPendingSalesList() {
         }
     }
 
-    // ==========================================
-    // 2. ONLINE LOGIC (Fetch from Server)
-    // ==========================================
     try {
         const response = await fetch('/epa_shop/pos/api/pending-sales/');
-        console.log("Pending API Status:", response.status);
         if (!response.ok) throw new Error('Network response was not ok');
         const data = await response.json();
-        console.log("Pending API Data:", data);
-
         const salesArray = Array.isArray(data) ? data : (data.sales || []);
 
         if (!salesArray || salesArray.length === 0) {
@@ -3782,7 +3904,6 @@ async function loadPendingSalesList() {
         let grandTotal = 0;
 
         salesArray.forEach(sale => {
-            // Force it to be a number, fallback to 0 if NaN
             const saleTotal = parseFloat(sale.total) || 0;
             grandTotal += saleTotal;
 
@@ -3821,6 +3942,7 @@ async function loadPendingSalesList() {
         tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding:20px;">Failed to load pending sales. Check your connection.</td></tr>';
     }
 }
+
 async function selectPendingSale(saleId, isLocal = false) {
     const errEl = document.getElementById('pendingLookupError');
 
@@ -3889,6 +4011,7 @@ async function selectPendingSale(saleId, isLocal = false) {
         if (errEl) { errEl.textContent = 'Error: ' + err.message; errEl.style.display = 'block'; }
     }
 }
+
 async function settleLocalPendingSale() {
     const status = document.getElementById('checkoutStatus');
     const btn = document.getElementById('checkoutSubmitBtn');
@@ -3898,6 +4021,7 @@ async function settleLocalPendingSale() {
     const customerPhone = isNamed ? document.getElementById('checkoutPhone').value.trim() : '';
     const customerEmail = isNamed ? document.getElementById('checkoutEmail').value.trim() : '';
     const branchId = document.getElementById('checkoutBranch').value;
+    
     if (!branchId) { showCheckoutError('⚠️ Please select a branch.'); document.getElementById('checkoutBranch').focus(); return; }
     
     let tendered = null;
@@ -3934,7 +4058,7 @@ async function settleLocalPendingSale() {
             customer_name: customerName,
             customer_phone: customerPhone,
             cashier_name: (getPOSCashier() && getPOSCashier().name) || 'System',
-                        cashier_id: (getPOSCashier() && getPOSCashier().id) || null,
+            cashier_id: (getPOSCashier() && getPOSCashier().id) || null,
             sync_status: 'pending',
             items: cart,
         });
@@ -3960,15 +4084,6 @@ async function settleLocalPendingSale() {
     }
 }
 
-
-
-
-
-
-// ============================================
-// POS ORDERS — PENDING, TODAY, AND SUBMIT
-// ============================================
-
 async function loadPendingOrdersList() {
     const tbody = document.getElementById('pendingOrdersBody');
     const totalDisplay = document.getElementById('pendingOrdersTotal');
@@ -3977,120 +4092,68 @@ async function loadPendingOrdersList() {
     tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding: 20px;">Loading...</td></tr>';
     if (totalDisplay) totalDisplay.textContent = 'Total Pending: KSh 0.00';
 
-    let allOrders = [];
-
-    // --- A. FETCH LOCAL OFFLINE ORDERS ---
-    try {
-        const localSales = await window.OfflineOutbox.db.local_sales
-            .where('sync_status').equals('pending')
-            .reverse()
-            .toArray();
-
-        localSales.forEach(sale => {
-            allOrders.push({
-                id: sale.receipt_number, // Local ID
-                display_id: sale.order_id || sale.receipt_number || '—',
-                sale_date: sale.sale_date,
-                total: parseFloat(sale.total) || 0,
-                customer_name: sale.customer_name,
-                customer_phone: sale.customer_phone,
-                cashier_name: sale.cashier_name,
-                status: 'Pending Offline',
-                is_local: true
-            });
-        });
-    } catch (err) {
-        console.error("Local IndexedDB read failed:", err);
-    }
-
-    // --- B. FETCH SERVER ORDERS (If Online) ---
-    if (navigator.onLine) {
-        try {
-            // Use the new endpoint
-            const response = await fetch('/epa_shop/pos/api/pending-orders/'); 
-            
-            if (response.ok) {
-                const data = await response.json();
-                const serverOrders = Array.isArray(data) ? data : (data.sales || []);
-                
-                serverOrders.forEach(order => {
-                    const exists = allOrders.find(o => o.id === (order.company_sale_id || order.receipt_number));
-                    if (!exists) {
-                        allOrders.push({
-                            id: order.id, // Server Database ID
-                            display_id: order.company_sale_id || order.receipt_number || '—',
-                            sale_date: order.sale_date,
-                            total: parseFloat(order.total) || 0,
-                            customer_name: order.customer_name,
-                            customer_phone: order.customer_phone,
-                            cashier_name: order.cashier_name,
-                            status: 'Pending Payment',
-                            is_local: false
-                        });
-                    }
-                });
-            }
-        } catch (err) {
-            console.warn("Server fetch failed, showing only local pending orders.", err);
-        }
-    }
-
-    // --- C. RENDER ---
-    if (allOrders.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding: 20px; color: #888;">No pending orders found.</td></tr>';
+    if (!navigator.onLine) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding: 20px; color: #888;">You are offline. Connect to the internet to view pending orders.</td></tr>';
         return;
     }
 
-    allOrders.sort((a, b) => new Date(b.sale_date) - new Date(a.sale_date));
+    try {
+        // This API should return ALL orders with status 'pending', not just today.
+        const response = await fetch('/epa_shop/api/pending-orders/'); 
+        if (!response.ok) throw new Error('Server error');
+        
+        const data = await response.json();
+        let salesArray = Array.isArray(data) ? data : (data.sales || data.orders || []);
 
-    let html = '';
-    let grandTotal = 0;
-
-    allOrders.forEach(order => {
-        grandTotal += order.total;
-
-        let dateDisplay = 'N/A';
-        if (order.sale_date) {
-            const d = new Date(order.sale_date);
-            dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        if (salesArray.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding: 20px; color: #888;">No pending orders found.</td></tr>';
+            return;
         }
 
-        const statusColor = order.is_local ? '#cc8800' : '#009900';
-        const statusLabel = order.is_local ? 'Pending Offline' : 'Pending Payment';
+        let html = '';
+        let grandTotal = 0;
 
-        // Only show Pay button for server-synced orders
-        let actionBtn = '';
-        if (order.is_local) {
-            actionBtn = `<span style="color: #888; font-size: 11px;">Awaiting Sync</span>`;
-        } else {
-            actionBtn = `<button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #ff8800; color: #fff;" onclick="selectPendingSale('${order.id}')">
+        salesArray.forEach(order => {
+            const orderTotal = parseFloat(order.total) || 0;
+            grandTotal += orderTotal;
+
+            let dateDisplay = 'N/A';
+            if (order.sale_date || order.created_at) {
+                const d = new Date(order.sale_date || order.created_at);
+                dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            }
+
+            html += `
+                <tr>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${order.receipt_number || order.company_sale_id || '—'}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">
+                        ${order.customer_name || 'Walk-in'}
+                        ${order.customer_phone ? `<br><small style="color:#666;">${order.customer_phone}</small>` : ''}
+                    </td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${order.cashier_name || 'System'}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(orderTotal)}</td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; color: #009900; font-weight: bold; font-size: 11px;">
+                        Pending Payment
+                    </td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                        <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #ff8800; color: #fff;" onclick="selectPendingSale('${order.id}')">
                             <i class="fas fa-money-bill"></i> Pay
-                         </button>`;
-        }
+                        </button>
+                    </td>
+                </tr>
+            `;
+        });
+        
+        tbody.innerHTML = html;
+        if (totalDisplay) totalDisplay.textContent = `Total Pending: ${money(grandTotal)}`;
 
-        html += `
-            <tr>
-                <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${order.display_id}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee;">
-                    ${order.customer_name || 'Walk-in'}
-                    ${order.customer_phone ? `<br><small style="color:#666;">${order.customer_phone}</small>` : ''}
-                </td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee;">${order.cashier_name || 'System'}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(order.total)}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; color: ${statusColor}; font-weight: bold; font-size: 11px;">
-                    ${statusLabel}
-                </td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
-                    ${actionBtn}
-                </td>
-            </tr>
-        `;
-    });
-    
-    tbody.innerHTML = html;
-    if (totalDisplay) totalDisplay.textContent = `Total Pending: ${money(grandTotal)}`;
+    } catch (err) {
+        console.error('Error loading pending orders:', err);
+        tbody.innerHTML = '<tr><td colspan="7" style="color:red; text-align:center; padding:20px;">Failed to load pending orders from server.</td></tr>';
+    }
 }
+
 async function loadTodayOrders() {
     const tbody = document.getElementById('todayOrdersBody'); 
     const totalDisplay = document.getElementById('todayOrdersTotal');
@@ -4099,7 +4162,7 @@ async function loadTodayOrders() {
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px;">Loading...</td></tr>';
 
     try {
-        const res = await fetch('/epa_shop/pos/api/today-orders/'); // New endpoint
+        const res = await fetch('/epa_shop/api/today-orders/');
         if (!res.ok) throw new Error('Server error');
         const data = await res.json();
         const ordersArray = Array.isArray(data) ? data : (data.sales || []);
@@ -4152,152 +4215,135 @@ async function loadTodayOrders() {
         tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding:20px;">Failed to load orders.</td></tr>';
     }
 }
-function renderOrderPreview() {
-    const tbody = document.getElementById('orderPreviewBody');
-    const totalDisplay = document.getElementById('ord_total_display');
-    
-    if (!tbody) return;
 
-    if (orderCart.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; padding: 20px; color: #888;">No items added yet.</td></tr>';
-        if (totalDisplay) totalDisplay.textContent = money(0);
+async function loadTodaySales() {
+    const tbody = document.getElementById('todaySalesBody');
+    const totalDisplay = document.getElementById('todaySalesTotal');
+    if (!tbody) return;
+    
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px;">Loading...</td></tr>';
+    if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
+
+    try {
+        const response = await fetch('/epa_shop/pos/api/today-sales/');
+        if (!response.ok) throw new Error('Network response was not ok');
+        const data = await response.json();
+        renderTodaySales(data);
+    } catch (error) {
+        console.warn("Network failed, loading from local IndexedDB...", error);
+        try {
+            const localSales = await window.OfflineOutbox.getTodaySales();
+            if (localSales && localSales.length > 0) {
+                const formattedSales = localSales.map(s => ({
+                    id: s.receipt_number,
+                    receipt_number: s.receipt_number,
+                    sale_date: s.sale_date,
+                    total: parseFloat(s.total) || 0,
+                    customer_name: s.customer_name,
+                    customer_phone: s.customer_phone,
+                    cashier_name: s.cashier_name,
+                    payment_method: s.payment_method
+                }));
+                renderTodaySales(formattedSales);
+            } else {
+                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No sales recorded today (Offline).</td></tr>';
+                if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
+            }
+        } catch (dbErr) {
+            console.error("Local DB read failed:", dbErr);
+            tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding: 20px;">Failed to load sales.</td></tr>';
+        }
+    }
+}
+
+function renderTodaySales(data) {
+    const tbody = document.getElementById('todaySalesBody');
+    const totalDisplay = document.getElementById('todaySalesTotal');
+    const salesArray = Array.isArray(data) ? data : (data.sales || []);
+
+    if (!salesArray || salesArray.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No sales recorded today.</td></tr>';
+        if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
         return;
     }
 
     let html = '';
-    let total = 0;
+    let grandTotal = 0;
 
-    orderCart.forEach((item, index) => {
-        const rowTotal = item.price * item.quantity;
-        total += rowTotal;
-        
+    salesArray.forEach(sale => {
+        let dateDisplay = sale.sale_date || sale.time || 'N/A';
+        if (sale.sale_date) {
+            const d = new Date(sale.sale_date);
+            if (!isNaN(d)) {
+                dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+            }
+        }
+
+        const saleTotal = parseFloat(sale.total) || 0;
+        grandTotal += saleTotal;
+        const cashier = sale.cashier_name || sale.cashier || sale.served_by || 'System';
+        const receiptNo = sale.receipt_number || sale.company_sale_id || sale.sale_id || sale.invoice_number || '—';
+
         html += `
             <tr>
-                <td style="padding: 6px; border-bottom: 1px solid #eee;">
-                    <div style="font-weight: 700;">${item.name}</div>
-                    ${item.unit ? `<small style="color:#666;">${item.unit}</small>` : ''}
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${receiptNo}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">
+                    ${sale.customer_name || 'Walk-in'}
+                    ${sale.customer_phone ? `<br><small style="color:#666;">${sale.customer_phone}</small>` : ''}
                 </td>
-                <td style="padding: 6px; border-bottom: 1px solid #eee; text-align: center;">${item.quantity}</td>
-                <td style="padding: 6px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(rowTotal)}</td>
-                <td style="padding: 6px; border-bottom: 1px solid #eee; text-align: center;">
-                    <button type="button" style="background: none; border: none; color: #cc0000; cursor: pointer; font-size: 16px;" onclick="removeOrderItem(${index})">✕</button>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${cashier}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                    <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff;" onclick="viewSaleReceipt('${sale.id || receiptNo}')">
+                        <i class="fas fa-eye"></i> View
+                    </button>
                 </td>
             </tr>
         `;
     });
-
     tbody.innerHTML = html;
-    if (totalDisplay) totalDisplay.textContent = money(total);
+    if (totalDisplay) totalDisplay.textContent = `Total: ${money(grandTotal)}`;
 }
-function removeOrderItem(index) {
-    orderCart.splice(index, 1);
-    renderOrderPreview();
-}
-function toggleOrderPaymentMode() {
-    const modeEl = document.querySelector('input[name="order_payment_mode"]:checked');
-    if (!modeEl) return;
-    const mode = modeEl.value;
-    document.getElementById('ord_pay_now_fields').style.display = mode === 'now' ? 'block' : 'none';
-}
-function toggleOrderRefField() {
-    const selectedEl = document.querySelector('input[name="ord_payment_method_radio"]:checked');
-    if (!selectedEl) return;
-    const selectedMethod = selectedEl.value;
-    const needsRef = ['m-pesa', 'bank'].includes(selectedMethod);
-    document.getElementById('ord_ref_field').style.display = needsRef ? 'block' : 'none';
-}
-function showOrderError(msg) {
-    const el = document.getElementById('ord_error');
-    if (el) { el.textContent = msg; el.style.display = 'block'; }
-}
-function clearOrderError() {
-    const el = document.getElementById('ord_error');
-    if (el) { el.style.display = 'none'; el.textContent = ''; }
-}
-async function submitAsOrder() {
-    clearOrderError();
-    
-    if (orderCart.length === 0) {
-        showOrderError('Your order is empty. Add items using the main POS scanner while this tab is active.');
-        return;
-    }
 
-    const branchEl = document.getElementById('checkoutBranch');
-    const branchId = branchEl ? branchEl.value : '';
-    if (!branchId) {
-        showOrderError('Please select a branch.');
-        return;
-    }
-
-    const custName = document.getElementById('ord_cust_name').value.trim() || 'Walk-in Customer';
-    const custPhone = document.getElementById('ord_cust_phone').value.trim();
-    const custEmail = document.getElementById('ord_cust_email').value.trim();
-
-    const clientUuid = (typeof crypto !== 'undefined' && crypto.randomUUID) 
-        ? crypto.randomUUID() 
-        : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-            const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
-            return v.toString(16);
-        });
-
-    const saleData = {
-        client_uuid: clientUuid,
-        branch_id: branchId,
-        customer_type: 'named',
-        customer_name: custName,
-        customer_phone: custPhone,
-        customer_email: custEmail,
-        payment_method: 'cash', 
-        payment_reference: null,
-        payment_status: 'pending', 
-        payment_mode: 'later',     
-        items: orderCart.map(item => ({
-            product_code: item.product_code,
-            quantity: item.quantity,
-            price: item.price,
-            unit_identifier: item.unit || null,
-            product_kind: item.category === 'Phone' ? 'phone' : item.category === 'Electronics' ? 'electronic' : 'accessory'
-        }))
-    };
-
-    const clearOrderUI = () => {
-        orderCart = [];
-        renderOrderPreview();
-        document.getElementById('ord_cust_name').value = '';
-        document.getElementById('ord_cust_phone').value = '';
-        document.getElementById('ord_cust_email').value = '';
-    };
-
-    try {
-        const res = await fetch('/api/epa_shop/orders/sync/', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-            body: JSON.stringify(saleData)
-        });
-        const data = await res.json();
-        if (data.success) {
-            showSuccessToast(`✅ Order created: ${data.company_sale_id || data.order_number}`);
-            clearOrderUI();
-        } else {
-            showOrderError(data.error || 'Failed to submit order.');
+function renderLocalTodaySales(data) {
+    const tbody = document.getElementById('todaySalesBody');
+    const totalDisplay = document.getElementById('todaySalesTotal');
+    if (!tbody) return;
+    let html = '';
+    let grandTotal = 0;
+    data.forEach(sale => {
+        let dateDisplay = 'N/A';
+        if (sale.sale_date) {
+            const d = new Date(sale.sale_date);
+            dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
         }
-    } catch (err) {
-        if (window.OfflineOutbox) {
-            try {
-                const offlineMeta = await window.OfflineOutbox.queueSale(saleData, 'order');
-                showSuccessToast(`📴 Offline Order saved: ${offlineMeta.local_receipt_number}`);
-                clearOrderUI();
-            } catch (offlineErr) {
-                showOrderError('Offline save failed: ' + offlineErr.message);
-            }
-        } else {
-            showOrderError('Network error: ' + err.message);
-        }
-    }
+        const saleTotal = parseFloat(sale.total) || 0;
+        grandTotal += saleTotal;
+        const cashier = sale.cashier_name || (typeof getPOSCashier === 'function' && getPOSCashier() && getPOSCashier().name) || 'System';
+        const receiptNo = sale.receipt_number || '—';
+
+        html += `
+            <tr>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${receiptNo}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">
+                    ${sale.customer_name || 'Walk-in'}
+                    ${sale.customer_phone ? `<br><small style="color:#666;">${sale.customer_phone}</small>` : ''}
+                </td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee;">${cashier}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
+                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                    <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff;" onclick="viewLocalSaleReceipt('${receiptNo}')">
+                        <i class="fas fa-eye"></i> View
+                    </button>
+                </td>
+            </tr>
+        `;
+    });
+    tbody.innerHTML = html;
+    if (totalDisplay) totalDisplay.textContent = `Total: ${money(grandTotal)}`;
 }
-
-
-
 
 
 
@@ -4560,156 +4606,6 @@ function closeShortcutsModal() {
     searchInput.focus(); }
 
 
-
-
-// ============================================
-// TODAY'S SALES LOGIC
-// ============================================
-
-switchTab = function(tab) {
-    originalSwitchTab(tab);
-    if (tab === 'todaysales') {
-        loadTodaySales();
-    }
-};
-async function loadTodaySales() {
-    const tbody = document.getElementById('todaySalesBody');
-    const totalDisplay = document.getElementById('todaySalesTotal');
-    if (!tbody) return;
-    
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px;">Loading...</td></tr>';
-    if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
-
-    try {
-        const response = await fetch('/epa_shop/pos/api/today-sales/');
-        if (!response.ok) throw new Error('Network response was not ok');
-        const data = await response.json();
-        console.log("Data received from server:", data);
-        
-        // Render online data
-        renderTodaySales(data);
-        
-    } catch (error) {
-        console.warn("Network failed, loading from local IndexedDB...", error);
-        
-        try {
-            const localSales = await window.OfflineOutbox.getTodaySales();
-            
-            if (localSales && localSales.length > 0) {
-                // Map the local IndexedDB data to match what renderTodaySales expects
-                const formattedSales = localSales.map(s => ({
-                    id: s.receipt_number,
-                    receipt_number: s.receipt_number,
-                    sale_date: s.sale_date,
-                    total: parseFloat(s.total) || 0,
-                    customer_name: s.customer_name,
-                    customer_phone: s.customer_phone,
-                    cashier_name: s.cashier_name,
-                    payment_method: s.payment_method
-                }));
-
-                // Re-use the existing render function!
-                renderTodaySales(formattedSales);
-            } else {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No sales recorded today (Offline).</td></tr>';
-                if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
-            }
-        } catch (dbErr) {
-            console.error("Local DB read failed:", dbErr);
-            tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding: 20px;">Failed to load sales.</td></tr>';
-        }
-    }
-}
-function renderTodaySales(data) {
-    const tbody = document.getElementById('todaySalesBody');
-    const totalDisplay = document.getElementById('todaySalesTotal');
-    const salesArray = Array.isArray(data) ? data : (data.sales || []);
-
-    if (!salesArray || salesArray.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No sales recorded today.</td></tr>';
-        if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
-        return;
-    }
-
-    let html = '';
-    let grandTotal = 0;
-
-    salesArray.forEach(sale => {
-        let dateDisplay = sale.sale_date || sale.time || 'N/A';
-        if (sale.sale_date) {
-            const d = new Date(sale.sale_date);
-            if (!isNaN(d)) {
-                dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-            }
-        }
-
-        const saleTotal = parseFloat(sale.total) || 0;
-        grandTotal += saleTotal;
-        const cashier = sale.cashier_name || sale.cashier || sale.served_by || 'System';
-        const receiptNo = sale.receipt_number || sale.company_sale_id || sale.sale_id || sale.invoice_number || '—';
-
-        html += `
-            <tr>
-                <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${receiptNo}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee;">
-                    ${sale.customer_name || 'Walk-in'}
-                    ${sale.customer_phone ? `<br><small style="color:#666;">${sale.customer_phone}</small>` : ''}
-                </td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee;">${cashier}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
-                    <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff;" onclick="viewSaleReceipt('${sale.id || receiptNo}')">
-                        <i class="fas fa-eye"></i> View
-                    </button>
-                </td>
-            </tr>
-        `;
-    });
-    tbody.innerHTML = html;
-    if (totalDisplay) totalDisplay.textContent = `Total: ${money(grandTotal)}`;
-}
-function renderLocalTodaySales(data) {
-    const tbody = document.getElementById('todaySalesBody');
-    const totalDisplay = document.getElementById('todaySalesTotal');
-    if (!tbody) return;
-    let html = '';
-    let grandTotal = 0;
-    data.forEach(sale => {
-        let dateDisplay = 'N/A';
-        if (sale.sale_date) {
-            const d = new Date(sale.sale_date);
-            dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-        }
-        const saleTotal = parseFloat(sale.total) || 0;
-        grandTotal += saleTotal;
-        const cashier = sale.cashier_name || (typeof getPOSCashier === 'function' && getPOSCashier() && getPOSCashier().name) || 'System';
-        const receiptNo = sale.receipt_number || '—';
-
-        html += `
-            <tr>
-                <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${receiptNo}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee;">
-                    ${sale.customer_name || 'Walk-in'}
-                    ${sale.customer_phone ? `<br><small style="color:#666;">${sale.customer_phone}</small>` : ''}
-                </td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee;">${cashier}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
-                <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
-                    <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff;" onclick="viewLocalSaleReceipt('${receiptNo}')">
-                        <i class="fas fa-eye"></i> View
-                    </button>
-                </td>
-            </tr>
-        `;
-    });
-    tbody.innerHTML = html;
-    if (totalDisplay) totalDisplay.textContent = `Total: ${money(grandTotal)}`;
-}
-
-
-
 // ============================================
 // PENDING SYNC TAB LOGIC
 // ============================================
@@ -4773,7 +4669,6 @@ async function forceSyncAll() {
         loadPendingSync(); 
     }
 }
-
 
 
 // ============================================
@@ -4865,7 +4760,906 @@ if (pcSearchInput && pcSuggestions) {
 
 
 
-// Global function called when clicking a suggestion in Price Checker
+// ============================================
+// STATUS BADGES (Network & Cashier)
+// ============================================
+function updateNetworkBadge() {
+    const badge = document.getElementById('networkBadge');
+    const text = document.getElementById('networkStatusDisplay');
+    if (!badge || !text) return;
+
+    if (navigator.onLine) {
+        badge.style.background = '#d4edda';
+        badge.style.borderColor = '#28a745';
+        badge.style.color = '#155724';
+        badge.innerHTML = '<i class="fas fa-wifi" style="margin-right: 6px;"></i> Online';
+    } else {
+        badge.style.background = '#f8d7da';
+        badge.style.borderColor = '#dc3545';
+        badge.style.color = '#721c24';
+        badge.innerHTML = '<i class="fas fa-exclamation-triangle" style="margin-right: 6px;"></i> Offline';
+    }
+}
+
+function updateCashierBadge(cashierName) {
+    const badge = document.getElementById('cashierBadge');
+    const text = document.getElementById('cashierNameDisplay');
+    if (!badge || !text) return;
+
+    if (cashierName) {
+        badge.style.display = 'flex';
+        text.textContent = cashierName;
+    } else {
+        badge.style.display = 'none';
+    }
+}
+
+// ============================================
+// BOOT SEQUENCE (Only One!)
+// ============================================
+document.addEventListener('DOMContentLoaded', () => {
+    // 1. Init Search
+    initSearchInput();
+    
+    // 2. Network Badge Setup
+    updateNetworkBadge();
+    window.addEventListener('online', updateNetworkBadge);
+    window.addEventListener('offline', updateNetworkBadge);
+
+    // 3. Lock Screen Setup
+    const lockScreen = document.getElementById('lockScreen');
+    const posContainer = document.getElementById('posContainer');
+    const pinIn = document.getElementById('lock_pin');
+    const usernameIn = document.getElementById('lock_username');
+
+    if (!lockScreen || !posContainer) {
+        console.error('❌ FATAL: lockScreen or posContainer missing from HTML!');
+        return;
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (!lockScreen || lockScreen.style.display === 'none') return;
+        if (/^[0-9]$/.test(e.key)) { e.preventDefault(); pinKey(e.key); }
+        else if (e.key === 'Backspace') { e.preventDefault(); pinBackspace(); }
+        else if (e.key === 'Escape') { e.preventDefault(); pinClear(); }
+        else if (e.key === 'Enter' && pinValue.length === 4) { e.preventDefault(); submitLockLogin(); }
+    });
+    pinRender();
+
+    if (pinIn) {
+        pinIn.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); submitLockLogin(); }
+        });
+    }
+
+    if (usernameIn && pinIn) {
+        usernameIn.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); pinIn.focus(); }
+        });
+    }
+
+    // 4. Auto-Unlock Logic
+    if (window.OfflineOutbox && typeof window.OfflineOutbox.getActiveCashier === 'function') {
+        window.OfflineOutbox.getActiveCashier()
+            .then(async (active) => {
+                if (active) {
+                    await unlockUI(active, `Welcome back, ${active.name}!`);
+                    try { loadCartState(); } catch (e) { console.warn('loadCartState:', e); }
+                    if (searchInput) searchInput.focus();
+                } else {
+                    posContainer.style.display = 'none';
+                    lockScreen.style.display = 'flex';
+                    updatePreloadLabel();
+                    if (usernameIn) usernameIn.focus();
+                    else if (pinIn) pinIn.focus();
+                }
+            })
+            .catch((err) => {
+                console.error('Boot DB error:', err);
+                posContainer.style.display = 'none';
+                lockScreen.style.display = 'flex';
+                if (pinIn) pinIn.focus();
+            });
+    } else {
+        posContainer.style.display = 'none';
+        lockScreen.style.display = 'flex';
+        if (pinIn) pinIn.focus();
+    }
+});
+
+async function updatePreloadLabel() {
+    const label = document.getElementById('preloadBtnLabel');
+    if (!label || !window.OfflineOutbox) return;
+    try {
+        const at = await window.OfflineOutbox.getPreloadedAt();
+        const cashiers = await window.OfflineOutbox.getAllCashiers();
+        if (at && cashiers.length > 0) {
+            const d = new Date(at);
+            const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            label.textContent = `Preloaded ${cashiers.length} • ${time}`;
+        } else {
+            label.textContent = 'Preload for Offline';
+        }
+    } catch (e) {
+        label.textContent = 'Preload for Offline';
+    }
+}
+
+function focusScanner() {
+    const inp = document.getElementById('searchProducts');
+    if (inp) { 
+        inp.focus(); 
+        inp.select(); 
+    }
+}
+
+
+
+// ============================================
+// SEARCH & SCAN ENGINE (CLEAN)
+// ============================================
+
+function buildSearchIndex() {
+    _searchIndex = [];
+    if (!Array.isArray(allProducts)) { _searchIndexBuiltFor = 0; return; }
+    for (const p of allProducts) {
+        const category = String(p.category || '').toLowerCase();
+        const base = [p.name, p.product_code, p.model, p.brand, p.category].filter(Boolean).map(s => String(s).toLowerCase());
+        const identifiers = [];
+        
+        // Phones: IMEI
+        if (category.includes('phone')) {
+            if (Array.isArray(p.units)) p.units.forEach(u => { if (u.identifier) identifiers.push(String(u.identifier)); });
+            if (p.imei) identifiers.push(String(p.imei));
+        }
+        // Electronics: Serial
+        else if (category.includes('electronic')) {
+            if (Array.isArray(p.units)) p.units.forEach(u => { if (u.identifier) identifiers.push(String(u.identifier)); });
+        }
+        // Accessories: Barcode
+        else if (category.includes('accessor')) {
+            if (p.barcode) identifiers.push(String(p.barcode));
+            if (Array.isArray(p.units)) p.units.forEach(u => { if (u.identifier) identifiers.push(String(u.identifier)); });
+        }
+        
+        // Generic fallback
+        if (Array.isArray(p.units)) p.units.forEach(u => { if (u.identifier) identifiers.push(String(u.identifier)); });
+        if (p.barcode) identifiers.push(String(p.barcode));
+        
+        _searchIndex.push({
+            _product: p,
+            _category: category,
+            _base: base,
+            _identifiers: identifiers.map(s => s.toLowerCase()),
+            _displayName: p.name || '(unnamed)',
+            _displayCode: p.product_code || '',
+            _displayModel: p.model || '',
+            _displayBrand: p.brand || ''
+        });
+    }
+    _searchIndexBuiltFor = allProducts.length;
+}
+
+function searchProductsByQuery(qRaw) {
+    if (_searchIndexBuiltFor !== allProducts.length) buildSearchIndex();
+    const q = String(qRaw || '').trim().toLowerCase();
+    if (!q) return [];
+    
+    const exact = [], prefix = [], substr = [];
+    for (const rec of _searchIndex) {
+        let isExact = false;
+        for (const idf of rec._identifiers) if (idf === q) { isExact = true; break; }
+        if (isExact) { exact.push(rec); continue; }
+        
+        let isPrefix = false;
+        for (const f of rec._base) if (f.startsWith(q)) { isPrefix = true; break; }
+        if (isPrefix) { prefix.push(rec); continue; }
+        
+        for (const f of rec._base) if (f.includes(q)) { substr.push(rec); break; }
+    }
+    return [...exact, ...prefix, ...substr].slice(0, SEARCH_RESULT_LIMIT);
+}
+
+function renderSearchSuggestions(query) {
+    const box = document.getElementById('barcodeResults');
+    if (!box) return;
+    if (!query || !query.trim()) { box.classList.remove('active'); box.innerHTML = ''; return; }
+    
+    // If the query is long (6+ chars), it might be an IMEI. 
+    // Don't show the "No products matched" error, because the IMEI isn't in the local list yet.
+    if (query.length >= 6) {
+        box.innerHTML = `<div style="padding: 10px; text-align: center; color: #555; font-size: 12px;">
+            Press <b>Enter</b> to search for IMEI/Barcode "<b>${escapeHtml(query)}</b>"
+        </div>`;
+        box.classList.add('active');
+        return;
+    }
+
+    const results = searchProductsByQuery(query);
+    _currentSearchResults = results;
+    
+    if (!results.length) {
+        box.innerHTML = `<div class="barcode-no-match">No products matched "${escapeHtml(query)}"</div>`;
+        box.classList.add('active');
+        return;
+    }
+    
+    box.innerHTML = results.map((rec, i) => {
+        const p = rec._product;
+        const price = p.price != null ? money(p.price) : money(0);
+        const meta = [];
+        if (rec._displayCode) meta.push('Code: ' + escapeHtml(rec._displayCode));
+        if (rec._displayModel) meta.push('Model: ' + escapeHtml(rec._displayModel));
+        if (rec._displayBrand) meta.push(escapeHtml(rec._displayBrand));
+        
+        return `
+            <div class="barcode-result-item" data-index="${i}" onclick="pickSearchResult(${i})">
+                <div class="row-top">
+                    <span>${escapeHtml(rec._displayName)}</span>
+                    <span>${escapeHtml(price)}</span>
+                </div>
+                <div style="margin-top:2px;">
+                    <span class="badge-tag" style="background:#d4edda;">${escapeHtml(p.category || 'Product')}</span>
+                    <span style="color:#555; font-size:11px; margin-left:6px;">${meta.join(' • ')}</span>
+                </div>
+            </div>`;
+    }).join('');
+    box.classList.add('active');
+}
+
+
+function pickSearchResult(i) {
+    const rec = _currentSearchResults[i];
+    if (!rec) return;
+    const box = document.getElementById('barcodeResults');
+    if (box) { box.classList.remove('active'); box.innerHTML = ''; }
+    const inp = document.getElementById('searchProducts');
+    if (inp) inp.value = '';
+    _currentSearchResults = [];
+    selectProduct(rec._product);
+}
+
+function onSearchInput(e) {
+    const q = e.target.value.trim();
+    if (_searchDebounce) clearTimeout(_searchDebounce);
+
+    if (q.length < 1) {
+        const box = document.getElementById('barcodeResults');
+        if (box) { box.classList.remove('active'); box.innerHTML = ''; }
+        return;
+    }
+
+    // 1. Instantly show local product matches (Name, Model, Code)
+    renderSearchSuggestions(q);
+
+    // 2. If the user is typing numbers (likely an IMEI/Barcode), search the server too
+    if (/^\d+$/.test(q) || q.length >= 6) {
+        _searchDebounce = setTimeout(async () => {
+            try {
+                // Fetch from the barcode endpoint (searches IMEIs and Barcodes)
+                const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(q)}`);
+                const data = await res.json();
+                
+                // If the server found units (IMEIs) that aren't in local products, append them
+                if (data.units && data.units.length > 0) {
+                    const box = document.getElementById('barcodeResults');
+                    // If the dropdown is currently showing "No products matched", clear it
+                    if (box.querySelector('.barcode-no-match')) box.innerHTML = '';
+                    
+                    // Convert server units into the standard product format
+                    const serverMatches = data.units.map(u => ({
+                        _product: {
+                            product_code: u.product_code,
+                            name: u.name,
+                            brand: u.brand,
+                            model: u.model,
+                            category: u.category,
+                            price: u.price,
+                            stock: u.stock || 1,
+                            image: u.image || null,
+                            units: [{ identifier: u.identifier }]
+                        },
+                        _displayName: u.name || '(unnamed)',
+                        _displayCode: u.product_code || '',
+                        _displayModel: u.model || '',
+                        _displayBrand: u.brand || '',
+                        _category: (u.category || '').toLowerCase()
+                    }));
+
+                    // Merge with existing local results (avoid duplicates)
+                    const existingCodes = _currentSearchResults.map(r => r._product.product_code);
+                    const newMatches = serverMatches.filter(m => !existingCodes.includes(m._product.product_code));
+                    
+                    if (newMatches.length > 0) {
+                        _currentSearchResults = [..._currentSearchResults, ...newMatches];
+                        renderSearchResultsFromArray(_currentSearchResults, q);
+                    }
+                }
+            } catch (err) {
+                console.warn('Server search failed during typing:', err);
+            }
+        }, 300);
+    }
+}
+
+function renderSearchResultsFromArray(results, query) {
+    const box = document.getElementById('barcodeResults');
+    if (!box || !results.length) return;
+
+    box.innerHTML = results.map((rec, i) => {
+        const p = rec._product;
+        const price = p.price != null ? money(p.price) : money(0);
+        const meta = [];
+        if (rec._displayCode) meta.push('Code: ' + escapeHtml(rec._displayCode));
+        if (rec._displayModel) meta.push('Model: ' + escapeHtml(rec._displayModel));
+        if (rec._displayBrand) meta.push(escapeHtml(rec._displayBrand));
+        
+        // Check if this is an IMEI match
+        const isImei = p.units && p.units.length > 0 && p.units[0].identifier && p.units[0].identifier.toLowerCase().includes(query.toLowerCase());
+        const badgeColor = isImei ? '#cce5ff' : '#d4edda';
+        const badgeText = isImei ? 'IMEI/Serial' : (p.category || 'Product');
+
+        return `
+            <div class="barcode-result-item" data-index="${i}" onclick="pickSearchResult(${i})">
+                <div class="row-top">
+                    <span>${escapeHtml(rec._displayName)}</span>
+                    <span>${escapeHtml(price)}</span>
+                </div>
+                <div style="margin-top:2px;">
+                    <span class="badge-tag" style="background:${badgeColor}; border:1px solid #999;">${escapeHtml(badgeText)}</span>
+                    <span style="color:#555; font-size:11px; margin-left:6px;">${meta.join(' • ')}</span>
+                </div>
+            </div>`;
+    }).join('');
+    box.classList.add('active');
+}
+
+async function onSearchKeyDown(e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        const q = e.target.value.trim();
+        if (!q) return;
+        
+        const box = document.getElementById('barcodeResults');
+        if (box) { box.classList.remove('active'); box.innerHTML = ''; }
+
+        // 1. If it's a short text (like "A18"), just pick the first local suggestion
+        const localMatches = searchProductsByQuery(q);
+        if (localMatches.length > 0 && q.length < 6) {
+            pickSearchResult(0);
+            return;
+        }
+
+        // 2. If it looks like an IMEI/Barcode (length >= 6), search the server
+        try {
+            // Search by IMEI / Serial first
+            const res = await fetch(`/epa_shop/pos/search-imei/?q=${encodeURIComponent(q)}`);
+            const data = await res.json();
+            const units = data.units || [];
+
+            if (units.length > 0) {
+                const match = units[0];
+                const product = allProducts.find(p => p.product_code === match.product_code);
+                
+                if (product) {
+                    selectProduct(product);
+                    document.getElementById('previewIdentifier').value = match.identifier;
+                    selectedUnit = match.identifier;
+                    document.getElementById('btnAddToTicket').disabled = false;
+                    e.target.value = '';
+                    showIndicator('✅ IMEI Found');
+                    return;
+                }
+            }
+
+            // Fallback: Search by Barcode
+            const barcodeRes = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(q)}`);
+            const barcodeData = await barcodeRes.json();
+            if (barcodeData.match) {
+                const match = barcodeData.match;
+                const product = allProducts.find(p => p.product_code === match.product_code);
+                if (product) {
+                    selectProduct(product);
+                    e.target.value = '';
+                    showIndicator('✅ Product Found');
+                    return;
+                }
+            }
+            
+            showIndicator(`❌ No product or IMEI found for "${q}"`, true);
+
+        } catch (err) {
+            console.error('Search error:', err);
+            showIndicator('❌ Search failed', true);
+        }
+    } else if (e.key === 'Escape') {
+        const box = document.getElementById('barcodeResults');
+        if (box) { box.classList.remove('active'); box.innerHTML = ''; }
+    }
+}
+
+function initSearchInput() {
+    const inp = document.getElementById('searchProducts');
+    if (!inp || inp._wired) return;
+    inp._wired = true;
+    inp.addEventListener('input', onSearchInput);
+    inp.addEventListener('keydown', onSearchKeyDown);
+}
+
+document.addEventListener('click', (e) => {
+    const box = document.getElementById('barcodeResults');
+    const inp = document.getElementById('searchProducts');
+    if (!box || !inp) return;
+    if (!box.contains(e.target) && e.target !== inp) box.classList.remove('active');
+});
+
+function focusScanner() {
+    const inp = document.getElementById('searchProducts');
+    if (inp) { inp.focus(); inp.select(); }
+}
+
+function processPayment() {
+    closePaymentModal();
+    completeSale();
+}
+
+function endSession() {
+    if (confirm('End session and lock terminal?')) {
+        lockTerminal();
+    }
+}
+
+function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(e => console.log(e));
+    } else {
+        document.exitFullscreen();
+    }
+}
+
+function closeModal() {
+    const modal = document.getElementById('productModal');
+    if (modal) modal.classList.remove('active');
+}
+
+function closePaymentModal() {
+    const modal = document.getElementById('paymentModal');
+    if (modal) modal.classList.remove('active');
+}
+
+function saveOrderDraft() {
+    if (orderCart.length === 0) { alert('Order is empty'); return; }
+    const draft = {
+        id: Date.now(),
+        customer_name: document.getElementById('ord_cust_name')?.value || 'Walk-in',
+        customer_phone: document.getElementById('ord_cust_phone')?.value || '',
+        items: orderCart,
+        date: new Date().toISOString()
+    };
+    let drafts = JSON.parse(localStorage.getItem('pos_drafts') || '[]');
+    drafts.push(draft);
+    localStorage.setItem('pos_drafts', JSON.stringify(drafts));
+    showSuccessToast('Draft saved');
+}
+
+function loadOrderDrafts() {
+    const drafts = JSON.parse(localStorage.getItem('pos_drafts') || '[]');
+    const modal = document.getElementById('draftsModal');
+    const tbody = document.getElementById('draftsTableBody');
+    
+    if (!modal || !tbody) return;
+    
+    if (drafts.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px; color:#888;">No drafts saved.</td></tr>';
+    } else {
+        tbody.innerHTML = drafts.map(d => `
+            <tr>
+                <td style="padding:8px;">${d.id}</td>
+                <td style="padding:8px;">${d.customer_name}</td>
+                <td style="padding:8px;">${d.customer_phone}</td>
+                <td style="padding:8px; text-align:center;">
+                    <button class="btn-3d" onclick="restoreDraft(${d.id})">Load</button>
+                    <button class="btn-3d" onclick="deleteDraft(${d.id})">Del</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+    modal.classList.add('active');
+}
+
+function closeDraftsModal() {
+    const modal = document.getElementById('draftsModal');
+    if (modal) modal.classList.remove('active');
+}
+
+function loadCustomerList() {
+    // Implementation for fetching customers
+    showIndicator('Customer list loaded');
+}
+
+function filterCustomerList() {
+    // Implementation for filtering customers
+}
+
+async function loadPendingSales() {
+    // If you have a function that loads the pending sales list, call it here.
+    // Otherwise, route it to the list loader you already have.
+    if (typeof loadPendingSalesList === 'function') {
+        return loadPendingSalesList();
+    }
+}
+
+function runPriceCheck() {
+    const q = document.getElementById('pc_search_input')?.value.trim();
+    const resultsDiv = document.getElementById('pc_results');
+    if (!resultsDiv) return;
+    
+    if (!q) {
+        resultsDiv.innerHTML = '<div style="text-align: center; color: #888; margin-top: 20px;">Scan or type to check a price.</div>';
+        return;
+    }
+
+    // Try to use the global search engine we built
+    if (typeof searchProductsByQuery === 'function') {
+        const results = searchProductsByQuery(q);
+        if (results.length > 0) {
+            const rec = results[0]; // Show the top match
+            const u = rec._product;
+            
+            // Build the price check result card (similar to the dropdown logic)
+            const hasBestPrice = u.best_price && parseFloat(u.best_price) > 0;
+            
+            let bestPriceHtml = '';
+            if (hasBestPrice) {
+                bestPriceHtml = `
+                    <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding-left: 15px;">
+                        <div id="pcBestPriceBtn" style="cursor: pointer; background: #fff8e1; border: 2px solid #ffcc66; padding: 8px 12px; border-radius: 4px; text-align: center; width: 100%;" onclick="document.getElementById('pcBestPriceBtn').style.display='none'; document.getElementById('pcBestPriceBox').style.display='block';">
+                            <div style="font-size: 10px; color: #cc8800; font-weight: 700;"><i class="fas fa-lock"></i> BEST PRICE</div>
+                            <div style="font-size: 12px; color: #cc8800; margin-top: 2px;">Click to Reveal</div>
+                        </div>
+                        <div id="pcBestPriceBox" style="display: none; cursor: pointer; background: #e8f5e9; border: 2px solid #009900; padding: 8px 12px; border-radius: 4px; text-align: center; width: 100%;" onclick="document.getElementById('pcBestPriceBtn').style.display='block'; document.getElementById('pcBestPriceBox').style.display='none';">
+                            <div style="font-size: 10px; color: #009900; font-weight: 700;"><i class="fas fa-eye-slash"></i> CLICK TO HIDE</div>
+                            <div style="font-size: 24px; font-weight: 900; color: #009900; margin-top: 2px;">${money(u.best_price)}</div>
+                        </div>
+                    </div>
+                `;
+            } else {
+                bestPriceHtml = `
+                    <div style="flex: 1; display: flex; justify-content: center; align-items: center; padding-left: 15px; color: #aaa; font-size: 11px;">
+                        No Best Price
+                    </div>
+                `;
+            }
+
+            const thumbHtml = u.image ? `<img src="${u.image}" style="max-width: 100%; max-height: 100%; object-fit: contain;">` : `<span style="font-size: 30px;">${CATEGORY_EMOJI[u.category] || '📦'}</span>`;
+
+            resultsDiv.innerHTML = `
+                <div style="display: flex; flex-direction: column; height: 100%; border: 2px solid #808080; background: #fff;">
+                    <div style="background: #f8f9fa; padding: 15px; display: flex; align-items: stretch; border-bottom: 2px solid #ccc;">
+                        <div style="width: 100px; border-right: 2px solid #eee; padding-right: 15px; display: flex; align-items: center; justify-content: center;">
+                            <div style="width: 80px; height: 80px; background: #fff; border: 2px solid #ccc; display: flex; align-items: center; justify-content: center; overflow: hidden;">
+                                ${thumbHtml}
+                            </div>
+                        </div>
+                        <div style="flex: 1.5; border-right: 2px solid #eee; padding: 0 15px; display: flex; flex-direction: column; justify-content: center;">
+                            <h3 style="margin: 0 0 5px 0; font-size: 16px; color: #000;">${u.name}</h3>
+                            <div style="font-size: 11px; color: #555; margin-bottom: 2px;"><strong>Brand:</strong> ${u.brand || 'N/A'}</div>
+                            <div style="font-size: 11px; color: #555; margin-bottom: 2px;"><strong>SKU:</strong> ${u.product_code}</div>
+                            <div style="font-size: 11px; color: #555;"><strong>Stock:</strong> <span style="color: #009900; font-weight: 700;">${u.stock || 'N/A'}</span></div>
+                        </div>
+                        <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; border-right: 2px solid #eee; padding: 0 15px;">
+                            <div style="font-size: 10px; color: #555; text-transform: uppercase; margin-bottom: 5px;">Selling Price</div>
+                            <div style="font-size: 28px; font-weight: 900; color: #3366cc;">${money(u.price)}</div>
+                        </div>
+                        ${bestPriceHtml}
+                    </div>
+                </div>
+            `;
+            return;
+        }
+    }
+
+    // Fallback if search engine isn't loaded
+    resultsDiv.innerHTML = `<div style="text-align: center; color: #cc0000; margin-top: 20px;">No product found for "${q}"</div>`;
+}
+
+async function openPendingSalesPicker() {
+    const modal = document.getElementById('pendingSalesModal');
+    if (!modal) return;
+
+    // 1. Show the modal
+    modal.classList.add('active');
+    
+    // 2. Reset the lookup input
+    const lookupInput = document.getElementById('pendingLookupInput');
+    const errEl = document.getElementById('pendingLookupError');
+    if (lookupInput) lookupInput.value = '';
+    if (errEl) errEl.style.display = 'none';
+
+    // 3. Load the pending sales list into the modal
+    const listEl = document.getElementById('pendingSalesList');
+    if (listEl) {
+        listEl.innerHTML = '<em style="color:#888;">Loading pending sales…</em>';
+        
+        // Call the function we fixed earlier to fetch and render the data
+        if (typeof loadPendingSalesList === 'function') {
+            await loadPendingSalesList();
+            
+            // Note: loadPendingSalesList writes to the main "Today Orders" table (id="pendingSalesBody").
+            // We need to copy that HTML into the modal's list (id="pendingSalesList").
+            const mainTableBody = document.getElementById('pendingSalesBody');
+            if (mainTableBody) {
+                listEl.innerHTML = mainTableBody.innerHTML;
+            } else {
+                listEl.innerHTML = '<em style="color:#888;">No pending sales found.</em>';
+            }
+        } else {
+            listEl.innerHTML = '<em style="color:#cc0000;">Error: loadPendingSalesList not found.</em>';
+        }
+    }
+
+    // 4. Focus the input for barcode scanning
+    setTimeout(() => { if (lookupInput) lookupInput.focus(); }, 100);
+}
+
+function payPendingSale(sale) {
+    if (!sale) return;
+    
+    // If the sale is an object (from the list), get its ID
+    const saleId = typeof sale === 'object' ? (sale.id || sale.company_sale_id) : sale;
+    
+    if (!saleId) {
+        console.error('No sale ID provided to payPendingSale');
+        return;
+    }
+
+    // Close the pending sales modal if it's open
+    if (typeof closePendingSalesModal === 'function') {
+        closePendingSalesModal();
+    }
+
+    // Route to the selectPendingSale logic we built earlier
+    if (typeof selectPendingSale === 'function') {
+        selectPendingSale(saleId);
+    } else {
+        showIndicator('Error: selectPendingSale is missing', true);
+    }
+}
+
+
+
+// ============================================
+// PRODUCT PREVIEW & ADD TO CART LOGIC
+// ============================================
+function selectProduct(p) {
+    if (!p) return;
+    currentProduct = p;
+    selectedUnit = null;
+    const panel = document.getElementById('previewPanel');
+    if (panel) panel.classList.add('active');
+
+    document.getElementById('previewName').textContent = p.name || '(unnamed)';
+    document.getElementById('previewMeta').textContent = `${p.brand || ''} • Model: ${p.model || '—'} • Code: ${p.product_code || '—'}`;
+    document.getElementById('previewStock').textContent = 'Stock: ' + (p.stock || 0);
+    document.getElementById('previewImg').innerHTML = p.image ? `<img src="${p.image}" alt="">` : (CATEGORY_EMOJI[p.category] || '📦');
+    document.getElementById('previewPrice').value = p.price || 0;
+    document.getElementById('previewQty').value = 1;
+    document.getElementById('previewSubtotal').textContent = money(p.price || 0);
+
+    const idContainer = document.getElementById('identifierFieldContainer');
+    const idInput = document.getElementById('previewIdentifier');
+    const category = String(p.category || '').toLowerCase();
+    
+    if (category.includes('phone') || category.includes('electronic')) {
+        idContainer.style.display = '';
+        idInput.value = '';
+        idInput.placeholder = category.includes('phone') ? 'Scan IMEI...' : 'Scan Serial...';
+        
+        // --- START OF IMEI/SERIAL SEARCH FIX ---
+        idInput.oninput = function() {
+            const q = this.value.trim();
+            const resultsBox = document.getElementById('identifierResults');
+            
+            if (q.length < 1) {
+                resultsBox.classList.remove('active');
+                resultsBox.innerHTML = '';
+                document.getElementById('btnAddToTicket').disabled = true;
+                return;
+            }
+
+            if (barcodeDebounce) clearTimeout(barcodeDebounce);
+            barcodeDebounce = setTimeout(async () => {
+                try {
+                    // Fetch IMEIs/Serials from your Django backend
+                    const res = await fetch(`/epa_shop/pos/search-imei/?q=${encodeURIComponent(q)}`);
+                    const data = await res.json();
+                    
+                    // Filter out IMEIs that are already in the cart
+                    const cartUnits = cart.filter(i => i.unit).map(i => i.unit);
+                    const available = (data.units || []).filter(u => !cartUnits.includes(u.identifier));
+                    
+                    if (available.length > 0) {
+                        resultsBox.innerHTML = available.map(u => `
+                            <div class="unit-result-item" onclick="selectAvailableUnit('${u.identifier}')">
+                                <span class="unit-id">${u.identifier}</span>
+                                <span style="font-size: 10px; color: #666;">${u.product_name}</span>
+                                <span class="unit-status available">✅ ${u.unit_type}</span>
+                            </div>
+                        `).join('');
+                        resultsBox.classList.add('active');
+                        
+                        // Auto-select if exact match
+                        const exactMatch = available.find(m => m.identifier === q);
+                        if (exactMatch) selectAvailableUnit(exactMatch.identifier);
+                        
+                    } else {
+                        resultsBox.innerHTML = `<div class="unit-result-item text-danger">No available ${category.includes('phone') ? 'IMEI' : 'Serial'} found for "${q}"</div>`;
+                        resultsBox.classList.add('active');
+                        document.getElementById('btnAddToTicket').disabled = true;
+                    }
+                } catch (err) { 
+                    console.error('IMEI suggestion error:', err); 
+                }
+            }, 300);
+        };
+        // --- END OF IMEI/SERIAL SEARCH FIX ---
+        
+    } else {
+        idContainer.style.display = 'none';
+    }
+}
+
+function selectAvailableUnit(identifier) {
+    selectedUnit = identifier;
+    document.getElementById('previewIdentifier').value = identifier;
+    document.getElementById('identifierResults').classList.remove('active');
+    document.getElementById('btnAddToTicket').disabled = false;
+}
+
+function updatePreviewSubtotal() {
+    const isAccessory = currentProduct && currentProduct.category === 'Accessories';
+    const qty = isAccessory ? (parseFloat(document.getElementById('previewQty').value) || 0) : 1;
+    const price = parseFloat(document.getElementById('previewPrice').value) || 0;
+    document.getElementById('previewSubtotal').textContent = money(qty * price);
+}
+
+function confirmAddToTicket() {
+    if (!currentProduct) {
+        showIndicator('No product selected. Please scan or search.', true);
+        return;
+    }
+
+    const price = parseFloat(document.getElementById('previewPrice').value) || 0;
+    const qty = parseInt(document.getElementById('previewQty').value) || 1;
+    const unitVal = document.getElementById('previewIdentifier').value.trim();
+    
+    if (['Phone', 'Electronics'].includes(currentProduct.category) && !unitVal) {
+        showIndicator('Please scan an IMEI or Serial number.', true);
+        return;
+    }
+
+    // Build the item object exactly as your POS expects it
+    const itemToAdd = {
+        id: currentProduct.product_code,
+        product_code: currentProduct.product_code,
+        name: currentProduct.name,
+        price: price,
+        qty: qty,
+        total: (price * qty),
+        category: currentProduct.category,
+        unit: unitVal || null,
+        identifier: unitVal || null,
+        image: currentProduct.image
+    };
+
+    // Check which tab is active to route correctly
+    const activeTab = document.querySelector('.tab-btn.active')?.dataset.tab;
+    
+    if (activeTab === 'orders') {
+        // --- ADD TO PENDING ORDER CART ---
+        orderCart.push(itemToAdd);
+        if (typeof renderOrderPreview === 'function') {
+            renderOrderPreview();
+        }
+        showIndicator('✅ Item added to Order (Pay Later)');
+    } else {
+        // --- ADD TO STANDARD PAID TICKET CART ---
+        cart.push(itemToAdd);
+        if (typeof renderTicket === 'function') {
+            renderTicket();
+        }
+        showIndicator('✅ Item added to Ticket');
+    }
+
+    // Reset scanner
+    document.getElementById('searchProducts').value = '';
+    document.getElementById('searchProducts').focus();
+    
+    currentProduct = null;
+    selectedUnit = null;
+    
+    if (previewPanel) previewPanel.classList.remove('active');
+    document.getElementById('previewQty').value = 1;
+    document.getElementById('previewPrice').value = '';
+    document.getElementById('previewIdentifier').value = '';
+}
+
+
+
+// ============================================
+// GLOBAL EXPOSURES (Connecting HTML to JS)
+// ============================================
+window.POS_RECEIPT_SETTINGS = POS_RECEIPT_SETTINGS;
+window.POS_ENABLE_TAX = POS_ENABLE_TAX;
+window.POS_TAX_RATE = POS_TAX_RATE;
+window.PAYMENT_LABELS = PAYMENT_LABELS;
+
+// Missing Core Functions
+window.focusScanner = function() {
+    const inp = document.getElementById('searchProducts');
+    if (inp) { inp.focus(); inp.select(); }
+};
+window.processPayment = function() {
+    if (typeof closePaymentModal === 'function') closePaymentModal();
+    if (typeof completeSale === 'function') completeSale();
+};
+window.removeRow = function(idx) {
+    if (typeof removeLine === 'function') removeLine(idx);
+};
+window.endSession = function() {
+    if (confirm('End session and lock terminal?')) {
+        if (typeof lockTerminal === 'function') lockTerminal();
+    }
+};
+window.openPendingSalesPicker = function() {
+    if (typeof openPendingSalesModal === 'function') openPendingSalesModal();
+};
+window.payPendingSale = function(sale) {
+    const id = typeof sale === 'object' ? sale.id : sale;
+    if (typeof selectPendingSale === 'function') selectPendingSale(id);
+};
+window.loadPendingSales = function() {
+    if (typeof loadPendingSalesList === 'function') loadPendingSalesList();
+};
+window.loadOrderDrafts = function() { /* placeholder */ };
+window.loadCustomerList = function() { /* placeholder */ };
+window.filterCustomerList = function() { /* placeholder */ };
+window.saveOrderDraft = function() { /* placeholder */ };
+window.runPriceCheck = function() {
+    // If searchProductsByQuery exists, use it
+    if (typeof searchProductsByQuery === 'function') {
+        const q = document.getElementById('pc_search_input')?.value.trim();
+        if (!q) return;
+        const results = searchProductsByQuery(q);
+        const resultsDiv = document.getElementById('pc_results');
+        if (resultsDiv && results.length > 0) {
+            const u = results[0]._product;
+            resultsDiv.innerHTML = `
+                <div style="padding: 20px; background: #fff; border: 2px solid #808080;">
+                    <h3>${u.name}</h3>
+                    <p>Price: <b>${money(u.price)}</b></p>
+                    <p>Stock: ${u.stock}</p>
+                </div>
+            `;
+        }
+    }
+};
+window.restoreDraft = function(id) {
+    const drafts = JSON.parse(localStorage.getItem('pos_drafts') || '[]');
+    const draft = drafts.find(d => d.id === id);
+    if (!draft) return;
+    orderCart = draft.items;
+    if (document.getElementById('ord_cust_name')) document.getElementById('ord_cust_name').value = draft.customer_name;
+    if (document.getElementById('ord_cust_phone')) document.getElementById('ord_cust_phone').value = draft.customer_phone;
+    if (typeof renderOrderPreview === 'function') renderOrderPreview();
+    closeDraftsModal();
+};
+window.deleteDraft = function(id) {
+    let drafts = JSON.parse(localStorage.getItem('pos_drafts') || '[]');
+    drafts = drafts.filter(d => d.id !== id);
+    localStorage.setItem('pos_drafts', JSON.stringify(drafts));
+    loadOrderDrafts();
+};
 window._selectPcItem = function(index) {
     const u = _pcCurrentResults[index];
     if (!u) return;
@@ -4965,192 +5759,69 @@ window._selectPcItem = function(index) {
         </div>
     `;
 };
-
-
-
-// ============================================
-// STATUS BADGES (Network & Cashier)
-// ============================================
-function updateNetworkBadge() {
-    const badge = document.getElementById('networkBadge');
-    const text = document.getElementById('networkStatusDisplay');
-    if (!badge || !text) return;
-
-    if (navigator.onLine) {
-        badge.style.background = '#d4edda'; // Green
-        badge.style.borderColor = '#28a745';
-        badge.style.color = '#155724';
-        badge.innerHTML = '<i class="fas fa-wifi" style="margin-right: 6px;"></i> Online';
-    } else {
-        badge.style.background = '#f8d7da'; // Red
-        badge.style.borderColor = '#dc3545';
-        badge.style.color = '#721c24';
-        badge.innerHTML = '<i class="fas fa-exclamation-triangle" style="margin-right: 6px;"></i> Offline';
-    }
-}
-
-function updateCashierBadge(cashierName) {
-    const badge = document.getElementById('cashierBadge');
-    const text = document.getElementById('cashierNameDisplay');
-    if (!badge || !text) return;
-
-    if (cashierName) {
-        badge.style.display = 'flex';
-        text.textContent = cashierName;
-    } else {
-        badge.style.display = 'none';
-    }
-}
-
-// Listen for network changes
-window.addEventListener('online', updateNetworkBadge);
-window.addEventListener('offline', updateNetworkBadge);
-
-// Run once on load
-updateNetworkBadge();
-
-// Update cashier badge when the activeCashier changes
-// We override the boot function slightly to ensure it updates
-const originalBootPOS = document.addEventListener('DOMContentLoaded', function () {
-    // ... existing boot logic ...
-    // After determining activeCashier, call:
-    if (window.activeCashier) {
-        updateCashierBadge(window.activeCashier.name);
-    } else if (window.OfflineOutbox) {
-        window.OfflineOutbox.getActiveCashier().then(c => {
-            if (c) updateCashierBadge(c.name);
+window.addEventListener('online', () => {
+    console.log('[POS] Back online. Auto-syncing pending records...');
+    if (window.OfflineOutbox && window.OfflineOutbox.flushOutbox) {
+        window.OfflineOutbox.flushOutbox().then(() => {
+            // Refresh the pending lists after sync
+            if (typeof loadPendingOrdersList === 'function') loadPendingOrdersList();
+            if (typeof loadPendingSync === 'function') loadPendingSync();
         });
     }
 });
-
-
-
-
-// ============================================================
-// CLEAN BOOT — DOMContentLoaded moja tu
-// Zamani ulikuwa na 2 listeners zinazogombana:
-//  1. Boot listener (auto-unlock)
-//  2. Enter-key listener (PIN)
-// Sasa zimeunganishwa kuwa moja
-// ============================================================
-
-// Keyboard ya kawaida bado inafanya kazi (kwa desktop)
-document.addEventListener('DOMContentLoaded', () => {
-    const lockScreen = document.getElementById('lockScreen');
-    const posContainer = document.getElementById('posContainer');
-    const pinIn = document.getElementById('lock_pin');
-    const usernameIn = document.getElementById('lock_username');
-
-    if (!lockScreen || !posContainer) {
-        console.error('❌ FATAL: lockScreen or posContainer missing from HTML!');
-        return;
-    }
-
-    document.addEventListener('keydown', (e) => {
-        const lockScreen = document.getElementById('lockScreen');
-        if (!lockScreen || lockScreen.style.display === 'none') return;
-        if (/^[0-9]$/.test(e.key)) { e.preventDefault(); pinKey(e.key); }
-        else if (e.key === 'Backspace') { e.preventDefault(); pinBackspace(); }
-        else if (e.key === 'Escape') { e.preventDefault(); pinClear(); }
-        else if (e.key === 'Enter' && pinValue.length === 4) { e.preventDefault(); submitLockLogin(); }
-    });
-    pinRender();
-
-
-    // --- 1. Enter key kwenye PIN input -> submit ---
-    if (pinIn) {
-        pinIn.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                submitLockLogin();
-            }
-        });
-    }
-
-    // --- 2. Enter key kwenye Username input -> hamia PIN ---
-    if (usernameIn && pinIn) {
-        usernameIn.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                e.preventDefault();
-                pinIn.focus();
-            }
-        });
-    }
-
-    // --- 3. Auto-unlock kama cashier alikuwa ame-login (page refresh) ---
-    // Kama alikuwa ame-lock kwa lockTerminal(), getActiveCashier() itarudisha null
-    // -> Lock inaonekana. Kama alirefresh bila ku-lock -> POS inafunguka yenyewe.
-    if (window.OfflineOutbox && typeof window.OfflineOutbox.getActiveCashier === 'function') {
-        window.OfflineOutbox.getActiveCashier()
-            .then(async (active) => {
-                if (active) {
-                    // Tumia unlockUI() ya FIX 5 — inaweka Badge + inapakua data
-                    await unlockUI(active, `Welcome back, ${active.name}!`);
-                    // Rejesha cart iliyokuwa imehifadhiwa kabla ya refresh
-                    try { loadCartState(); } catch (e) { console.warn('loadCartState:', e); }
-                    if (typeof searchInput !== 'undefined' && searchInput) searchInput.focus();
-                } else {
-                    posContainer.style.display = 'none';
-                    lockScreen.style.display = 'flex';
-                    // Onyesha status ya preload kwa manager (alishapreload?)
-                    updatePreloadLabel();
-                    if (usernameIn) usernameIn.focus();
-                    else if (pinIn) pinIn.focus();
-                }
-            })
-            .catch((err) => {
-                console.error('Boot DB error:', err);
-                posContainer.style.display = 'none';
-                lockScreen.style.display = 'flex';
-                if (pinIn) pinIn.focus();
-            });
-    } else {
-        // Dexie haikupakia — fungua Lock tu
-        posContainer.style.display = 'none';
-        lockScreen.style.display = 'flex';
-        if (pinIn) pinIn.focus();
-    }
-
-    // --- 4. Network badge live update ---
-    const updateNetworkBadge = () => {
-        const badge = document.getElementById('networkBadge');
-        const txt = document.getElementById('networkStatusDisplay');
-        if (!badge || !txt) return;
-        const online = navigator.onLine;
-        txt.textContent = online ? 'Online' : 'Offline';
-        badge.style.background = online ? '#d4edda' : '#f8d7da';
-        badge.style.borderColor = online ? '#28a745' : '#dc3545';
-        badge.style.color = online ? '#155724' : '#721c24';
-    };
-    updateNetworkBadge();
-    window.addEventListener('online', updateNetworkBadge);
-    window.addEventListener('offline', updateNetworkBadge);
-});
-
-
-
-// ------------------------------------------------------------
-// Helper — Onyesha kama cashiers wamesha-preloadiwa leo
-// ------------------------------------------------------------
-async function updatePreloadLabel() {
-    const label = document.getElementById('preloadBtnLabel');
-    if (!label || !window.OfflineOutbox) return;
-    try {
-        const at = await window.OfflineOutbox.getPreloadedAt();
-        const cashiers = await window.OfflineOutbox.getAllCashiers();
-        if (at && cashiers.length > 0) {
-            const d = new Date(at);
-            const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            label.textContent = `Preloaded ${cashiers.length} • ${time}`;
-        } else {
-            label.textContent = 'Preload for Offline';
-        }
-    } catch (e) {
-        label.textContent = 'Preload for Offline';
-    }
-}
-
-
+window.clearCart = clearCart;
+window.newTicket = newTicket;
+window.downloadPDF = downloadPDF;
+window.openPaymentModal = openPaymentModal;
+window.onF8Click = onF8Click;
+window.returnSale = returnSale;
+window.focusScanner = focusScanner;
+window.endSession = endSession;
+window.toggleFullscreen = toggleFullscreen;
+window.lockTerminal = lockTerminal;
+window.preloadCashiersForOffline = preloadCashiersForOffline;
+window.pinKey = pinKey;
+window.pinClear = pinClear;
+window.pinBackspace = pinBackspace;
+window.submitLockLogin = submitLockLogin;
+window.switchTab = switchTab;
+window.confirmAddToTicket = confirmAddToTicket;
+window.selectTicketRow = selectTicketRow;
+window.removeRow = removeLine;
+window.completeSale = completeSale;
+window.closeModal = () => {};
+window.closePaymentModal = closePaymentModal;
+window.processPayment = processPayment;
+window.closeCheckoutModal = closeCheckoutModal;
+window.selectCheckoutPaymentMethod = selectCheckoutPaymentMethod;
+window.updateCheckoutChange = updateCheckoutChange;
+window.onCheckoutCustomerTypeChange = onCheckoutCustomerTypeChange;
+window.handleCheckoutEnter = handleCheckoutEnter;
+window.submitCheckout = submitCheckout;
+window.closeReceiptModal = closeReceiptModal;
+window.printReceiptIframe = printReceiptIframe;
+window.closeOfflineReceiptModal = closeOfflineReceiptModal;
+window.printOfflineReceipt = printOfflineReceipt;
+window.saveOrderDraft = saveOrderDraft;
+window.loadOrderDrafts = loadOrderDrafts;
+window.closeDraftsModal = closeDraftsModal;
+window.submitAsOrder = submitAsOrder;
+window.loadCustomerList = loadCustomerList;
+window.filterCustomerList = filterCustomerList;
+window.loadTodaySales = loadTodaySales;
+window.loadPendingSales = loadPendingSales;
+window.loadPendingOrdersList = loadPendingOrdersList;
+window.loadPendingSync = loadPendingSync;
+window.runPriceCheck = runPriceCheck;
+window.closePendingSalesModal = closePendingSalesModal;
+window.lookupPendingSale = lookupPendingSale;
+window.closeReturnModal = closeReturnModal;
+window.lookupReturnSale = lookupReturnSale;
+window.submitReturn = submitReturn;
+window.openPendingSalesPicker = openPendingSalesPicker;
+window.payPendingSale = payPendingSale;
+window.pickSearchResult = pickSearchResult;
+window.loadOrderDrafts = loadOrderDrafts;
 
 
 </script>
@@ -5160,8 +5831,6 @@ async function updatePreloadLabel() {
 <!-- END  OF  JAVASCRIPT                       -->
 <!-- ============================================ -->
 <!-- ============================================ -->
-
-
 
 
 </body>
