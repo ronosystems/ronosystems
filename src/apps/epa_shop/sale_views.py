@@ -61,13 +61,9 @@ def get_user_branch(user):
 # _resolve_product is also imported from sale_service.
 
 
-# ============================================
-# PROCESS SALE  (refactored — delegates to create_sale)
-# ============================================
-
 @login_required
 def process_sale(request):
-    """Process a sale from the POS using product_code."""
+    """Process a sale from the POS using product_code OR settle an existing pending sale."""
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
 
@@ -86,6 +82,59 @@ def process_sale(request):
     except json.JSONDecodeError:
         return JsonResponse({'error': 'Invalid JSON data'}, status=400)
 
+    # ==========================================
+    # NEW: Handle Settling an existing Pending Sale
+    # ==========================================
+    sale_id = data.get('sale_id')
+    action = data.get('action')
+
+    if sale_id and action == 'settle_pending':
+        try:
+            sale = Sale.objects.get(id=sale_id, company=company)
+            
+            # Update payment details
+            sale.payment_status = 'paid'
+            sale.payment_method = data.get('payment_method', 'cash')
+            sale.payment_reference = data.get('payment_reference')
+            
+            # Update amounts (handle whether fields exist or not)
+            amount_paid = Decimal(str(data.get('amount_paid', sale.net_amount)))
+            if hasattr(sale, 'amount_paid'):
+                sale.amount_paid = amount_paid
+            if hasattr(sale, 'balance_due'):
+                sale.balance_due = max(Decimal('0'), sale.net_amount - amount_paid)
+            
+            # Update customer if changed
+            if data.get('customer_name'):
+                sale.customer_name = data.get('customer_name')
+            if data.get('customer_phone'):
+                sale.customer_phone = data.get('customer_phone')
+            if data.get('customer_email'):
+                sale.customer_email = data.get('customer_email')
+
+            sale.save()
+
+            return JsonResponse({
+                'success': True,
+                'message': 'Pending sale settled successfully!',
+                'sale_id': sale.id,
+                'sale_number': sale.company_sale_id,
+                'payment_status': sale.payment_status,
+                'total': float(sale.net_amount),
+            })
+        except Sale.DoesNotExist:
+            return JsonResponse({'error': 'Pending sale not found'}, status=404)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            return JsonResponse({'error': str(e)}, status=500)
+    # ==========================================
+    # END NEW BLOCK
+    # ==========================================
+
+    # ==========================================
+    # EXISTING: Create a brand new sale
+    # ==========================================
     branch_id        = data.get('branch_id')
     customer_name    = (data.get('customer_name') or 'Walk-in Customer').strip()
     customer_phone   = (data.get('customer_phone') or '').strip()
@@ -174,6 +223,7 @@ def process_sale(request):
         'customer': sale.customer_name,
     })
 
+    
 
 # ============================================
 # FIELD-MAPPING HELPERS

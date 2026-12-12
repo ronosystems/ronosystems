@@ -163,7 +163,7 @@
         ============================================ */
         .pos-modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 9999; display: none; align-items: center; justify-content: center; }
         .pos-modal-overlay.active { display: flex; }
-        .pos-modal { background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; max-width: 520px; width: 95%; max-height: 90vh; overflow-y: auto; padding: 14px; box-shadow: 0 10px 40px rgba(0,0,0,0.4); font-family: Tahoma, sans-serif; }
+        .pos-modal { background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; max-width: 520px; width: 95%; max-height: 95vh; overflow-y: visible; padding: 14px; box-shadow: 0 10px 40px rgba(0,0,0,0.4); font-family: Tahoma, sans-serif; }
         .pos-modal-header { display: flex; justify-content: space-between; align-items: center; background: #000080; color: #fff; padding: 6px 10px; margin: -14px -14px 12px -14px; font-weight: 700; font-size: 13px; }
         .pos-modal-header h3 { margin: 0; font-size: 13px; font-weight: 700; }
         .pos-modal-close { background: #d4d0c8; border: 2px solid; border-color: #ffffff #808080 #808080 #ffffff; font-size: 14px; font-weight: 700; cursor: pointer; color: #000; width: 22px; height: 22px; line-height: 1; padding: 0; }
@@ -321,7 +321,6 @@
             .ticket-wrap { max-height: 340px; overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; }
             table.ticket { min-width: 720px; }
             .tab-btn { padding: 5px 10px; font-size: 11px; }
-            .pos-modal { width: 96%; max-width: none; max-height: 92vh; }
             .pos-modal-footer button { height: 40px; }
             .scanner-input { height: 48px !important; font-size: 14px; }
             #checkoutModal [style*="grid-template-columns:repeat(4,1fr)"] { grid-template-columns: repeat(2, 1fr) !important; }
@@ -946,9 +945,6 @@
 
      <!-- ===== FUNCTION KEYS ===== -->
     <div class="fn-bar">
-        <button class="fn-btn fn-gray" onclick="lockTerminal()">
-            <div class="fn-icon"><i class="fas fa-lock"></i></div><span class="fn-key">[Lock]</span><span class="fn-label">Lock Screen</span>
-        </button>
         <button class="fn-btn fn-red" onclick="clearCart()">
             <div class="fn-icon"><i class="fas fa-times"></i></div><span class="fn-key">[F1]</span><span class="fn-label">Clear Cart</span>
         </button>
@@ -979,8 +975,8 @@
         <button class="fn-btn fn-blue" onclick="focusScanner()">
             <div class="fn-icon"><i class="fas fa-search"></i></div><span class="fn-key">[F10]</span><span class="fn-label">Search</span>
         </button>
-        <button class="fn-btn fn-red" onclick="endSession()">
-            <div class="fn-icon"><i class="fas fa-sign-out-alt"></i></div><span class="fn-key">[F11]</span><span class="fn-label">End Session</span>
+        <button class="fn-btn fn-red" onclick="lockTerminal()">
+            <div class="fn-icon"><i class="fas fa-sign-out-alt"></i></div><span class="fn-key">[F11]</span><span class="fn-label">Lock Screen</span>
         </button>
         <button class="fn-btn fn-gray" id="fullscreenBtn" onclick="toggleFullscreen()">
             <div class="fn-icon"><i class="fas fa-expand" id="fullscreenIcon"></i></div><span class="fn-key">[F12]</span><span class="fn-label" id="fullscreenLabel">Fullscreen</span>
@@ -1133,21 +1129,23 @@
 
 
 <!-- ============================================ -->
-<!-- RECEIPT MODAL                                  -->
+<!-- RECEIPT MODAL (FULL HEIGHT, NARROWER WIDTH)  -->
 <!-- ============================================ -->
-<div class="pos-modal-overlay" id="receiptModal">
-    <div class="pos-modal" style="max-width:520px; width:95%; max-height:88vh; display:flex; flex-direction:column; padding:0;">
-        <div class="pos-modal-header" style="background:#009900; margin:0;">
+<div class="pos-modal-overlay" id="receiptModal" style="align-items: flex-start; padding: 10px;">
+    <div class="pos-modal" style="max-width:416px; width:95%; max-height:none; height:calc(100vh - 20px); display:flex; flex-direction:column; padding:0;">
+        <div class="pos-modal-header" style="background:#009900; margin:0; flex-shrink:0;">
             <h3>🧾 Sale Receipt</h3>
             <button class="pos-modal-close" onclick="closeReceiptModal()">✕</button>
         </div>
-        <div style="flex:1; overflow:hidden; padding:6px; background:#d4d0c8; height:520px;">
+        
+        <div style="flex:1; overflow:hidden; padding:6px; background:#d4d0c8; min-height:0;">
             <iframe id="receiptIframe"
                     src="about:blank"
                     style="width:100%; height:100%; border:2px inset #808080; background:#fff;">
             </iframe>
         </div>
-        <div class="pos-modal-footer" style="margin:0; border-top:2px solid #808080; padding:10px;">
+        
+        <div class="pos-modal-footer" style="margin:0; border-top:2px solid #808080; padding:10px; flex-shrink:0;">
             <button type="button" onclick="printReceiptIframe()">
                 <i class="fas fa-print"></i> Print Receipt
             </button>
@@ -1158,24 +1156,24 @@
     </div>
 </div>
 
-
-
 <!-- ============================================ -->
-<!-- OFFLINE RECEIPT MODAL                         -->
+<!-- OFFLINE RECEIPT MODAL (FULL HEIGHT, NARROWER)-->
 <!-- ============================================ -->
-<div class="pos-modal-overlay" id="offlineReceiptModal">
-    <div class="pos-modal" style="max-width:520px; width:95%; max-height:88vh; display:flex; flex-direction:column; padding:0;">
-        <div class="pos-modal-header" style="background:#cc8800; margin:0;">
+<div class="pos-modal-overlay" id="offlineReceiptModal" style="align-items: flex-start; padding: 10px;">
+    <div class="pos-modal" style="max-width:416px; width:95%; max-height:none; height:calc(100vh - 20px); display:flex; flex-direction:column; padding:0;">
+        <div class="pos-modal-header" style="background:#cc8800; margin:0; flex-shrink:0;">
             <h3>📴 Offline Sale Receipt</h3>
             <button class="pos-modal-close" onclick="closeOfflineReceiptModal()">✕</button>
         </div>
-        <div style="flex:1; overflow:hidden; padding:6px; background:#d4d0c8; height:520px;">
+        
+        <div style="flex:1; overflow:hidden; padding:6px; background:#d4d0c8; min-height:0;">
             <iframe id="offlineReceiptIframe"
                     src="about:blank"
                     style="width:100%; height:100%; border:2px inset #808080; background:#fff;">
             </iframe>
         </div>
-        <div class="pos-modal-footer" style="margin:0; border-top:2px solid #808080; padding:10px;">
+        
+        <div class="pos-modal-footer" style="margin:0; border-top:2px solid #808080; padding:10px; flex-shrink:0;">
             <button type="button" onclick="printOfflineReceipt()">
                 <i class="fas fa-print"></i> Print Receipt
             </button>
@@ -3666,8 +3664,92 @@ async function submitCheckout() {
     }
 }
 
-function submitPendingCheckout() {
-    // Implementation for server-based pending sales
+async function submitPendingCheckout() {
+    const btn = document.getElementById('checkoutSubmitBtn');
+    const status = document.getElementById('checkoutStatus');
+    const errEl = document.getElementById('checkoutError');
+    
+    if (errEl) errEl.style.display = 'none';
+    if (status) {
+        status.className = 'payment-status pending';
+        status.textContent = 'Processing payment...';
+    }
+    if (btn) btn.disabled = true;
+
+    // Get the data
+    const branchId = document.getElementById('checkoutBranch').value;
+    const tendered = parseFloat(document.getElementById('checkoutTendered').value) || currentTotal;
+    const reference = document.getElementById('checkoutReference')?.value.trim() || '';
+    
+    const namedRadio = document.getElementById('checkoutNamed');
+    const isNamed = namedRadio ? namedRadio.checked : false;
+    let customer = { type: 'walkin', name: 'Walk-in Customer', phone: '', email: '' };
+    
+    if (isNamed) {
+        customer = {
+            type: 'named',
+            name: document.getElementById('checkoutName').value.trim() || 'Walk-in',
+            phone: document.getElementById('checkoutPhone').value.trim(),
+            email: document.getElementById('checkoutEmail').value.trim()
+        };
+    }
+
+    try {
+        // Send payment to backend
+        const res = await fetch('/epa_shop/sale/process/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+            body: JSON.stringify({
+                sale_id: pendingSaleData.id, // The ID of the pending sale we are settling
+                branch_id: branchId,
+                payment_method: currentPaymentMethod,
+                payment_reference: reference || null,
+                amount_paid: tendered,
+                customer_type: customer.type,
+                customer_name: customer.name,
+                customer_phone: customer.phone,
+                customer_email: customer.email,
+                // Send a flag so Django knows this is settling a pending sale
+                action: 'settle_pending' 
+            })
+        });
+
+        const data = await res.json();
+        
+        if (data.success) {
+            showSuccessToast(`✅ Sale Settled! KSh ${currentTotal.toLocaleString()}`);
+            
+            // Refresh the lists
+            if (typeof loadPendingOrdersList === 'function') loadPendingOrdersList();
+            if (typeof loadTodaySales === 'function') loadTodaySales();
+            
+            // Close modal
+            closeCheckoutModal();
+            checkoutMode = 'new';
+            pendingSaleData = null;
+            
+            // Print receipt if needed
+            if (POS_AUTO_PRINT && data.sale_id) {
+                if (typeof printReceiptDirectly === 'function') printReceiptDirectly(data.sale_id);
+            } else if (data.sale_id) {
+                if (typeof openReceiptModal === 'function') setTimeout(() => openReceiptModal(data.sale_id), 300);
+            }
+            
+        } else {
+            if (status) {
+                status.className = 'payment-status error';
+                status.textContent = '❌ ' + (data.error || 'Failed to settle sale.');
+            }
+            if (btn) btn.disabled = false;
+        }
+    } catch (err) {
+        console.error(err);
+        if (status) {
+            status.className = 'payment-status error';
+            status.textContent = '❌ ' + err.message;
+        }
+        if (btn) btn.disabled = false;
+    }
 }
 
 function printReceiptDirectly(saleId) {
@@ -5426,6 +5508,25 @@ function payPendingSale(sale) {
     }
 }
 
+function viewSaleReceipt(saleId) {
+    if (!saleId) return;
+    
+    // Get the modal and iframe
+    const iframe = document.getElementById('receiptIframe');
+    const modal = document.getElementById('receiptModal');
+    
+    if (!iframe || !modal) {
+        // Fallback: open in a new tab if the modal is missing
+        window.open(`/epa_shop/sale/receipt/${saleId}/`, '_blank');
+        return;
+    }
+
+    // Set the iframe source to the receipt URL
+    iframe.src = `/epa_shop/sale/receipt/${saleId}/?embed=1`;
+    
+    // Show the modal
+    modal.classList.add('active');
+}
 
 
 // ============================================
@@ -5822,6 +5923,7 @@ window.openPendingSalesPicker = openPendingSalesPicker;
 window.payPendingSale = payPendingSale;
 window.pickSearchResult = pickSearchResult;
 window.loadOrderDrafts = loadOrderDrafts;
+window.viewSaleReceipt = viewSaleReceipt;
 
 
 </script>
