@@ -90,6 +90,7 @@ urlpatterns = [
     path('pos/search/', pos_views.pos_search_products, name='epa-pos-search'),
     path('pos/search-imei/', pos_views.pos_search_imei, name='epa-pos-search-imei'),
     path('pos/search/barcode/', pos_views.pos_search_barcode, name='epa-pos-search-barcode'),
+    path('pos/api/all-units/', pos_views.pos_all_units, name='pos_all_units'),
     path('pos/branches/', sale_views.get_branches, name='epa-pos-branches'),
     path('pos/pending/', sale_views.pos_pending_payments, name='pos-pending-payments'),
     path('pos/api/today-sales/', pos_views.pos_today_sales, name='pos_today_sales'),
@@ -99,6 +100,7 @@ urlpatterns = [
     path('pos/api/preload-cashiers/', pos_views.pos_preload_cashiers, name='pos_preload_cashiers'),
     path('api/today-orders/', pos_views.pos_today_orders, name='pos_today_orders'),
     path('api/pending-orders/', pos_views.pos_pending_orders, name='pos_pending_orders'),
+    path('pos/api/sale-receipt/<str:pk>/', sale_views.sale_receipt_data_json, name='pos_sale_receipt_data'),
 
 
 
@@ -125,7 +127,6 @@ urlpatterns = [
     path('sale/<int:sale_id>/reverse/', product_views.unit_reverse_sale, name='epa-sale-reverse'),
     path('sale/<str:company_sale_id>/reverse/', product_views.unit_reverse_sale, name='epa-sale-reverse-by-id'),
     path('sale/<int:pk>/delete-pending/', sale_views.sale_delete_pending, name='epa-sale-delete-pending'),
-    path('pos/api/sale-receipt/<str:pk>/', sale_views.sale_receipt_data_json, name='pos_sale_receipt_data'),
 
 
 

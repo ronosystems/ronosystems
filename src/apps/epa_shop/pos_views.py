@@ -143,6 +143,7 @@ def pos_cashier_login(request):
             return JsonResponse({'success': False, 'error': 'Invalid PIN for this company.'}, status=401)
         if not membership.check_pos_pin(digits):
             return JsonResponse({'success': False, 'error': 'PIN mismatch.'}, status=401)
+        
         cashier = {
             'id': membership.user_id,
             'name': membership.user.full_name or membership.user.username,
@@ -153,20 +154,43 @@ def pos_cashier_login(request):
             'company_name': company.name,
             'membership_id': membership.id,
         }
+
+        # ============================================
+        # SAVE SESSION FOR CASHIER
+        # ============================================
         request.session['pos_cashier'] = cashier
         request.session['pos_company_id'] = company.id
         request.session.modified = True
-        return JsonResponse({'success': True, 'cashier': cashier})
+        
+        # Extend the session to 30 days for cashiers only.
+        # This overrides SESSION_COOKIE_AGE for THIS session only.
+        request.session.set_expiry(60 * 60 * 24 * 30)  # 30 days
+        
+        # Force Django to write the session immediately.
+        # Without this, the browser may not receive the sessionid cookie.
+        request.session.save()
+        
+        # Make sure the response includes the Set-Cookie header.
+        response = JsonResponse({'success': True, 'cashier': cashier})
+        response['Cache-Control'] = 'no-store'  # Prevent browser from caching the login
+        return response
+        
     except Exception as e:
         import traceback; print(traceback.format_exc())
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
+
 
 @require_POST
 def pos_cashier_lock(request):
     """Lock the terminal — clear the cashier from session."""
     request.session.pop('pos_cashier', None)
+    request.session.pop('pos_company_id', None)
     request.session.modified = True
+    request.session.save()
     return JsonResponse({'success': True})
+
+
+
 
 # ============================================
 # DASHBOARD
@@ -337,6 +361,47 @@ def pos_search_products(request):
         import traceback
         print(traceback.format_exc())
         return JsonResponse({'error': str(e), 'products': []}, status=500)
+
+@require_GET
+def pos_all_units(request):
+    """Fetch ALL available units (IMEIs/serials) for the company."""
+    try:
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
+        
+        cashier_branch = Branch.objects.filter(id=cashier_branch_id).first() if cashier_branch_id else None
+        
+        units = Unit.objects.filter(status='available').filter(
+            Q(phone__company=company) | Q(electronic__company=company)
+        )
+        
+        if cashier_branch:
+            units = units.filter(branch=cashier_branch)
+        
+        units_data = []
+        for u in units:
+            product_code = None
+            unit_type = 'IMEI'
+            if u.phone:
+                product_code = u.phone.product_code
+                unit_type = 'IMEI'
+            elif u.electronic:
+                product_code = u.electronic.product_code
+                unit_type = 'Serial'
+            
+            if product_code:
+                units_data.append({
+                    'identifier': u.identifier,
+                    'product_code': product_code,
+                    'unit_type': unit_type,
+                })
+        
+        return JsonResponse({'units': units_data})
+    except Exception as e:
+        import traceback
+        print(traceback.format_exc())
+        return JsonResponse({'error': str(e), 'units': []}, status=500)
 
 # ============================================
 # BARCODE / IMEI / SKU SEARCH
@@ -776,11 +841,10 @@ def pos_today_orders(request):
             return err
         
         today = timezone.now().date()
-        # Get all orders created today that are pending
         sales_qs = Sale.objects.filter(
             company=company, 
             sale_date__date=today,
-            payment_status='pending'  # Assuming 'Orders' are pending
+            payment_status='pending'
         ).order_by('-sale_date')
         
         if cashier_branch_id:
@@ -790,10 +854,7 @@ def pos_today_orders(request):
         for s in sales_qs:
             cashier_name = 'System'
             if s.sold_by:
-                if hasattr(s.sold_by, 'get_full_name'):
-                    cashier_name = s.sold_by.get_full_name() or s.sold_by.username
-                else:
-                    cashier_name = str(s.sold_by)
+                cashier_name = s.sold_by.get_full_name() or s.sold_by.username
             sales_data.append({
                 'id': s.id, 
                 'receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
@@ -810,6 +871,9 @@ def pos_today_orders(request):
         import traceback
         print(traceback.format_exc())
         return JsonResponse({'error': str(e)}, status=500)
+
+
+
 
 @require_GET
 def pos_customer_list(request):

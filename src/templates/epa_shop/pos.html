@@ -826,8 +826,10 @@
                         <span class="groupbox-title">Today Orders</span>
                         
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                            <div style="font-weight: 700; font-size: 14px; color: #cc8800;" id="pendingSalesTotal">Total Pending: KSh 0.00</div>
-                            <button class="btn-3d" style="height: 30px; background: #3366cc; color: #fff;" onclick="loadPendingSalesList()">
+                            <!-- FIXED ID: todayOrdersTotal -->
+                            <div style="font-weight: 700; font-size: 14px; color: #cc8800;" id="todayOrdersTotal">Total Pending: KSh 0.00</div>
+                            <!-- FIXED ONCLICK: loadTodayOrders -->
+                            <button class="btn-3d" style="height: 30px; background: #3366cc; color: #fff;" onclick="loadTodayOrders()">
                                 <i class="fas fa-sync"></i> Refresh
                             </button>
                         </div>
@@ -844,7 +846,8 @@
                                         <th style="padding: 8px; text-align: center;">Action</th>
                                     </tr>
                                 </thead>
-                                <tbody id="pendingSalesBody">
+                                <!-- FIXED ID: todayOrdersBody -->
+                                <tbody id="todayOrdersBody">
                                     <tr><td colspan="6" style="text-align: center; padding: 20px; color: #888;">Loading pending Orders...</td></tr>
                                 </tbody>
                             </table>
@@ -1755,6 +1758,41 @@ async function preloadCashiersForOffline() {
         if (btn) btn.disabled = false;
     }
 }
+async function loadBranches() {
+    const branchSelect = document.getElementById('checkoutBranch');
+    if (!branchSelect) return;
+
+    // If cashier is locked to a branch, no need to fetch
+    if (userRole === 'company_cashier' && userBranchId) {
+        return;
+    }
+
+    try {
+        const res = await fetch('/epa_shop/pos/branches/');
+        if (!res.ok) throw new Error(`Server returned ${res.status}`);
+        
+        const data = await res.json();
+        const branches = data.branches || [];
+        
+        // Keep the current selection
+        const currentVal = branchSelect.value;
+        
+        branchSelect.innerHTML = '<option value="">— Select Branch —</option>';
+        
+        branches.forEach(b => {
+            const option = document.createElement('option');
+            option.value = b.id;
+            option.textContent = b.name;
+            branchSelect.appendChild(option);
+        });
+        
+        if (currentVal) branchSelect.value = currentVal;
+        
+        console.log(`[POS] Loaded ${branches.length} branches.`);
+    } catch (e) {
+        console.warn('[POS] loadBranches failed:', e);
+    }
+}
 async function unlockUI(c, welcomeMsg) {
     const ls = document.getElementById('lockScreen');
     const pc = document.getElementById('posContainer');
@@ -1794,11 +1832,12 @@ async function unlockUI(c, welcomeMsg) {
     if (pinIn) pinIn.value = '';
     if (userIn) userIn.value = '';
 
-    // 6. Pakia kila kitu — online kutoka server, offline kutoka cache
+    // 6. Load everything — online from server, offline from cache
     try { await loadBranches(); } catch (e) { console.warn('loadBranches:', e); }
     try { loadProducts(); } catch (e) { console.warn('loadProducts:', e); }
     try { loadTodaySales(); } catch (e) { console.warn('loadTodaySales:', e); }
-    try { loadPendingSales(); } catch (e) { console.warn('loadPendingSales:', e); }
+    try { loadTodayOrders(); } catch (e) { console.warn('loadTodayOrders:', e); } 
+    try { loadPendingOrdersList(); } catch (e) { console.warn('loadPendingOrdersList:', e); }
     try { loadPendingSync(); } catch (e) { console.warn('loadPendingSync:', e); }
 
     if (welcomeMsg) showIndicator(welcomeMsg);
@@ -1811,7 +1850,7 @@ async function submitLockLogin() {
     const submitBtn = document.getElementById('unlockSubmitBtn');
 
     const rawPin = pinIn.value.trim().toUpperCase();
-    const digits = rawPin.replace(/\D/g, ''); // "A2200" -> "2200"
+    const digits = rawPin.replace(/\D/g, '');
     if (!digits || digits.length !== 4) {
         err.textContent = 'Please enter your 4-digit PIN.';
         err.style.display = 'block';
@@ -1840,24 +1879,19 @@ async function submitLockLogin() {
         submitBtn.innerHTML = originalBtnHtml;
     };
 
-    // --- STEP 1: OFFLINE FIRST (Manager preload asubuhi) ---
+    // --- STEP 1: Try OFFLINE first ---
     if (window.OfflineOutbox) {
         try {
             const c = await window.OfflineOutbox.verifyPin(digits, companyId);
-            if (c) {
-                // Kama offline kabisa — fungua mara moja, usisubiri server
-                if (!navigator.onLine) {
-                    await unlockUI(c, `Welcome back, ${c.name}! (Offline)`);
-                    resetButton();
-                    return;
-                }
-                // Kama online — tuta-verify na server hapa chini ili
-                // session iwekwe kwa _pos_scope, lakini c tunayo kama fallback
+            if (c && !navigator.onLine) {
+                await unlockUI(c, `Welcome back, ${c.name}! (Offline)`);
+                resetButton();
+                return;
             }
         } catch (e) { console.warn('Offline login:', e); }
     }
 
-    // --- STEP 2: SERVER LOGIN (inaweka session) ---
+    // --- STEP 2: Server login (sets session) ---
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 10000);
 
@@ -1874,43 +1908,41 @@ async function submitLockLogin() {
         if (!ct.includes('application/json')) throw new Error('Server returned non-JSON');
 
         const data = await res.json();
+
+        // ✅ SUCCESS: Register cashier for offline, unlock POS
         if (data.success && data.cashier) {
-            // Hifadhi offline kwa next time — Outbox inahash yenyewe
-            // sha256(company_id:pin), sio raw PIN
-            if (window.OfflineOutbox) {
+            const cashier = data.cashier;
+
+            if (window.OfflineOutbox && cashier && cashier.id) {
                 try {
+                    const msg = `${companyId}:${digits}`;
+                    const encoder = new TextEncoder();
+                    const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(msg));
+                    const hashArray = Array.from(new Uint8Array(hashBuffer));
+                    const pinHash = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+
                     await window.OfflineOutbox.registerCashier({
-                        user_id: data.cashier.id,
-                        name: data.cashier.name,
+                        user_id: cashier.id,
+                        name: cashier.name || 'Cashier',
+                        pin_hash: pinHash,
                         pin: digits,
-                        role: data.cashier.role,
-                        branch_id: data.cashier.branch_id,
-                        branch_name: data.cashier.branch_name || null,
-                        company_id: data.cashier.company_id || companyId,
+                        role: cashier.role || 'company_cashier',
+                        branch_id: cashier.branch_id || null,
+                        branch_name: cashier.branch_name || null,
+                        company_id: cashier.company_id || companyId,
                     });
-                } catch (e) { console.warn('registerCashier offline:', e); }
-            }
-            await unlockUI(data.cashier, `Welcome, ${data.cashier.name}!`);
-            resetButton();
-        } else {
-            // Server imesema PIN sio sahihi — jaribu offline fallback
-            if (window.OfflineOutbox) {
-                const c = await window.OfflineOutbox.verifyPin(digits, companyId);
-                if (c) {
-                    await unlockUI(c, `Welcome back, ${c.name}! (Offline)`);
-                    resetButton();
-                    return;
+                    console.log('[POS] Cashier registered for offline use.');
+                } catch (e) {
+                    console.warn('registerCashier offline failed:', e);
                 }
             }
-            err.textContent = data.error || 'Invalid PIN.';
-            err.style.display = 'block';
-            pinIn.value = '';
-            pinIn.focus();
+
+            await unlockUI(cashier, `Welcome, ${cashier.name || 'Cashier'}!`);
             resetButton();
+            return; // ✅ Return to prevent falling into else
         }
-    } catch (e) {
-        clearTimeout(timeoutId);
-        // Server haipatikani — jaribu offline tena (Manager preload)
+
+        // ❌ SERVER SAID INVALID PIN — try offline fallback
         if (window.OfflineOutbox) {
             try {
                 const c = await window.OfflineOutbox.verifyPin(digits, companyId);
@@ -1921,6 +1953,28 @@ async function submitLockLogin() {
                 }
             } catch (_) {}
         }
+
+        err.textContent = data.error || 'Invalid PIN.';
+        err.style.display = 'block';
+        pinIn.value = '';
+        pinIn.focus();
+        resetButton();
+
+    } catch (e) {
+        clearTimeout(timeoutId);
+
+        // ❌ NETWORK FAILED — try offline fallback
+        if (window.OfflineOutbox) {
+            try {
+                const c = await window.OfflineOutbox.verifyPin(digits, companyId);
+                if (c) {
+                    await unlockUI(c, `Welcome back, ${c.name}! (Offline)`);
+                    resetButton();
+                    return;
+                }
+            } catch (_) {}
+        }
+
         err.textContent = e.name === 'AbortError'
             ? 'Server took too long to respond.'
             : 'Connection error. PIN not found offline — ask manager to preload.';
@@ -2523,17 +2577,12 @@ async function loadProducts() {
     let online = [];
     if (navigator.onLine) {
         try {
-            // Fetch ALL products (no search term)
             const res = await fetch('/epa_shop/pos/search/?q=');
-            const ct = res.headers.get('content-type') || '';
-            if (ct.includes('application/json')) {
-                const data = await res.json();
-                online = data.products || [];
-            }
+            const data = await res.json();
+            online = data.products || [];
         } catch (e) { console.warn('Online product fetch:', e); }
     }
     
-    // Load offline cache
     let offline = [];
     try {
         if (window.OfflineOutbox && window.OfflineOutbox.getAllProducts) {
@@ -2541,22 +2590,39 @@ async function loadProducts() {
         }
     } catch (e) { console.warn('Offline product read:', e); }
 
-    // Merge
     const byKey = new Map();
     for (const p of offline) byKey.set(String(p.product_code), p);
     for (const p of online) byKey.set(String(p.product_code), p);
     allProducts = Array.from(byKey.values());
 
-    // Save to offline cache
+    // 🔥 FETCH ALL UNITS IN ONE CALL
+    let allUnits = [];
+    if (navigator.onLine) {
+        try {
+            const unitsRes = await fetch('/epa_shop/pos/api/all-units/');
+            const unitsData = await unitsRes.json();
+            allUnits = unitsData.units || [];
+            console.log(`[POS] Total units from server: ${allUnits.length}`);
+        } catch (e) { console.warn('Units fetch failed:', e); }
+    }
+
+    // Attach units to their products
+    for (const p of allProducts) {
+        p.units = allUnits.filter(u => u.product_code === p.product_code);
+    }
+
+    // Save to cache
     if (online.length && window.OfflineOutbox && window.OfflineOutbox.saveProducts) {
         try { await window.OfflineOutbox.saveProducts(online); } catch (e) {}
     }
     
     _searchIndexBuiltFor = 0;
     buildSearchIndex();
-    console.log(`[POS] Products loaded: ${allProducts.length}`);
+    
+    let productsWithUnits = allProducts.filter(p => p.units && p.units.length > 0).length;
+    let totalUnits = allUnits.length;
+    console.log(`[POS] Products loaded: ${allProducts.length} products, ${productsWithUnits} with units, ${totalUnits} total units attached.`);
 }
-
 
 
 
@@ -3915,70 +3981,32 @@ async function loadPendingSalesList() {
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px;">Loading...</td></tr>';
     if (totalDisplay) totalDisplay.textContent = 'Total Pending: KSh 0.00';
 
-    if (!navigator.onLine) {
-        try {
-            const localSales = await window.OfflineOutbox.db.local_sales
-                .where('sync_status').equals('pending')
-                .reverse()
-                .toArray();
-
-            if (!localSales || localSales.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No pending offline sales found.</td></tr>';
-                if (totalDisplay) totalDisplay.textContent = 'Total Pending: KSh 0.00';
-                return;
-            }
-
-            let html = '';
-            let grandTotal = 0;
-
-            localSales.forEach(sale => {
-                const saleTotal = parseFloat(sale.total) || 0; 
-                grandTotal += saleTotal;
-
-                let dateDisplay = 'N/A';
-                if (sale.sale_date) {
-                    const d = new Date(sale.sale_date);
-                    dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-                }
-
-                const cashier = sale.cashier_name || 'System';
-                const receiptNo = sale.receipt_number || '—';
-
-                html += `
-                    <tr>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${receiptNo}</td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee;">
-                            ${sale.customer_name || 'Walk-in'}
-                            ${sale.customer_phone ? `<br><small style="color:#666;">${sale.customer_phone}</small>` : ''}
-                        </td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee;">${cashier}</td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
-                        <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; color: #cc8800; font-weight: bold; font-size: 11px;">
-                            Pending Offline
-                        </td>
-                    </tr>
-                `;
-            });
-            
-            tbody.innerHTML = html;
-            if (totalDisplay) totalDisplay.textContent = `Total Pending: ${money(grandTotal)}`;
-            return; 
-        } catch (error) {
-            console.error("Offline pending sales error:", error);
-            tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding:20px;">Error loading local pending sales.</td></tr>';
-            return;
-        }
-    }
-
     try {
-        const response = await fetch('/epa_shop/pos/api/pending-sales/');
-        if (!response.ok) throw new Error('Network response was not ok');
+        // Force credentials to be sent with the request
+        const response = await fetch('/epa_shop/pos/api/pending-sales/', {
+            method: 'GET',
+            credentials: 'same-origin', // <-- CRITICAL: sends the session cookie
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        });
+
+        // If the server returned 401/403 (not logged in), fall back to offline
+        if (response.status === 401 || response.status === 403) {
+            console.warn('[POS] Not authenticated, falling back to offline sales.');
+            throw new Error('Not authenticated');
+        }
+
+        if (!response.ok) {
+            throw new Error(`Server returned ${response.status}`);
+        }
+
         const data = await response.json();
         const salesArray = Array.isArray(data) ? data : (data.sales || []);
 
-        if (!salesArray || salesArray.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No pending sales found.</td></tr>';
+        if (salesArray.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No pending sales found on the server.</td></tr>';
             return;
         }
 
@@ -4018,10 +4046,54 @@ async function loadPendingSalesList() {
         });
         tbody.innerHTML = html;
         if (totalDisplay) totalDisplay.textContent = `Total Pending: ${money(grandTotal)}`;
+        console.log(`[POS] Loaded ${salesArray.length} pending orders from server.`);
 
     } catch (error) {
-        console.error("Pending sales fetch failed:", error);
-        tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding:20px;">Failed to load pending sales. Check your connection.</td></tr>';
+        console.warn('[POS] Server fetch failed, falling back to offline:', error.message);
+        
+        // Fallback: Load from IndexedDB
+        try {
+            if (window.OfflineOutbox && window.OfflineOutbox.db) {
+                const localSales = await window.OfflineOutbox.db.local_sales
+                    .where('sync_status').equals('pending')
+                    .reverse()
+                    .toArray();
+
+                if (localSales.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No pending sales found (offline).</td></tr>';
+                    return;
+                }
+
+                let html = '';
+                let grandTotal = 0;
+
+                localSales.forEach(sale => {
+                    const saleTotal = parseFloat(sale.total) || 0;
+                    grandTotal += saleTotal;
+                    let dateDisplay = 'N/A';
+                    if (sale.sale_date) {
+                        const d = new Date(sale.sale_date);
+                        dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+                    }
+                    html += `
+                        <tr>
+                            <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
+                            <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${sale.receipt_number || '—'}</td>
+                            <td style="padding: 8px; border-bottom: 1px solid #eee;">${sale.customer_name || 'Walk-in'}</td>
+                            <td style="padding: 8px; border-bottom: 1px solid #eee;">${sale.cashier_name || 'System'}</td>
+                            <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(saleTotal)}</td>
+                            <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; color: #cc8800; font-weight: bold; font-size: 11px;">Pending Offline</td>
+                        </tr>
+                    `;
+                });
+                tbody.innerHTML = html;
+                if (totalDisplay) totalDisplay.textContent = `Total Pending: ${money(grandTotal)} (Offline)`;
+                console.log(`[POS] Loaded ${localSales.length} pending sales from offline cache.`);
+            }
+        } catch (offlineErr) {
+            console.error('Offline read failed:', offlineErr);
+            tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding:20px;">⚠️ Failed to load pending sales.</td></tr>';
+        }
     }
 }
 
@@ -4241,16 +4313,29 @@ async function loadTodayOrders() {
     const totalDisplay = document.getElementById('todayOrdersTotal');
     if (!tbody) return;
 
+    // Force clear immediately
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px;">Loading...</td></tr>';
+    if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
 
     try {
-        const res = await fetch('/epa_shop/api/today-orders/');
-        if (!res.ok) throw new Error('Server error');
+        // USE THE CORRECT URL
+        const res = await fetch('/epa_shop/api/today-orders/', {
+            credentials: 'same-origin',
+            cache: 'no-store'
+        });
+
+        if (!res.ok) throw new Error(`Server returned ${res.status}`);
+
         const data = await res.json();
         const ordersArray = Array.isArray(data) ? data : (data.sales || []);
 
+        // CLEAR THE TABLE AGAIN
+        tbody.innerHTML = '';
+
         if (ordersArray.length === 0) {
             tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No orders today.</td></tr>';
+            if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
+            console.log('[POS] No orders today. Table cleared.');
             return;
         }
 
@@ -4271,30 +4356,26 @@ async function loadTodayOrders() {
                 <tr>
                     <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
                     <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${order.receipt_number || '—'}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee;">
-                        ${order.customer_name || 'Walk-in'}
-                        ${order.customer_phone ? `<br><small style="color:#666;">${order.customer_phone}</small>` : ''}
-                    </td>
+                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${order.customer_name || 'Walk-in'}</td>
                     <td style="padding: 8px; border-bottom: 1px solid #eee;">${order.cashier_name || 'System'}</td>
                     <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(orderTotal)}</td>
                     <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
-                        ${order.status === 'pending' 
-                            ? `<button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #ff8800; color: #fff;" onclick="selectPendingSale('${order.id}')">
-                                <i class="fas fa-money-bill"></i> Pay
-                               </button>`
-                            : `<span style="color: #009900; font-weight: bold;">Paid</span>`
-                        }
+                        <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #ff8800; color: #fff;" onclick="selectPendingSale('${order.id}')">
+                            <i class="fas fa-money-bill"></i> Pay
+                        </button>
                     </td>
                 </tr>
             `;
         });
-        
+
         tbody.innerHTML = html;
         if (totalDisplay) totalDisplay.textContent = `Total: ${money(grandTotal)}`;
+        console.log(`[POS] Loaded ${ordersArray.length} orders for today.`);
 
     } catch (err) {
         console.error('Error loading today orders:', err);
-        tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding:20px;">Failed to load orders.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding:20px;">⚠️ Failed to load today\'s orders.</td></tr>';
+        if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
     }
 }
 
@@ -4637,7 +4718,6 @@ function switchTab(tab) {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === 'tab-' + tab));
 
-    // Set the active cart mode
     if (tab === 'orders') {
         window.activeCartMode = 'orders';
         if (typeof renderOrderPreview === 'function') renderOrderPreview();
@@ -4645,10 +4725,25 @@ function switchTab(tab) {
         window.activeCartMode = 'pos';
     }
 
-    if (tab === 'todaysales') { loadTodaySales(); }
-    else if (tab === 'todayorders') { loadTodayOrders(); }
-    else if (tab === 'pendingorders') { loadPendingOrdersList(); }
-    else if (tab === 'pendingsync') { loadPendingSync(); }
+    // Clear the table immediately when switching tabs
+    if (tab === 'todaysales') {
+        const tbody = document.getElementById('todaySalesBody');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px;">Loading...</td></tr>';
+        loadTodaySales();
+    }
+    else if (tab === 'todayorders') {
+        const tbody = document.getElementById('todayOrdersBody');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px;">Loading...</td></tr>';
+        loadTodayOrders();
+    }
+    else if (tab === 'pendingorders') {
+        const tbody = document.getElementById('pendingOrdersBody');
+        if (tbody) tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px;">Loading...</td></tr>';
+        loadPendingOrdersList();
+    }
+    else if (tab === 'pendingsync') {
+        loadPendingSync();
+    }
 }
 function onF8Click() { 
     if (cart.length === 0) openPendingSalesModal(); 
@@ -5363,14 +5458,6 @@ function filterCustomerList() {
     // Implementation for filtering customers
 }
 
-async function loadPendingSales() {
-    // If you have a function that loads the pending sales list, call it here.
-    // Otherwise, route it to the list loader you already have.
-    if (typeof loadPendingSalesList === 'function') {
-        return loadPendingSalesList();
-    }
-}
-
 function runPriceCheck() {
     const q = document.getElementById('pc_search_input')?.value.trim();
     const resultsDiv = document.getElementById('pc_results');
@@ -5688,188 +5775,14 @@ function confirmAddToTicket() {
 
 
 // ============================================
-// GLOBAL EXPOSURES (Connecting HTML to JS)
+// GLOBAL EXPOSURES (Clean — single definitions)
 // ============================================
 window.POS_RECEIPT_SETTINGS = POS_RECEIPT_SETTINGS;
 window.POS_ENABLE_TAX = POS_ENABLE_TAX;
 window.POS_TAX_RATE = POS_TAX_RATE;
 window.PAYMENT_LABELS = PAYMENT_LABELS;
 
-// Missing Core Functions
-window.focusScanner = function() {
-    const inp = document.getElementById('searchProducts');
-    if (inp) { inp.focus(); inp.select(); }
-};
-window.processPayment = function() {
-    if (typeof closePaymentModal === 'function') closePaymentModal();
-    if (typeof completeSale === 'function') completeSale();
-};
-window.removeRow = function(idx) {
-    if (typeof removeLine === 'function') removeLine(idx);
-};
-window.endSession = function() {
-    if (confirm('End session and lock terminal?')) {
-        if (typeof lockTerminal === 'function') lockTerminal();
-    }
-};
-window.openPendingSalesPicker = function() {
-    if (typeof openPendingSalesModal === 'function') openPendingSalesModal();
-};
-window.payPendingSale = function(sale) {
-    const id = typeof sale === 'object' ? sale.id : sale;
-    if (typeof selectPendingSale === 'function') selectPendingSale(id);
-};
-window.loadPendingSales = function() {
-    if (typeof loadPendingSalesList === 'function') loadPendingSalesList();
-};
-window.loadOrderDrafts = function() { /* placeholder */ };
-window.loadCustomerList = function() { /* placeholder */ };
-window.filterCustomerList = function() { /* placeholder */ };
-window.saveOrderDraft = function() { /* placeholder */ };
-window.runPriceCheck = function() {
-    // If searchProductsByQuery exists, use it
-    if (typeof searchProductsByQuery === 'function') {
-        const q = document.getElementById('pc_search_input')?.value.trim();
-        if (!q) return;
-        const results = searchProductsByQuery(q);
-        const resultsDiv = document.getElementById('pc_results');
-        if (resultsDiv && results.length > 0) {
-            const u = results[0]._product;
-            resultsDiv.innerHTML = `
-                <div style="padding: 20px; background: #fff; border: 2px solid #808080;">
-                    <h3>${u.name}</h3>
-                    <p>Price: <b>${money(u.price)}</b></p>
-                    <p>Stock: ${u.stock}</p>
-                </div>
-            `;
-        }
-    }
-};
-window.restoreDraft = function(id) {
-    const drafts = JSON.parse(localStorage.getItem('pos_drafts') || '[]');
-    const draft = drafts.find(d => d.id === id);
-    if (!draft) return;
-    orderCart = draft.items;
-    if (document.getElementById('ord_cust_name')) document.getElementById('ord_cust_name').value = draft.customer_name;
-    if (document.getElementById('ord_cust_phone')) document.getElementById('ord_cust_phone').value = draft.customer_phone;
-    if (typeof renderOrderPreview === 'function') renderOrderPreview();
-    closeDraftsModal();
-};
-window.deleteDraft = function(id) {
-    let drafts = JSON.parse(localStorage.getItem('pos_drafts') || '[]');
-    drafts = drafts.filter(d => d.id !== id);
-    localStorage.setItem('pos_drafts', JSON.stringify(drafts));
-    loadOrderDrafts();
-};
-window._selectPcItem = function(index) {
-    const u = _pcCurrentResults[index];
-    if (!u) return;
-
-    pcSuggestions.classList.remove('active');
-    pcSearchInput.value = u.identifier || u.product_code;
-
-    const resultsDiv = document.getElementById('pc_results');
-    const hasBestPrice = u.best_price && parseFloat(u.best_price) > 0;
-
-    // --- 1. SMALL THUMBNAIL (Top Card) ---
-    let thumbHtml = '';
-    if (u.image) {
-        thumbHtml = `<img src="${u.image}" alt="${u.name}" style="max-width: 100%; max-height: 100%; object-fit: contain;">`;
-    } else {
-        const emoji = u.category === 'Phone' ? '📱' : u.category === 'Electronics' ? '💻' : '🎧';
-        thumbHtml = `<span style="font-size: 30px;">${emoji}</span>`;
-    }
-
-    // --- 2. LARGE IMAGE (Below Card) ---
-    let largeImgHtml = '';
-    if (u.image) {
-        largeImgHtml = `
-            <div style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px; background: #fff; border: 2px inset #808080; border-top: none; min-height: 300px;">
-                <img src="${u.image}" alt="${u.name}" style="max-width: 100%; max-height: 400px; object-fit: contain;">
-            </div>
-        `;
-    } else {
-        largeImgHtml = `
-            <div style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px; background: #f9f9f9; border: 2px inset #808080; border-top: none; min-height: 300px; color: #888; font-size: 16px;">
-                <div style="text-align: center;">
-                    <i class="fas fa-image" style="font-size: 48px; margin-bottom: 10px; color: #ccc;"></i><br>
-                    No Image Available
-                </div>
-            </div>
-        `;
-    }
-
-    // --- 3. BEST PRICE LOGIC ---
-    let bestPriceHtml = '';
-    if (hasBestPrice) {
-        bestPriceHtml = `
-            <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding-left: 15px;">
-                <div id="pcBestPriceBtn" style="cursor: pointer; background: #fff8e1; border: 2px solid #ffcc66; padding: 8px 12px; border-radius: 4px; text-align: center; width: 100%;" onclick="document.getElementById('pcBestPriceBtn').style.display='none'; document.getElementById('pcBestPriceBox').style.display='block';">
-                    <div style="font-size: 10px; color: #cc8800; font-weight: 700;"><i class="fas fa-lock"></i> BEST PRICE</div>
-                    <div style="font-size: 12px; color: #cc8800; margin-top: 2px;">Click to Reveal</div>
-                </div>
-                <div id="pcBestPriceBox" style="display: none; cursor: pointer; background: #e8f5e9; border: 2px solid #009900; padding: 8px 12px; border-radius: 4px; text-align: center; width: 100%;" onclick="document.getElementById('pcBestPriceBtn').style.display='block'; document.getElementById('pcBestPriceBox').style.display='none';">
-                    <div style="font-size: 10px; color: #009900; font-weight: 700;"><i class="fas fa-eye-slash"></i> CLICK TO HIDE</div>
-                    <div style="font-size: 24px; font-weight: 900; color: #009900; margin-top: 2px;">${money(u.best_price)}</div>
-                </div>
-            </div>
-        `;
-    } else {
-        bestPriceHtml = `
-            <div style="flex: 1; display: flex; justify-content: center; align-items: center; padding-left: 15px; color: #aaa; font-size: 11px;">
-                No Best Price
-            </div>
-        `;
-    }
-
-    // --- 4. FINAL HTML (Card + Large Image) ---
-    resultsDiv.innerHTML = `
-        <div style="display: flex; flex-direction: column; height: 100%; border: 2px solid #808080; background: #fff;">
-            
-            <!-- Top: Product Info Card -->
-            <div style="background: #f8f9fa; padding: 15px; display: flex; align-items: stretch; border-bottom: 2px solid #ccc;">
-                
-                <!-- Small Thumbnail -->
-                <div style="width: 100px; border-right: 2px solid #eee; padding-right: 15px; display: flex; align-items: center; justify-content: center;">
-                    <div style="width: 80px; height: 80px; background: #fff; border: 2px solid #ccc; display: flex; align-items: center; justify-content: center; overflow: hidden;">
-                        ${thumbHtml}
-                    </div>
-                </div>
-
-                <!-- Details -->
-                <div style="flex: 1.5; border-right: 2px solid #eee; padding: 0 15px; display: flex; flex-direction: column; justify-content: center;">
-                    <h3 style="margin: 0 0 5px 0; font-size: 16px; color: #000;">${u.name}</h3>
-                    <div style="font-size: 11px; color: #555; margin-bottom: 2px;"><strong>Brand:</strong> ${u.brand || 'N/A'}</div>
-                    <div style="font-size: 11px; color: #555; margin-bottom: 2px;"><strong>SKU:</strong> ${u.product_code}</div>
-                    <div style="font-size: 11px; color: #555;"><strong>Stock:</strong> <span style="color: #009900; font-weight: 700;">${u.stock || 'N/A'}</span></div>
-                </div>
-
-                <!-- Selling Price -->
-                <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; border-right: 2px solid #eee; padding: 0 15px;">
-                    <div style="font-size: 10px; color: #555; text-transform: uppercase; margin-bottom: 5px;">Selling Price</div>
-                    <div style="font-size: 28px; font-weight: 900; color: #3366cc;">${money(u.price)}</div>
-                </div>
-
-                <!-- Best Price -->
-                ${bestPriceHtml}
-            </div>
-
-            <!-- Bottom: Large Image Display -->
-            ${largeImgHtml}
-
-        </div>
-    `;
-};
-window.addEventListener('online', () => {
-    console.log('[POS] Back online. Auto-syncing pending records...');
-    if (window.OfflineOutbox && window.OfflineOutbox.flushOutbox) {
-        window.OfflineOutbox.flushOutbox().then(() => {
-            // Refresh the pending lists after sync
-            if (typeof loadPendingOrdersList === 'function') loadPendingOrdersList();
-            if (typeof loadPendingSync === 'function') loadPendingSync();
-        });
-    }
-});
+// Core UI functions
 window.clearCart = clearCart;
 window.newTicket = newTicket;
 window.downloadPDF = downloadPDF;
@@ -5877,10 +5790,9 @@ window.openPaymentModal = openPaymentModal;
 window.onF8Click = onF8Click;
 window.returnSale = returnSale;
 window.focusScanner = focusScanner;
-window.endSession = endSession;
-window.toggleFullscreen = toggleFullscreen;
 window.lockTerminal = lockTerminal;
 window.preloadCashiersForOffline = preloadCashiersForOffline;
+window.toggleFullscreen = toggleFullscreen;
 window.pinKey = pinKey;
 window.pinClear = pinClear;
 window.pinBackspace = pinBackspace;
@@ -5890,9 +5802,11 @@ window.confirmAddToTicket = confirmAddToTicket;
 window.selectTicketRow = selectTicketRow;
 window.removeRow = removeLine;
 window.completeSale = completeSale;
-window.closeModal = () => {};
-window.closePaymentModal = closePaymentModal;
 window.processPayment = processPayment;
+
+// Modal functions
+window.closeModal = closeModal;
+window.closePaymentModal = closePaymentModal;
 window.closeCheckoutModal = closeCheckoutModal;
 window.selectCheckoutPaymentMethod = selectCheckoutPaymentMethod;
 window.updateCheckoutChange = updateCheckoutChange;
@@ -5903,27 +5817,79 @@ window.closeReceiptModal = closeReceiptModal;
 window.printReceiptIframe = printReceiptIframe;
 window.closeOfflineReceiptModal = closeOfflineReceiptModal;
 window.printOfflineReceipt = printOfflineReceipt;
+
+// Draft functions
 window.saveOrderDraft = saveOrderDraft;
 window.loadOrderDrafts = loadOrderDrafts;
 window.closeDraftsModal = closeDraftsModal;
 window.submitAsOrder = submitAsOrder;
+
+// Customer
 window.loadCustomerList = loadCustomerList;
 window.filterCustomerList = filterCustomerList;
+
+// Tabs
 window.loadTodaySales = loadTodaySales;
-window.loadPendingSales = loadPendingSales;
+window.loadTodayOrders = loadTodayOrders;    
 window.loadPendingOrdersList = loadPendingOrdersList;
 window.loadPendingSync = loadPendingSync;
+
+// Price check
 window.runPriceCheck = runPriceCheck;
+
+// Pending sales
 window.closePendingSalesModal = closePendingSalesModal;
 window.lookupPendingSale = lookupPendingSale;
+window.openPendingSalesPicker = openPendingSalesPicker;
+window.payPendingSale = payPendingSale;
+
+// Return
 window.closeReturnModal = closeReturnModal;
 window.lookupReturnSale = lookupReturnSale;
 window.submitReturn = submitReturn;
-window.openPendingSalesPicker = openPendingSalesPicker;
-window.payPendingSale = payPendingSale;
-window.pickSearchResult = pickSearchResult;
-window.loadOrderDrafts = loadOrderDrafts;
+
+// Receipt
 window.viewSaleReceipt = viewSaleReceipt;
+
+// Search
+window.pickSearchResult = pickSearchResult;
+
+// Draft helper functions (defined inside the block above)
+// ============================================
+// DRAFT HELPERS (Define last — fixes ReferenceError)
+// ============================================
+window.restoreDraft = function(id) {
+    const drafts = JSON.parse(localStorage.getItem('pos_drafts') || '[]');
+    const draft = drafts.find(d => d.id === id);
+    if (!draft) return;
+    
+    orderCart = draft.items || [];
+    const nameInput = document.getElementById('ord_cust_name');
+    const phoneInput = document.getElementById('ord_cust_phone');
+    if (nameInput) nameInput.value = draft.customer_name || '';
+    if (phoneInput) phoneInput.value = draft.customer_phone || '';
+    
+    if (typeof renderOrderPreview === 'function') renderOrderPreview();
+    if (typeof closeDraftsModal === 'function') closeDraftsModal();
+};
+
+window.deleteDraft = function(id) {
+    let drafts = JSON.parse(localStorage.getItem('pos_drafts') || '[]');
+    drafts = drafts.filter(d => d.id !== id);
+    localStorage.setItem('pos_drafts', JSON.stringify(drafts));
+    if (typeof loadOrderDrafts === 'function') loadOrderDrafts();
+};
+
+// Online/Offline listeners
+window.addEventListener('online', () => {
+    console.log('[POS] Back online. Auto-syncing pending records...');
+    if (window.OfflineOutbox && window.OfflineOutbox.flushOutbox) {
+        window.OfflineOutbox.flushOutbox().then(() => {
+            if (typeof loadPendingOrdersList === 'function') loadPendingOrdersList();
+            if (typeof loadPendingSync === 'function') loadPendingSync();
+        });
+    }
+});
 
 
 </script>
