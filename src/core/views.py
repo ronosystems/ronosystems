@@ -1117,6 +1117,10 @@ POS_ROLES = {
     # Add more if needed: 'shop_assistant', 'pos_operator', etc.
 }
 
+
+
+
+
 @login_required
 def dashboard_router(request):
     from apps.companies.context_processors import _get_effective_company, _is_super_admin
@@ -1151,7 +1155,7 @@ def dashboard_router(request):
         if _mm and _mm.role:
             _eff_role = _mm.role
 
-    # 3. POS Roles -> Offline Price Checker (Dynamic via POS_ROLES)
+    # 3. POS Roles -> Offline Price Checker
     if _eff_role in POS_ROLES:
         return redirect('epa_shop:epa-pos')
 
@@ -1166,6 +1170,14 @@ def dashboard_router(request):
         integration = bt.value.get('integration') if bt else None
         url_name = (integration or {}).get('web_dashboard_url_name')
         if url_name:
+            # ============================================
+            # IF EPA SHOP DASHBOARD -> FORCE PIN LOCK
+            # ============================================
+            if url_name == 'epa_shop:web-dashboard':
+                # Check if we need to lock (if they don't have a PIN, they set it. If they do, they unlock it)
+                if not request.session.get('dashboard_unlocked'):
+                    # Keep them on the dashboard URL, but the template will show the lock screen
+                    pass 
             return redirect(url_name)
         return redirect('epa_shop:web-dashboard')
 
@@ -1176,6 +1188,9 @@ def dashboard_router(request):
         integration = bt.value.get('integration') if bt else None
         url_name = (integration or {}).get('web_dashboard_url_name')
         if url_name:
+            if url_name == 'epa_shop:web-dashboard':
+                if not request.session.get('dashboard_unlocked'):
+                    pass
             return redirect(url_name)
         return redirect('epa_shop:web-dashboard')
 
@@ -1184,8 +1199,6 @@ def dashboard_router(request):
         return redirect('companies:company-list')
 
     return redirect('epa_shop:web-dashboard')
-
-
 
 
     

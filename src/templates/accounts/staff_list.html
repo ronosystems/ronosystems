@@ -139,6 +139,119 @@
     .badge.bg-success { background: #d4edda !important; color: #155724 !important; }
     .badge.bg-danger  { background: #f8d7da !important; color: #721c24 !important; }
     .badge.bg-cashier { background: #fff3cd !important; color: #856404 !important; }
+    .badge.bg-info    { background: #cce5ff !important; color: #004085 !important; }
+
+    /* ── PIN Modal ── */
+    .pin-modal-overlay {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.75);
+        z-index: 99999;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+    }
+    .pin-modal-overlay.active { display: flex; }
+    .pin-modal {
+        background: #fff;
+        border: 3px solid #000;
+        border-radius: 12px;
+        padding: 30px;
+        max-width: 460px;
+        width: 100%;
+        text-align: center;
+    }
+    .pin-modal h3 {
+        margin: 0 0 8px;
+        font-weight: 900;
+        font-size: 1.4rem;
+        color: #000;
+    }
+    .pin-modal .subtitle {
+        color: #666;
+        font-size: 0.9rem;
+        margin-bottom: 20px;
+    }
+    .pin-modal .pin-input {
+        width: 100%;
+        max-width: 220px;
+        margin: 0 auto;
+        padding: 15px;
+        font-size: 2rem;
+        font-weight: 900;
+        font-family: 'Courier New', monospace;
+        letter-spacing: 15px;
+        text-align: center;
+        border: 3px solid #000;
+        border-radius: 8px;
+        background: #fff3cd;
+        color: #fc5c00;
+    }
+    .pin-modal .pin-input:focus {
+        outline: none;
+        border-color: #fc5c00;
+        box-shadow: 0 0 0 4px rgba(252, 92, 0, 0.2);
+    }
+    .pin-modal .error-msg {
+        color: #dc3545;
+        font-size: 0.85rem;
+        margin-top: 10px;
+        font-weight: 600;
+        display: none;
+    }
+    .pin-modal .actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 25px;
+    }
+    .pin-modal .actions button {
+        flex: 1;
+        padding: 12px;
+        font-size: 1rem;
+        font-weight: 700;
+        border: 2px solid #000;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+    .pin-modal .actions .btn-cancel {
+        background: #f8f9fa;
+        color: #000;
+    }
+    .pin-modal .actions .btn-cancel:hover { background: #e9ecef; }
+    .pin-modal .actions .btn-confirm {
+        background: #87CEEB;
+        color: #000;
+    }
+    .pin-modal .actions .btn-confirm:hover { background: #7bb8d8; }
+    .pin-modal .actions .btn-confirm:disabled {
+        background: #ccc;
+        cursor: not-allowed;
+        opacity: 0.7;
+    }
+    .pin-modal .info-note {
+        background: #e0f7fa;
+        border: 2px dashed #036a77;
+        border-radius: 6px;
+        padding: 10px;
+        font-size: 0.85rem;
+        color: #036a77;
+        margin-top: 15px;
+    }
+    .pin-modal .generated-pin {
+        display: none;
+        font-size: 2.5rem;
+        font-weight: 900;
+        font-family: 'Courier New', monospace;
+        letter-spacing: 12px;
+        color: #fc5c00;
+        padding: 15px;
+        background: #fff3cd;
+        border: 2px dashed #856404;
+        border-radius: 8px;
+        margin: 15px 0;
+    }
 </style>
 {% endblock %}
 
@@ -197,14 +310,14 @@
                                     <a href="{% url 'accounts:staff-detail' membership.id %}" class="text-decoration-none fw-semibold" style="color: #000000;">
                                         {{ membership.user.full_name|default:membership.user.email }}
                                     </a>
-                                    {% if membership.role == 'company_cashier' %}
-                                        <br><small class="badge bg-cashier"><i class="fas fa-key"></i> Cashier</small>
+                                    {% if membership.pos_pin_plain %}
+                                        <br><small class="badge bg-cashier"><i class="fas fa-key"></i> POS Access</small>
                                     {% endif %}
                                 </td>
                                 <td><code style="color: #000000;">{{ membership.company_username }}</code></td>
                                 <td>{{ membership.user.email }}</td>
                                 <td>
-                                    <span class="badge bg-info" style="background: #cce5ff !important; color: #004085 !important;">
+                                    <span class="badge bg-info">
                                         {{ membership.get_role_display|default:membership.role }}
                                     </span>
                                 </td>
@@ -217,14 +330,14 @@
                                     {% endif %}
                                 </td>
                                 <td class="text-center">
-                                    {% if membership.role == 'company_cashier' and membership.pos_pin_plain %}
+                                    {% if membership.pos_pin_plain %}
                                         <button type="button" class="btn btn-sm btn-outline-dark" 
-                                                onclick="revealPin('{{ membership.pos_pin_plain }}', '{{ membership.user.full_name|escapejs }}')"
+                                                onclick="revealPin('{{ membership.pos_pin_plain }}', '{{ membership.user.full_name|escapejs }}', '{{ membership.get_role_display|escapejs }}')"
                                                 title="Reveal PIN">
                                             <i class="fas fa-eye"></i> Reveal
                                         </button>
                                     {% else %}
-                                        <span class="text-muted">—</span>
+                                        <span class="text-muted" style="font-size: 11px;">No PIN set</span>
                                     {% endif %}
                                 </td>
                                 <td class="text-center">
@@ -235,13 +348,13 @@
                                         <a href="{% url 'accounts:staff-edit' membership.id %}" class="btn btn-outline-primary" title="Edit">
                                             <i class="fas fa-pen"></i>
                                         </a>
-                                        {% if membership.role == 'company_cashier' and membership.is_active %}
-                                        <form method="post" action="{% url 'accounts:staff-reset-pin' membership.id %}" style="display:inline;">
-                                            {% csrf_token %}
-                                            <button type="submit" class="btn btn-outline-warning" title="Reset POS PIN">
-                                                <i class="fas fa-key"></i>
-                                            </button>
-                                        </form>
+                                        {% if membership.is_active %}
+                                        <button type="button" 
+                                                class="btn btn-outline-warning" 
+                                                title="{% if membership.pos_pin_plain %}Reset POS PIN{% else %}Set POS PIN{% endif %}"
+                                                onclick="openPinModal({{ membership.id }}, '{{ membership.user.full_name|escapejs }}', '{{ membership.get_role_display|escapejs }}', '{{ membership.role|escapejs }}', {% if membership.pos_pin_plain %}true{% else %}false{% endif %})">
+                                            <i class="fas {% if membership.pos_pin_plain %}fa-eraser{% else %}fa-key{% endif %}"></i>
+                                        </button>
                                         {% endif %}
                                         <form method="post" action="{% url 'accounts:staff-resend-invite' membership.id %}" style="display:inline;" onsubmit="return confirm('Re-send invite?');">
                                             {% csrf_token %}
@@ -280,24 +393,251 @@
     </div>
 </div>
 
-<script>
-function revealPin(pin, name) {
-    const modal = document.createElement('div');
-    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.75);z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;';
-    modal.innerHTML = `
-        <div style="background:#fff;border:3px solid #000;border-radius:12px;padding:30px 40px;text-align:center;max-width:420px;width:100%;">
-            <i class="fas fa-key" style="font-size:3rem;color:#fc5c00;margin-bottom:10px;"></i>
-            <h3 style="margin:0 0 10px;font-weight:900;color:#000;">POS PIN</h3>
-            <p style="color:#666;font-size:0.9rem;margin-bottom:20px;">${name}</p>
-            <div style="font-size:3rem;font-weight:900;font-family:monospace;letter-spacing:12px;color:#fc5c00;margin:20px 0;padding:15px;background:#fff3cd;border:2px dashed #856404;border-radius:8px;">${pin}</div>
-            <p style="color:#666;font-size:0.85rem;">Give this to the cashier for POS unlock.</p>
-            <button onclick="this.closest('div[style*=fixed]').remove()" 
-                    style="background:#000;color:#fff;border:2px solid #000;padding:10px 30px;border-radius:6px;font-weight:700;cursor:pointer;margin-top:15px;font-size:1rem;">
+<!-- ── PIN Modal ── -->
+<div class="pin-modal-overlay" id="pinModal">
+    <div class="pin-modal">
+        <i class="fas fa-key" style="font-size: 2.5rem; color: #fc5c00; margin-bottom: 10px;"></i>
+        <h3 id="pinModalTitle">Set POS PIN</h3>
+        <p class="subtitle" id="pinModalSubtitle">Enter a 4-digit PIN.</p>
+
+        <!-- Manual input (managers/admins/owners) -->
+        <input type="text"
+               class="pin-input"
+               id="pinModalInput"
+               maxlength="4"
+               inputmode="numeric"
+               pattern="\d{4}"
+               placeholder="••••"
+               autocomplete="off">
+
+        <!-- Auto-generate (cashiers/staff) -->
+        <div id="pinAutoGenerateBlock" style="display: none; margin: 20px 0;">
+            <div style="font-size: 0.9rem; color: #555; margin-bottom: 15px;">
+                A new PIN will be auto-generated for this user.
+            </div>
+            <div class="generated-pin" id="pinAutoDisplay">----</div>
+        </div>
+
+        <div class="error-msg" id="pinModalError">PIN must be exactly 4 digits.</div>
+
+        <div class="info-note" id="pinModalNote">
+            <i class="fas fa-info-circle"></i>
+            The PIN is used to unlock the POS terminal.
+        </div>
+
+        <div class="actions">
+            <button type="button" class="btn-cancel" onclick="closePinModal()">Cancel</button>
+            <button type="button" class="btn-confirm" id="pinModalConfirm" onclick="submitPinModal()" disabled>
+                <i class="fas fa-check"></i> Save PIN
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- ── Reveal PIN Modal ── -->
+<div class="pin-modal-overlay" id="revealModal">
+    <div class="pin-modal">
+        <i class="fas fa-eye" style="font-size: 2.5rem; color: #036a77; margin-bottom: 10px;"></i>
+        <h3>POS PIN</h3>
+        <p class="subtitle" id="revealName"></p>
+        <p style="color: #fc5c00; font-size: 0.9rem; margin: 5px 0 15px; font-weight: 700;" id="revealRole"></p>
+
+        <div class="generated-pin" id="revealPin" style="display: block;"></div>
+
+        <div class="actions">
+            <button type="button" class="btn-confirm" onclick="closeRevealModal()" style="flex: 1;">
                 <i class="fas fa-check"></i> Close
             </button>
         </div>
-    `;
-    document.body.appendChild(modal);
+    </div>
+</div>
+
+<script>
+// ============================================================
+// REVEAL PIN
+// ============================================================
+function revealPin(pin, name, role) {
+    document.getElementById('revealPin').textContent = pin;
+    document.getElementById('revealName').textContent = name;
+    document.getElementById('revealRole').textContent = role;
+    document.getElementById('revealModal').classList.add('active');
 }
+
+function closeRevealModal() {
+    document.getElementById('revealModal').classList.remove('active');
+}
+
+// ============================================================
+// SET / RESET PIN MODAL — role-aware
+// ============================================================
+let _pinContext = {
+    membershipId: null,
+    name: '',
+    role: '',
+    roleKey: '',
+    hasPin: false,
+};
+
+const AUTO_GENERATE_ROLES = ['company_cashier', 'company_staff'];
+
+function openPinModal(membershipId, name, role, roleKey, hasPin) {
+    _pinContext = { membershipId, name, role, roleKey, hasPin };
+
+    const isAutoGenerate = AUTO_GENERATE_ROLES.includes(roleKey);
+    const input = document.getElementById('pinModalInput');
+    const autoBlock = document.getElementById('pinAutoGenerateBlock');
+    const autoDisplay = document.getElementById('pinAutoDisplay');
+    const confirmBtn = document.getElementById('pinModalConfirm');
+    const errorMsg = document.getElementById('pinModalError');
+    const note = document.getElementById('pinModalNote');
+
+    document.getElementById('pinModalTitle').textContent = hasPin ? 'Reset POS PIN' : 'Set POS PIN';
+    document.getElementById('pinModalSubtitle').textContent = name + ' — ' + role;
+
+    // ── Reset modal state ──
+    errorMsg.style.display = 'none';
+    autoDisplay.style.display = 'none';
+    autoDisplay.textContent = '----';
+    confirmBtn.style.background = '';
+    confirmBtn.style.color = '';
+    confirmBtn.disabled = false;
+    confirmBtn.onclick = submitPinModal;    // ← always reset to default handler
+
+    if (isAutoGenerate) {
+        // Cashier/Staff → hide manual input, show auto-generate
+        input.style.display = 'none';
+        autoBlock.style.display = 'block';
+        confirmBtn.disabled = false;
+        confirmBtn.innerHTML = '<i class="fas fa-magic"></i> Generate New PIN';
+        note.innerHTML = '<i class="fas fa-info-circle"></i> The system will generate a unique 4-digit PIN for this ' + role + '.';
+    } else {
+        // Manager/Admin/Owner → show manual input
+        input.style.display = 'block';
+        autoBlock.style.display = 'none';
+        input.value = '';
+        confirmBtn.disabled = true;
+        confirmBtn.innerHTML = '<i class="fas fa-check"></i> Save PIN';
+        note.innerHTML = hasPin
+            ? '<i class="fas fa-info-circle"></i> The old PIN will be replaced by the new one.'
+            : '<i class="fas fa-info-circle"></i> This user will use this PIN to unlock the POS terminal.';
+        setTimeout(() => input.focus(), 100);
+    }
+
+    document.getElementById('pinModal').classList.add('active');
+}
+
+function closePinModal() {
+    document.getElementById('pinModal').classList.remove('active');
+    document.getElementById('pinModalInput').value = '';
+    document.getElementById('pinModalConfirm').disabled = true;
+    document.getElementById('pinAutoDisplay').style.display = 'none';
+}
+
+// Manual PIN input (managers/admins/owners)
+document.getElementById('pinModalInput').addEventListener('input', function(e) {
+    const val = e.target.value.replace(/\D/g, '').slice(0, 4);
+    e.target.value = val;
+    const confirmBtn = document.getElementById('pinModalConfirm');
+    const errorMsg = document.getElementById('pinModalError');
+
+    if (val.length === 4) {
+        confirmBtn.disabled = false;
+        errorMsg.style.display = 'none';
+    } else {
+        confirmBtn.disabled = true;
+        if (val.length > 0) {
+            errorMsg.textContent = 'PIN must be exactly 4 digits.';
+            errorMsg.style.display = 'block';
+        } else {
+            errorMsg.style.display = 'none';
+        }
+    }
+});
+
+function submitPinModal() {
+    const input = document.getElementById('pinModalInput');
+    const autoDisplay = document.getElementById('pinAutoDisplay');
+    const errorMsg = document.getElementById('pinModalError');
+    const confirmBtn = document.getElementById('pinModalConfirm');
+    const isAutoGenerate = AUTO_GENERATE_ROLES.includes(_pinContext.roleKey);
+
+    let pin = '';
+
+    if (isAutoGenerate) {
+        pin = 'AUTO';
+    } else {
+        pin = input.value.trim();
+        if (!/^\d{4}$/.test(pin)) {
+            errorMsg.textContent = 'PIN must be exactly 4 digits.';
+            errorMsg.style.display = 'block';
+            return;
+        }
+    }
+
+    // Get CSRF from cookie
+    const csrf = document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('csrftoken='))?.split('=')[1] || '';
+
+    confirmBtn.disabled = true;
+    confirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving...';
+
+    fetch(`/accounts/staff/${_pinContext.membershipId}/set-pin/`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrf,
+        },
+        body: JSON.stringify({
+            pin: pin,
+            auto_generate: isAutoGenerate,
+        }),
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (data.success) {
+            if (isAutoGenerate) {
+                // Show the generated PIN
+                autoDisplay.textContent = data.pin;
+                autoDisplay.style.display = 'block';
+                errorMsg.style.display = 'none';
+                confirmBtn.disabled = false;                       // ← CRITICAL: re-enable
+                confirmBtn.innerHTML = '<i class="fas fa-check"></i> Done';
+                confirmBtn.style.background = '#28a745';
+                confirmBtn.style.color = '#fff';
+                confirmBtn.onclick = () => {                       // ← override to reload
+                    window.location.reload();
+                };
+            } else {
+                confirmBtn.disabled = false;
+                confirmBtn.innerHTML = '<i class="fas fa-check"></i> Saved!';
+                confirmBtn.style.background = '#28a745';
+                confirmBtn.style.color = '#fff';
+                setTimeout(() => window.location.reload(), 800);
+            }
+        } else {
+            errorMsg.textContent = data.error || 'Failed to save PIN.';
+            errorMsg.style.display = 'block';
+            confirmBtn.disabled = false;
+            confirmBtn.innerHTML = isAutoGenerate
+                ? '<i class="fas fa-magic"></i> Generate New PIN'
+                : '<i class="fas fa-check"></i> Save PIN';
+        }
+    })
+    .catch(err => {
+        errorMsg.textContent = 'Network error: ' + err.message;
+        errorMsg.style.display = 'block';
+        confirmBtn.disabled = false;
+        confirmBtn.innerHTML = isAutoGenerate
+            ? '<i class="fas fa-magic"></i> Generate New PIN'
+            : '<i class="fas fa-check"></i> Save PIN';
+    });
+}
+
+// Close modal on backdrop click
+document.getElementById('pinModal').addEventListener('click', function(e) {
+    if (e.target === this) closePinModal();
+});
+document.getElementById('revealModal').addEventListener('click', function(e) {
+    if (e.target === this) closeRevealModal();
+});
 </script>
 {% endblock %}

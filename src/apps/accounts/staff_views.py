@@ -3,6 +3,7 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.views.decorators.http import require_POST, require_GET
 from django.db import transaction
 from django.db.models import Q
 from django.core.mail import send_mail
@@ -14,18 +15,17 @@ from django.utils.http import urlsafe_base64_encode
 from django.utils.encoding import force_bytes
 from django.contrib.auth.tokens import default_token_generator
 from django.urls import reverse
+from django.http import JsonResponse
+import json
+
 from apps.companies.support_utils import get_active_company
 from apps.companies.models import Branch
-from .models import User, Membership
+from .models import User, Membership, _pin_lookup
 
 
 # ============================================
 # DOMAIN / RESET LINK HELPERS
 # ============================================
-# PRIORITY:
-# 1. Company custom domain verified -> example.shop
-# 2. Current request domain -> kama uko example.shop, tumia example.shop
-# 3. MUHIMU: Usiwahi tengeneza {subdomain}.ronosystems.onrender.com
 
 def _get_reset_link(request, company, uid, token):
     custom = getattr(company, 'custom_domain', None)
@@ -48,9 +48,6 @@ def _get_reset_link(request, company, uid, token):
 
 
 def _send_invite_email(request, company, membership, user, first_name, email, is_new_user):
-    """
-    Tuma invite email. Inarudisha (success, error_message).
-    """
     try:
         uid = urlsafe_base64_encode(force_bytes(user.pk))
         token = default_token_generator.make_token(user)
@@ -87,9 +84,6 @@ def _send_invite_email(request, company, membership, user, first_name, email, is
 
 @login_required
 def staff_list(request):
-    """
-    READ: List all staff members for the active company.
-    """
     company, is_viewing_company = get_active_company(request)
     if not company:
         messages.error(request, "No active company selected.")
@@ -129,11 +123,6 @@ def staff_list(request):
 
 @login_required
 def staff_create(request):
-    """
-    CREATE: Add a new member to the company.
-    Sends an email invite with the generated username.
-    Auto-generates a POS PIN for cashiers and displays it once.
-    """
     company, _ = get_active_company(request)
     if not company:
         messages.error(request, "No active company selected.")
@@ -160,7 +149,6 @@ def staff_create(request):
         role = request.POST.get('role', 'company_staff')
         branch_id = request.POST.get('branch')
 
-        # --- Validation ---
         if role not in allowed_role_keys:
             messages.error(request, f"The role '{role}' is not valid for {company.business_type.name}.")
             return _render_form(request.POST)
@@ -175,7 +163,6 @@ def staff_create(request):
 
         try:
             with transaction.atomic():
-                # 1. Resolve the User (create if new)
                 user = User.objects.filter(email=email).first()
                 is_new_user = False
 
@@ -194,7 +181,7 @@ def staff_create(request):
                     messages.warning(request, f"{first_name} is already a member of {company.name}.")
                     return redirect('accounts:staff-list')
 
-                # 2. Create the Membership (auto-generates company_username + POS PIN for cashiers)
+                # Create the membership — NO PIN set here
                 membership = Membership.objects.create(
                     user=user,
                     company=company,
@@ -203,7 +190,6 @@ def staff_create(request):
                     is_active=True,
                 )
 
-                # 3. Sync branch + role to the User model
                 user.branch = branch
                 user.role = role
                 user.save(update_fields=['branch', 'role'])
@@ -212,45 +198,27 @@ def staff_create(request):
                     membership.is_primary = True
                     membership.save(update_fields=['is_primary'])
 
-            # 4. Send the Invite Email
+            # Send invite email
             success, err = _send_invite_email(
                 request, company, membership, user, first_name, email, is_new_user
             )
 
-            # 5. Show success + POS PIN (if cashier)
-            if role == 'company_cashier':
-                raw_pin = getattr(membership, '_raw_pin_for_display', None)
-                if raw_pin:
-                    messages.success(
-                        request,
-                        f"✅ {first_name} added as Cashier. "
-                        f"POS PIN: <strong style='font-size: 1.4rem; letter-spacing: 4px; color: #fc5c00;'>{raw_pin}</strong> "
-                        f"<br><small>Write this down and give it to the cashier. "
-                        f"It will NOT be shown again. If lost, contact IT to reset.</small>"
-                    )
-                else:
-                    messages.success(request, f"✅ {first_name} added as Cashier.")
+            # NOTE: No PIN display here anymore.
+            # PIN is set separately via the Staff List "Set PIN" button.
+            if success:
+                messages.success(
+                    request,
+                    f"✅ {first_name} added to {company.name}. "
+                    f"An invitation email has been sent to {email}. "
+                    f"<br><small>Use the <b>Set PIN</b> button on the Staff List to assign their POS PIN.</small>"
+                )
             else:
-                if success:
-                    messages.success(
-                        request,
-                        f"✅ {first_name} added to {company.name}. "
-                        f"An invitation email has been sent to {email}."
-                    )
-                else:
-                    messages.warning(
-                        request,
-                        f"✅ {first_name} added to {company.name}. "
-                        f"However, the email failed to send ({err}). "
-                        f"Please give them their username: {membership.company_username}"
-                    )
-
-            # If PIN was shown, add email warning if email failed
-            if role == 'company_cashier' and not success:
                 messages.warning(
                     request,
-                    f"⚠️ Email invite failed to send ({err}). "
-                    f"Give the cashier their username: {membership.company_username}."
+                    f"✅ {first_name} added to {company.name}. "
+                    f"However, the email failed to send ({err}). "
+                    f"<br><small>Give them their username: {membership.company_username}. "
+                    f"Use the <b>Set PIN</b> button on the Staff List to assign their POS PIN.</small>"
                 )
 
             return redirect('accounts:staff-list')
@@ -268,9 +236,6 @@ def staff_create(request):
 
 @login_required
 def staff_resend_invite(request, membership_id):
-    """
-    Resend the invitation / password-reset email for an existing membership.
-    """
     company, _ = get_active_company(request)
     if not company:
         messages.error(request, "No active company selected.")
@@ -308,11 +273,6 @@ def staff_resend_invite(request, membership_id):
 
 @login_required
 def staff_edit(request, membership_id):
-    """
-    UPDATE: Edit an existing staff member's details.
-    If the role changes to 'company_cashier' and no PIN exists,
-    a PIN is generated and displayed.
-    """
     company, _ = get_active_company(request)
     membership = get_object_or_404(Membership, id=membership_id, company=company)
     user = membership.user
@@ -336,12 +296,10 @@ def staff_edit(request, membership_id):
 
         try:
             with transaction.atomic():
-                # --- Update User details ---
                 user.first_name = request.POST.get('first_name', user.first_name).strip()
                 user.last_name = request.POST.get('last_name', user.last_name).strip()
                 user.phone = (request.POST.get('phone') or user.phone or '').strip()
 
-                # --- Update Membership details ---
                 membership.role = role
                 branch_id = request.POST.get('branch')
 
@@ -357,26 +315,7 @@ def staff_edit(request, membership_id):
                 user.save()
                 membership.save()
 
-            # Show PIN if role is cashier and PIN exists
-            if role == 'company_cashier':
-                # If it was auto-generated during save (from role change)
-                raw_pin = getattr(membership, '_raw_pin_for_display', None)
-                if raw_pin:
-                    messages.success(
-                        request,
-                        f"✅ {user.full_name} updated as Cashier. "
-                        f"NEW POS PIN: <strong style='font-size: 1.4rem; letter-spacing: 4px; color: #fc5c00;'>{raw_pin}</strong> "
-                        f"<br><small>Write this down. It will NOT be shown again.</small>"
-                    )
-                else:
-                    messages.success(
-                        request,
-                        f"✅ {user.full_name} updated. "
-                        f"Their existing POS PIN has been kept."
-                    )
-            else:
-                messages.success(request, f"Successfully updated {user.full_name}.")
-
+            messages.success(request, f"Successfully updated {user.full_name}.")
             return redirect('accounts:staff-list')
         except Exception as e:
             messages.error(request, f"Error updating staff: {str(e)}")
@@ -458,37 +397,74 @@ def staff_toggle_status(request, membership_id):
 
 
 # ============================================
-# STAFF RESET POS PIN (Admin Only)
+# PIN MANAGEMENT
 # ============================================
 
 @login_required
-def staff_reset_pin(request, membership_id):
-    """
-    Reset a cashier's POS PIN. Generates a new unique PIN and displays it once.
-    """
+@require_POST
+def staff_set_pin(request, membership_id):
+    """Set or reset a POS PIN. Auto-generates for cashier/staff, manual for others."""
     company, _ = get_active_company(request)
     membership = get_object_or_404(Membership, id=membership_id, company=company)
 
-    if membership.role != 'company_cashier':
-        messages.error(request, "Only cashiers have a POS PIN.")
-        return redirect('accounts:staff-list')
+    allowed_roles = [
+        'company_cashier', 'company_staff', 'company_manager', 'company_admin',
+        'company_owner', 'stock_controller', 'company_agent', 'mpesa_agent',
+        'company_technician', 'customer_care'
+    ]
+    if membership.role not in allowed_roles:
+        return JsonResponse({'success': False, 'error': 'This role cannot have a POS PIN.'}, status=403)
 
-    if request.method != 'POST':
-        return redirect('accounts:staff-list')
+    try:
+        data = json.loads(request.body)
+        pin = str(data.get('pin', '')).strip()
+        auto_generate = bool(data.get('auto_generate', False))
+    except Exception:
+        return JsonResponse({'success': False, 'error': 'Invalid JSON.'}, status=400)
 
-    # Clear existing PIN and regenerate
-    membership.pos_pin = None
-    membership.save()  # save() auto-generates a new PIN
+    # Auto-generate for cashiers/staff only
+    if auto_generate:
+        auto_roles = ['company_cashier', 'company_staff']
+        if membership.role not in auto_roles:
+            return JsonResponse({
+                'success': False,
+                'error': 'Auto-generate is only available for cashiers and staff.'
+            }, status=403)
 
-    raw_pin = getattr(membership, '_raw_pin_for_display', None)
-    if raw_pin:
-        messages.success(
-            request,
-            f"🔑 POS PIN for {membership.user.full_name} has been reset. "
-            f"NEW PIN: <strong style='font-size: 1.4rem; letter-spacing: 4px; color: #fc5c00;'>{raw_pin}</strong> "
-            f"<br><small>Give this to the cashier. The old PIN no longer works.</small>"
-        )
-    else:
-        messages.error(request, "Failed to regenerate PIN. Please try again.")
+        try:
+            new_pin = membership.generate_unique_pos_pin()
+            membership.set_pos_pin(new_pin)
+            membership.save()
+            return JsonResponse({
+                'success': True,
+                'message': f'New PIN generated for {membership.user.full_name}.',
+                'pin': new_pin,
+            })
+        except Exception as e:
+            return JsonResponse({
+                'success': False,
+                'error': f'Failed to generate PIN: {str(e)}'
+            }, status=500)
 
-    return redirect('accounts:staff-list')
+    # Manual PIN
+    if not pin.isdigit() or len(pin) != 4:
+        return JsonResponse({'success': False, 'error': 'PIN must be exactly 4 digits.'}, status=400)
+
+    lookup = _pin_lookup(company.id, pin)
+    duplicate = Membership.objects.filter(
+        company=company, pos_pin_lookup=lookup
+    ).exclude(pk=membership.pk).first()
+    if duplicate:
+        return JsonResponse({
+            'success': False,
+            'error': f'PIN already used by {duplicate.user.full_name}. Choose a different PIN.'
+        }, status=409)
+
+    membership.set_pos_pin(pin)
+    membership.save()
+
+    return JsonResponse({
+        'success': True,
+        'message': f'PIN set for {membership.user.full_name}.',
+        'pin': pin,
+    })

@@ -204,6 +204,7 @@ MIDDLEWARE = [
 
     # 4. Subscription check (uses request.tenant)
     'apps.companies.middleware.SubscriptionExpiryMiddleware',
+    'apps.epa_shop.middleware.EpaShopPinGuardMiddleware',
 
     # 5. Housekeeping: Inactivity Check (MUST run BEFORE LoginRequired)
     #    This logs out inactive admins (30m) or cashiers (30d) before they hit the login gate.

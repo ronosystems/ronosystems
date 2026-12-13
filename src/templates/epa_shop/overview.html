@@ -1,0 +1,1135 @@
+{% extends 'base.html' %}
+
+{% block title %}Dashboard{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* ============================================
+       WELCOME BANNER — base
+    ============================================ */
+    .welcome-banner {
+        background: linear-gradient(135deg, #036a77 0%, #02515b 100%);
+        border: 2px solid #000000;
+        border-radius: 4px;
+        padding: 30px 35px;
+        margin-bottom: 25px;
+        color: #ffffff;
+        position: relative;
+        overflow: hidden;
+    }
+    .welcome-banner::before {
+        content: '';
+        position: absolute;
+        top: -50%; right: -20%;
+        width: 400px; height: 400px;
+        background: rgba(135, 206, 235, 0.1);
+        border-radius: 50%;
+        pointer-events: none;
+    }
+
+    /* ============================================
+       ADMIN HERO
+    ============================================ */
+    .admin-hero-wrap { margin-bottom: 22px; }
+    .admin-hero {
+        position: relative;
+        background: linear-gradient(135deg, #0f1113 0%, #1a1e21 100%);
+        border: 3px solid #000000;
+        border-radius: 12px;
+        padding: 34px 22px 24px;
+        text-align: center;
+        overflow: hidden;
+        box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+    }
+    .admin-hero::before {
+        content: '';
+        position: absolute;
+        top: -60%; right: -15%;
+        width: 360px; height: 360px;
+        border-radius: 50%;
+        background: rgba(135, 206, 235, 0.08);
+        pointer-events: none;
+    }
+    .admin-hero::after {
+        content: '';
+        position: absolute;
+        left: 0; top: 0; bottom: 0;
+        width: 6px;
+        background: linear-gradient(180deg, #87CEEB 0%, #1a237e 100%);
+    }
+    .admin-hero.manager-hero::after { background: linear-gradient(180deg, #28a745 0%, #004d40 100%); }
+    .admin-hero.staff-hero::after { background: linear-gradient(180deg, #ffc107 0%, #856404 100%); }
+
+    .admin-hero-company {
+        position: relative; z-index: 2;
+        color: #ffffff; font-weight: 900;
+        font-size: clamp(2.2rem, 9vw, 5.2rem);
+        line-height: 1.05;
+        letter-spacing: clamp(2px, 0.6vw, 6px);
+        text-transform: uppercase;
+        text-shadow: 4px 4px 0 rgba(0, 0, 0, 0.55);
+        word-break: break-word;
+        margin: 0;
+    }
+    .admin-hero-branch {
+        position: relative; z-index: 2;
+        display: inline-block; margin-top: 16px;
+        padding: 8px 20px; color: #87CEEB;
+        font-size: clamp(0.95rem, 2.4vw, 1.35rem);
+        font-weight: 800; letter-spacing: 3px;
+        text-transform: uppercase;
+        border: 2px dashed rgba(135, 206, 235, 0.55);
+        border-radius: 50px; background: rgba(135, 206, 235, 0.08);
+    }
+    .admin-hero-branch i { margin-right: 8px; color: #87CEEB; }
+    .admin-hero-pill {
+        position: relative; z-index: 2;
+        display: inline-block; margin-top: 18px;
+        background: #87CEEB; color: #000000;
+        font-weight: 800; font-size: 0.72rem;
+        letter-spacing: 1.5px; text-transform: uppercase;
+        padding: 5px 16px; border-radius: 50px;
+        border: 2px solid #000000;
+    }
+    .admin-hero.manager-hero .admin-hero-pill { background: #28a745; color: #ffffff; }
+    .admin-hero.staff-hero .admin-hero-pill { background: #ffc107; color: #000000; }
+
+    .hero-company-id {
+        position: relative; z-index: 2;
+        display: inline-flex; align-items: center; gap: 10px;
+        margin-top: 18px; padding: 8px 16px;
+        background: rgba(135, 206, 235, 0.15);
+        border: 2px dashed #87CEEB;
+        border-radius: 8px; color: #87CEEB;
+        font-family: 'Courier New', monospace; font-weight: 700;
+        font-size: 0.95rem; cursor: pointer; transition: all 0.2s ease;
+    }
+    .hero-company-id:hover { background: rgba(135, 206, 235, 0.25); color: #ffffff; }
+    .hero-company-id .hci-label {
+        text-transform: uppercase; font-family: 'Segoe UI', sans-serif;
+        font-size: 0.6rem; letter-spacing: 1px; opacity: 0.85;
+    }
+    .hero-company-id .hci-value { font-size: 1.1rem; letter-spacing: 2px; }
+    .hero-company-id .hci-copy {
+        font-family: 'Segoe UI', sans-serif; font-size: 0.7rem;
+        padding-left: 8px; border-left: 1px solid rgba(135, 206, 235, 0.3);
+        opacity: 0.75;
+    }
+    .hero-company-id.copied {
+        background: rgba(40, 167, 69, 0.2);
+        border-color: #28a745; border-style: solid; color: #a5f0b8;
+    }
+
+    /* ============================================
+       ADMIN ANNOUNCE
+    ============================================ */
+    .admin-announce {
+        display: flex; align-items: flex-start; gap: 14px;
+        margin-top: 14px; padding: 16px 20px;
+        background: #ffffff; border: 2px solid #000000;
+        border-left: 6px solid #87CEEB; border-radius: 10px;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08); flex-wrap: wrap;
+    }
+    .admin-announce-icon {
+        width: 48px; height: 48px; border-radius: 50%;
+        background: rgba(135, 206, 235, 0.18); border: 2px solid #87CEEB;
+        display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .admin-announce-icon i { color: #036a77; font-size: 1.2rem; }
+    .admin-announce-text { min-width: 0; flex: 1; }
+    .admin-announce-greeting {
+        color: #000000; font-size: 1.05rem; font-weight: 600;
+        margin-bottom: 4px; line-height: 1.25;
+    }
+    .admin-announce-sub { color: #333333; font-size: 0.85rem; margin-bottom: 8px; line-height: 1.35; }
+    .admin-announce-meta {
+        display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.75rem;
+        color: #000000; font-weight: 600;
+    }
+    .admin-announce-meta i { color: #036a77; margin-right: 4px; }
+
+    /* ============================================
+       NEW DASHBOARD GRID (3 Columns)
+    ============================================ */
+    .dashboard-charts-row {
+        display: grid;
+        grid-template-columns: 1.2fr 1fr 1.2fr; /* 3 columns: Chart 1, Chart 2, Finance */
+        gap: 16px;
+        margin-bottom: 24px;
+        align-items: stretch;
+        width: 100%;
+    }
+    .panel-card {
+        background: #ffffff; border: 2px solid #000000;
+        border-radius: 6px; padding: 16px;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.03);
+        height: 100%; display: flex; flex-direction: column;
+        overflow: hidden;
+    }
+    .panel-title {
+        font-size: 0.85rem; font-weight: 800; text-transform: uppercase;
+        color: #000; margin-bottom: 12px; border-bottom: 2px solid #000;
+        padding-bottom: 6px; display: flex; justify-content: space-between;
+        align-items: center;
+    }
+
+    /* Chart Wrapper - Reduced Size */
+    .chart-wrapper {
+        position: relative;
+        flex: 1;
+        width: 100%;
+        min-height: 180px;
+        max-height: 220px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+    }
+    .chart-wrapper canvas {
+        max-width: 100% !important;
+        max-height: 100% !important;
+        object-fit: contain;
+    }
+
+    .chart-center-text {
+        position: absolute; top: 50%; left: 50%;
+        transform: translate(-50%, -50%); text-align: center;
+    }
+    .chart-center-value { font-size: 1.4rem; font-weight: 900; color: #000; line-height: 1; }
+    .chart-center-label { font-size: 0.55rem; font-weight: 700; text-transform: uppercase; color: #555; margin-top: 2px; letter-spacing: 0.5px; }
+
+    /* Finance Grid - 2 Columns */
+    .finance-grid {
+        display: grid; 
+        grid-template-columns: 1fr 1fr; /* 2 Columns */
+        gap: 10px; 
+        height: 100%; 
+        align-content: stretch;
+    }
+    .finance-card {
+        background: #f8f9fa; border: 2px solid #000000;
+        border-radius: 6px; padding: 12px;
+        display: flex; flex-direction: column; justify-content: center;
+    }
+    .finance-card .finance-label { font-size: 0.65rem; font-weight: 700; color: #555; text-transform: uppercase; margin-bottom: 4px; }
+    .finance-card .finance-value { font-size: 1.05rem; font-weight: 800; color: #000; line-height: 1.1; margin-bottom: 2px; }
+    .finance-card .finance-sub { font-size: 0.65rem; color: #555; font-weight: 600; }
+
+    /* ============================================
+       TABLES & LISTS
+    ============================================ */
+    .table-excel { border-collapse: collapse; width: 100%; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    .table-excel th, .table-excel td { border: 1px solid #000000 !important; padding: 8px 12px; vertical-align: middle; }
+    .table-excel thead th { background-color: #87CEEB !important; color: #000000 !important; font-weight: 600; border-bottom: 2px solid #000000 !important; position: sticky; top: 0; z-index: 10; }
+    .table-excel tbody td { background-color: #ffffff; color: #000000; }
+    .table-excel tbody tr:hover td { background-color: #f5f5f5; }
+
+    .card { border: 2px solid #000000; border-radius: 4px; box-shadow: none; }
+    .card-header { background-color: #87CEEB !important; border-bottom: 2px solid #000000; padding: 12px 20px; color: #000000 !important; border-radius: 0 !important; }
+    .card-header h6 { color: #000000 !important; font-weight: 600; margin: 0; }
+
+    .list-group-item { border: 1px solid #000000; background: #ffffff; color: #000000; padding: 10px 15px; }
+    .list-group-item:first-child { border-top: 0; }
+    .list-group-item:last-child  { border-bottom: 0; }
+    .badge-low-stock { background: #fff3cd; color: #856404; padding: 5px 12px; border-radius: 50px; font-size: 11px; border: 1px solid #000000; font-weight: 600; }
+    .badge { padding: 4px 10px; border-radius: 50px; font-size: 11px; font-weight: 600; border: 1px solid #000000; }
+
+    .sales-stock-row { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; }
+
+    /* ============================================
+       CASHIER / AGENT
+    ============================================ */
+    .cashier-full-banner { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 45px 20px; min-height: 220px; box-shadow: #000000 0px 4px 12px rgb(0, 0, 0); }
+
+    .cashier-branch-wrapper {
+        width: 100%;
+        overflow: hidden;
+        margin-top: 18px;
+        padding-top: 18px;
+        border-top: 2px dashed #000;
+        position: relative;
+    }
+    .cashier-branch-name {
+        display: inline-block;
+        white-space: nowrap;
+        font-size: clamp(4rem, 6vw, 6rem);
+        font-weight: 1000;
+        text-transform: uppercase;
+        text-shadow: 2px 2px 0 #000;
+        letter-spacing: 4px;
+        color: #fc5c00;
+        animation: marquee 20s linear infinite;
+        padding-left: 100%;
+    }
+    @keyframes marquee {
+        0%   { transform: translateX(0); }
+        100% { transform: translateX(-100%); }
+    }
+    .cashier-branch-wrapper:hover .cashier-branch-name {
+        animation-play-state: paused;
+    }
+
+    .cashier-scanner-wrap { margin-top: 22px; width: 100%; max-width: 760px; text-align: left; }
+    .cashier-scan-input-wrap { display: flex; gap: 8px; background: #000; border: 3px solid #000; border-radius: 10px; padding: 6px; box-shadow: 0 6px 0 rgba(0,0,0,0.35); }
+    .cashier-scan-input-wrap .scan-icon { display: flex; align-items: center; justify-content: center; padding: 0 16px; color: #fc5c00; font-size: 1.5rem; background: #fff; border-radius: 6px; border: 2px solid #000; }
+
+    .cashier-scan-input {
+        flex: 1;
+        border: 2px solid #000;
+        font-size: 1.2rem;
+        font-weight: 700;
+        padding: 10px 14px;
+        border-radius: 6px;
+        font-family: monospace;
+        width: 100%;
+        min-width: 0;
+        outline: none;
+    }
+    .cashier-scan-input::-webkit-search-cancel-button { display: none; }
+
+    .cashier-scan-btn { border: 2px solid #000; background: #fc5c00; color: #fff; font-weight: 800; padding: 0 22px; border-radius: 6px; text-transform: uppercase; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+    .cashier-scan-result { display: none; margin-top: 16px; background: #fff; border: 3px solid #000; border-radius: 12px; text-align: left; }
+    .cashier-scan-result.show { display: block; }
+    .csr-head { display: flex; justify-content: space-between; padding: 10px 16px; background: #fc5c00; color: #fff; border-bottom: 3px solid #000; font-weight: 800; }
+    .csr-body { display: flex; gap: 18px; padding: 18px; }
+    .csr-img-placeholder { width: 130px; height: 130px; border-radius: 10px; border: 3px solid #000; background: #e9ecef; display: flex; align-items: center; justify-content: center; font-size: 2.8rem; flex-shrink: 0; }
+    .csr-info { flex: 1; min-width: 0; }
+    .csr-name { font-size: 1.5rem; font-weight: 900; margin: 0 0 4px; color: #000; word-break: break-word; }
+    .csr-prices { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 6px; }
+    .csr-price-box { background: #f0faff; border: 3px solid #000; border-radius: 10px; padding: 10px 16px; flex: 1; min-width: 120px; }
+    .csr-price-box.best { background: #d4edda; border-color: #155724; }
+    .csr-price-box.best.locked { background: #333; border-color: #000; cursor: pointer; color: #ffcc00; }
+
+    .csr-price-label {
+        font-size: 0.75rem;
+        font-weight: 700;
+        color: #333;
+        text-transform: uppercase;
+        margin-bottom: 4px;
+    }
+    .csr-price-value {
+        font-size: 1.2rem;
+        font-weight: 900;
+        color: #000;
+    }
+    .csr-price-box.best.locked .csr-price-value {
+        color: #ffcc00;
+    }
+
+    .pin-modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 9999; align-items: center; justify-content: center; }
+    .pin-modal-overlay.show { display: flex; }
+    .pin-modal { background: #fff; border: 3px solid #000; border-radius: 12px; width: 100%; max-width: 360px; overflow: hidden; }
+    .pin-modal-head { background: #fc5c00; padding: 12px 16px; color: #fff; display: flex; justify-content: space-between; }
+    .pin-input { width: 100%; border: 3px solid #000; padding: 12px; font-size: 1.5rem; font-weight: 900; letter-spacing: 12px; text-align: center; }
+    .pin-modal-actions { padding: 18px; display: flex; gap: 8px; }
+    .pin-modal-actions .btn { flex: 1; padding: 10px; border: 2px solid #000; font-weight: 800; cursor: pointer; }
+    .pin-btn-cancel { background: #f8f9fa; }
+    .pin-btn-submit { background: #28a745; color: #fff; }
+
+    .agent-banner { background: linear-gradient(135deg, #1a1e21 0%, #0f1113 100%); border: 3px solid #000; border-radius: 12px; padding: 22px 26px; margin-bottom: 22px; position: relative; overflow: hidden; }
+    .agent-banner::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: linear-gradient(180deg, #87CEEB 0%, #28a745 100%); }
+    .agent-banner-inner { display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap; position: relative; z-index: 2; }
+    .agent-avatar { width: 68px; height: 68px; border-radius: 50%; background: rgba(135,206,235,0.14); border: 2px solid rgba(135,206,235,0.35); display: flex; align-items: center; justify-content: center; }
+    .agent-avatar i { font-size: 1.9rem; color: #87CEEB; }
+    .agent-greeting h2 { color: #fff; font-size: 1.45rem; font-weight: 800; margin: 0 0 4px; }
+    .agent-subtitle { color: rgba(255,255,255,0.72); font-size: 0.92rem; }
+    .agent-mini-stat { background: rgba(255,255,255,0.05); border: 1.5px solid rgba(135,206,235,0.28); border-radius: 10px; padding: 10px 16px; text-align: right; min-width: 110px; }
+    .mini-label { display: block; color: rgba(255,255,255,0.55); font-size: 0.62rem; text-transform: uppercase; font-weight: 700; margin-bottom: 4px; }
+    .mini-value { display: block; color: #fff; font-weight: 800; font-size: 0.98rem; }
+
+    .mpesa-hero { background: linear-gradient(135deg, #0f1113 0%, #1a1e21 100%); border: 3px solid #000; border-radius: 12px; padding: 34px 22px; text-align: center; position: relative; overflow: hidden; margin-bottom: 22px; }
+    .mpesa-hero::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: linear-gradient(180deg, #28a745 0%, #87CEEB 100%); }
+    .mpesa-hero-company { color: #fff; font-weight: 900; font-size: clamp(2.2rem, 9vw, 5.2rem); text-transform: uppercase; text-shadow: 4px 4px 0 rgba(0,0,0,0.55); margin: 0; }
+    .mpesa-hero-branch { display: inline-block; margin-top: 16px; padding: 8px 20px; color: #87CEEB; font-size: clamp(0.95rem, 2.4vw, 1.35rem); font-weight: 800; border: 2px dashed #87CEEB; border-radius: 50px; text-transform: uppercase; }
+    .mpesa-hero-pill { display: inline-block; margin-top: 18px; background: #87CEEB; color: #000; font-weight: 800; padding: 5px 16px; border-radius: 50px; border: 2px solid #000; }
+
+    /* ============================================
+       QUICK ACTIONS — Grid & Responsive
+    ============================================ */
+    .quick-actions { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; width: 100%; }
+    .quick-actions .btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        white-space: nowrap; font-size: 13px; padding: 8px 12px;
+        min-width: 0; text-align: center;
+    }
+    .quick-actions .btn i { font-size: 14px; margin: 0; }
+
+    .btn-primary   { background-color: #87CEEB; border: 2px solid #000000; color: #000000; border-radius: 4px; font-weight: 600; }
+    .btn-success   { background-color: #d4edda; border: 2px solid #000000; color: #155724; border-radius: 4px; font-weight: 600; }
+    .btn-info      { background-color: #cce5ff; border: 2px solid #000000; color: #004085; border-radius: 4px; font-weight: 600; }
+    .btn-secondary { background-color: #f8f9fa; border: 2px solid #000000; color: #000000; border-radius: 4px; font-weight: 600; }
+    .btn-danger    { background-color: #f8d7da; border: 2px solid #000000; color: #721c24; border-radius: 4px; font-weight: 600; }
+
+    /* ============================================
+       RESPONSIVE — MOBILE FIXES
+    ============================================ */
+    @media (max-width: 992px) {
+        .dashboard-charts-row { grid-template-columns: 1fr; gap: 16px; }
+        .sales-stock-row { grid-template-columns: 1fr; gap: 12px; }
+        .quick-actions { grid-template-columns: repeat(3, 1fr); }
+        .quick-actions .btn { padding: 10px 8px; font-size: 12px; gap: 6px; }
+        .quick-actions .btn i { font-size: 14px; }
+        .chart-wrapper { height: 200px; min-height: 200px; max-height: 200px; }
+        .finance-grid { grid-template-columns: 1fr 1fr; } /* Keep 2 columns on tablet */
+    }
+
+    @media (max-width: 768px) {
+        .admin-hero { padding: 28px 16px 20px; }
+        .admin-hero-company { font-size: clamp(1.8rem, 8vw, 3rem); }
+        .admin-hero-branch { font-size: 0.85rem; letter-spacing: 2px; padding: 6px 14px; margin-top: 12px; }
+        .admin-hero-pill { font-size: 0.65rem; padding: 4px 12px; margin-top: 14px; }
+
+        .hero-company-id {
+            display: flex; justify-content: space-between; align-items: center;
+            width: 100%; padding: 8px 12px; font-size: 0.85rem; margin-top: 14px;
+        }
+        .hero-company-id .hci-value { font-size: 1rem; letter-spacing: 1px; }
+
+        .admin-announce { flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; }
+        .admin-announce-left { gap: 10px; }
+        .admin-announce-icon { width: 38px; height: 38px; }
+        .admin-announce-icon i { font-size: 0.95rem; }
+        .admin-announce-greeting { font-size: 0.95rem; }
+        .admin-announce-sub { font-size: 0.78rem; }
+        .admin-announce-meta { gap: 8px; font-size: 0.68rem; }
+
+        .chart-wrapper { height: 200px; min-height: 200px; max-height: 200px; }
+
+        .quick-actions { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+        .quick-actions .btn { font-size: 11px; padding: 10px 6px; gap: 4px; }
+        .quick-actions .btn i { font-size: 14px; }
+
+        .table-excel th, .table-excel td { padding: 4px 6px; font-size: 11px; }
+    }
+
+    @media (max-width: 480px) {
+        .admin-hero-company { font-size: clamp(1.5rem, 8vw, 2.4rem); letter-spacing: 1px; text-shadow: 2px 2px 0 rgba(0,0,0,0.55); }
+        .admin-hero-branch { font-size: 0.72rem; letter-spacing: 1.5px; padding: 5px 11px; }
+        .admin-hero-pill { font-size: 0.58rem; padding: 3px 10px; letter-spacing: 1px; }
+
+        .hero-company-id { font-size: 0.75rem; }
+        .hero-company-id .hci-value { font-size: 0.9rem; }
+
+        .admin-announce-greeting { font-size: 0.88rem; }
+        .admin-announce-sub { font-size: 0.72rem; }
+        .admin-announce-meta { font-size: 0.62rem; gap: 6px; }
+        .finance-grid { grid-template-columns: 1fr; } /* Stack on phone */
+    }
+
+    @media (max-width: 600px) {
+        .cashier-scan-input-wrap { flex-direction: column; gap: 10px; padding: 10px; }
+        .cashier-scan-input-wrap .scan-icon { display: none; }
+        .cashier-scan-input { width: 100%; font-size: 1rem; padding: 12px; }
+        .cashier-scan-btn { width: 100%; padding: 12px; font-size: 1rem; }
+        .csr-body { flex-direction: column; align-items: center; }
+        .csr-img-placeholder { width: 100%; max-width: 200px; height: 150px; }
+        .csr-prices { width: 100%; flex-direction: column; }
+        .csr-price-box { width: 100%; }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+
+        {# ════════════════════════════════════════════════════════ #}
+        {# 1. CASHIER                                                #}
+        {# ════════════════════════════════════════════════════════ #}
+        {% if user.role == 'company_cashier' %}
+            <div class="welcome-banner cashier-banner" style="padding: 0; background: linear-gradient(135deg, #00e1ff 0%, #00ffff 100%);">
+                <div class="cashier-full-banner">
+                    {% if user.branch %}
+                    <div class="cashier-branch-wrapper">
+                        <div class="cashier-branch-name">
+                            <i class="fas fa-store"></i> WELCOME TO {{ user.company.name|default:"Company" }} : {{ user.branch.name }} BRANCH
+                        </div>
+                    </div>
+                    {% endif %}
+                    <div class="cashier-scanner-wrap">
+                        <div class="cashier-scan-input-wrap">
+                            <span class="scan-icon"><i class="fas fa-barcode"></i></span>
+                            <input type="search" id="cashierScanInput" name="barcode_scan" class="cashier-scan-input" placeholder="Scan barcode / IMEI / serial here…" autocomplete="new-password" autocorrect="off" autocapitalize="off" autofocus spellcheck="false">
+                            <button type="button" id="cashierScanBtn" class="cashier-scan-btn"><i class="fas fa-search"></i> Check</button>
+                        </div>
+                        <div id="cashierScanResult" class="cashier-scan-result">
+                            <div class="csr-head">
+                                <span class="csr-title"><i class="fas fa-tag"></i> Price Check</span>
+                                <span class="csr-close" id="cashierScanClose" role="button" tabindex="0"><i class="fas fa-times"></i></span>
+                            </div>
+                            <div class="csr-body" id="cashierScanBody"></div>
+                            <div id="cashierScanMatches"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div id="pinModalOverlay" class="pin-modal-overlay">
+                <div class="pin-modal">
+                    <div class="pin-modal-head">
+                        <span><i class="fas fa-lock"></i> Enter PIN</span>
+                        <span class="pin-modal-close" id="pinModalClose"><i class="fas fa-times"></i></span>
+                    </div>
+                    <div style="padding: 20px; text-align: center;">
+                        <p style="margin-bottom: 14px; font-weight: 600; color: #000;">Enter PIN to reveal the <strong>Best Price</strong></p>
+                        <input type="password" id="pinInput" class="pin-input" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••">
+                        <div class="pin-error" id="pinError" style="display:none; color:#dc3545; font-weight:700; margin-top:8px;">Incorrect PIN. Try again.</div>
+                    </div>
+                    <div class="pin-modal-actions">
+                        <button type="button" class="btn pin-btn-cancel" id="pinCancelBtn">Cancel</button>
+                        <button type="button" class="btn pin-btn-submit" id="pinSubmitBtn">Unlock</button>
+                    </div>
+                </div>
+            </div>
+
+        {# ════════════════════════════════════════════════════════ #}
+        {# 2. COMPANY AGENT                                          #}
+        {# ════════════════════════════════════════════════════════ #}
+        {% elif user.role == 'company_agent' %}
+            <div class="agent-banner">
+                <div class="agent-banner-inner">
+                    <div class="agent-banner-left" style="display:flex; align-items:center; gap:18px;">
+                        <div class="agent-avatar"><i class="fas fa-user-tie"></i></div>
+                        <div class="agent-greeting">
+                            <h2>
+                                {% now "H:i" as current_time %}
+                                {% with hour=current_time|slice:":2"|add:"0" %}
+                                    {% if hour >= 4 and hour <= 11 %}Good Morning,
+                                    {% elif hour >= 12 and hour <= 16 %}Good Afternoon,
+                                    {% elif hour >= 17 and hour <= 22 %}Good Evening,
+                                    {% else %}Good Night,{% endif %}
+                                {% endwith %}
+                                {{ user.first_name|default:user.username }}!
+                            </h2>
+                            <p class="agent-subtitle">
+                                <i class="fas fa-store"></i> {% if user.branch %}{{ user.branch.name }} Branch{% else %}No branch assigned{% endif %}
+                                &nbsp;·&nbsp;
+                                <i class="fas fa-building"></i> {{ user.company.name|default:"Company" }}
+                            </p>
+                        </div>
+                    </div>
+                    <div class="agent-banner-right" style="display:flex; gap:12px;">
+                        <div class="agent-mini-stat">
+                            <span class="mini-label">My Cash</span>
+                            <span class="mini-value">KES {{ agent_cash|default:total_cash|default:0|floatformat:2 }}</span>
+                        </div>
+                        <div class="agent-mini-stat">
+                            <span class="mini-label">My M-Pesa</span>
+                            <span class="mini-value">KES {{ agent_mpesa|default:total_mpesa|default:0|floatformat:2 }}</span>
+                        </div>
+                        <div class="agent-mini-stat" style="background: rgba(40, 167, 69, 0.12); border-color: rgba(40, 167, 69, 0.55);">
+                            <span class="mini-label">My Net</span>
+                            <span class="mini-value" style="color: #a5f0b8;">KES {{ agent_net|default:total_net|default:0|floatformat:2 }}</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        {# ════════════════════════════════════════════════════════ #}
+        {# 3. MPESA AGENT                                            #}
+        {# ════════════════════════════════════════════════════════ #}
+        {% elif user.role == 'mpesa_agent' %}
+            <div class="mpesa-hero">
+                <div class="mpesa-hero-company">{{ user.company.name|default:"COMPANY" }}</div>
+                {% if user.branch %}
+                <div class="mpesa-hero-branch"><i class="fas fa-store"></i> {{ user.branch.name }} BRANCH</div>
+                {% endif %}
+                <div class="mpesa-hero-pill"><i class="fas fa-sim-card"></i> M-PESA AGENT</div>
+            </div>
+
+        {# ════════════════════════════════════════════════════════ #}
+        {# 4. ADMIN / MANAGER — full dashboard                       #}
+        {# ════════════════════════════════════════════════════════ #}
+        {% elif user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'company_manager' %}
+            <div class="admin-hero-wrap">
+                <div class="admin-hero {% if user.role == 'company_manager' %}manager-hero{% endif %}">
+                    <div class="admin-hero-company">{{ user.company.name|default:"COMPANY" }}</div>
+                    {% if user.branch %}
+                    <div class="admin-hero-branch"><i class="fas fa-store"></i> {{ user.branch.name }} BRANCH</div>
+                    {% endif %}
+                    <div class="admin-hero-pill"><i class="fas fa-user-shield"></i> {{ user.role|title|cut:"_" }}</div>
+
+                    {% if user.company and user.company.company_id %}
+                    <div style="position: relative; z-index: 2;">
+                        <div class="hero-company-id" id="heroCompanyId" data-company-id="{{ user.company.company_id }}" title="Click to copy Company ID">
+                            <span class="hci-label"><i class="fas fa-hashtag"></i> Company ID</span>
+                            <span class="hci-value">{{ user.company.company_id }}</span>
+                            <span class="hci-copy" id="heroCopyHint"><i class="fas fa-copy"></i> Copy</span>
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+
+                <div class="admin-announce">
+                    <div class="admin-announce-left">
+                        <div class="admin-announce-icon"><i class="fas fa-bullhorn"></i></div>
+                        <div class="admin-announce-text">
+                            <div class="admin-announce-greeting">
+                                {% now "H:i" as current_time %}
+                                {% with hour=current_time|slice:":2"|add:"0" %}
+                                    {% if hour >= 4 and hour <= 11 %}Good Morning,
+                                    {% elif hour >= 12 and hour <= 16 %}Good Afternoon,
+                                    {% elif hour >= 17 and hour <= 22 %}Good Evening,
+                                    {% else %}Good Night,{% endif %}
+                                {% endwith %}
+                                <strong>{{ user.first_name|default:user.username }}</strong>!
+                            </div>
+                            <div class="admin-announce-sub">
+                                {% if user.role == 'company_admin' or user.role == 'super_admin' %}
+                                    Manage your company's operations, track sales, and monitor performance.
+                                {% elif user.role == 'company_manager' %}
+                                    Oversee daily operations, manage inventory, and track team performance.
+                                {% else %}
+                                    Welcome to your dashboard. Here's what's happening today.
+                                {% endif %}
+                            </div>
+                            <div class="admin-announce-meta">
+                                <span><i class="fas fa-calendar-day"></i> {{ today|date:"l, F d, Y" }}</span>
+                                <span><i class="fas fa-clock"></i> {{ today|time:"H:i" }}</span>
+                                <span><i class="fas fa-history"></i> Last login: {{ user.last_login|date:"M d, Y H:i"|default:"First login" }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- NEW: 3-COLUMN GRID (Charts + Finance) -->
+            <div class="dashboard-charts-row">
+                <!-- Chart 1: Stock Levels -->
+                <div class="panel-card">
+                    <div class="panel-title">
+                        <span>Stock Overview</span>
+                        <span style="font-size: 0.65rem; background: #eee; padding: 2px 6px; border-radius: 4px; border: 1px solid #ccc;">{{ stats.total_products }} Models</span>
+                    </div>
+                    <div class="chart-wrapper">
+                        <canvas id="stockChart"></canvas>
+                        <div class="chart-center-text">
+                            <div class="chart-center-value">{{ stats.total_unit_items }}</div>
+                            <div class="chart-center-label">Total Units</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Chart 2: Sales Overview -->
+                <div class="panel-card">
+                    <div class="panel-title">
+                        <span>Sales Overview</span>
+                        <span style="font-size: 0.65rem; background: #eee; padding: 2px 6px; border-radius: 4px; border: 1px solid #ccc;">All Time</span>
+                    </div>
+                    <div class="chart-wrapper">
+                        <canvas id="salesChart"></canvas>
+                        <div class="chart-center-text">
+                            <div class="chart-center-value">KSh {{ stats.total_revenue|floatformat:0 }}</div>
+                            <div class="chart-center-label">Total Revenue</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Financial Overview (2 Cards per Row) -->
+                <div class="panel-card">
+                    <div class="panel-title"><span>Financial Overview</span></div>
+                    <div class="finance-grid">
+                        <div class="finance-card">
+                            <div class="finance-label">Total Revenue</div>
+                            <div class="finance-value">KSh {{ stats.total_revenue|floatformat:0 }}</div>
+                            <div class="finance-sub">All time earnings</div>
+                        </div>
+                        <div class="finance-card" style="border-color: #28a745;">
+                            <div class="finance-label">Today's Revenue</div>
+                            <div class="finance-value" style="color: #28a745;">KSh {{ stats.today_revenue|floatformat:0 }}</div>
+                            <div class="finance-sub">Earned today</div>
+                        </div>
+                        <div class="finance-card">
+                            <div class="finance-label">This Week</div>
+                            <div class="finance-value">KSh {{ stats.week_revenue|floatformat:0 }}</div>
+                            <div class="finance-sub">Earned this week</div>
+                        </div>
+                        <div class="finance-card">
+                            <div class="finance-label">This Month</div>
+                            <div class="finance-value">KSh {{ stats.month_revenue|floatformat:0 }}</div>
+                            <div class="finance-sub">Earned this month</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quick Actions — admin/manager -->
+            <div class="card mb-4">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Quick Actions</h6></div>
+                <div class="card-body">
+                    <div class="quick-actions">
+                        <a href="/epa_shop/pos/" class="btn btn-info btn-sm"><i class="fas fa-cash-register"></i> <span>POS</span></a>
+                        <a href="/epa_shop/sales/single/" class="btn btn-success btn-sm"><i class="fas fa-cart-plus"></i> <span>New Sale</span></a>
+                        <a href="/epa_shop/products/" class="btn btn-secondary btn-sm"><i class="fas fa-box"></i> <span>Products</span></a>
+                        <a href="/companies/expenses/" class="btn btn-danger btn-sm"><i class="fas fa-chart-bar"></i> <span>Expenses</span></a>
+                        <a href="/companies/reports/" class="btn btn-secondary btn-sm"><i class="fas fa-chart-bar"></i> <span>Reports</span></a>
+                        <a href="/epa_shop/inventory/" class="btn btn-info btn-sm"><i class="fas fa-warehouse"></i> <span>Inventory</span></a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Recent Sales & Low Stock -->
+            <div class="sales-stock-row">
+                <div class="card">
+                    <div class="card-header"><h6 class="mb-0"><i class="fas fa-clock"></i> Recent Sales</h6></div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive" style="border-top: 2px solid #000000;">
+                            <table class="table-excel table-hover mb-0">
+                                <thead>
+                                    <tr><th>Sale ID</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Date</th></tr>
+                                </thead>
+                                <tbody>
+                                    {% for sale in recent_sales %}
+                                    <tr>
+                                        <td>{{ sale.company_sale_id }}</td>
+                                        <td>{{ sale.customer_name }}</td>
+                                        <td>{{ sale.item_count }}</td>
+                                        <td>KSh {{ sale.net_amount|floatformat:0 }}</td>
+                                        <td><span class="badge bg-{% if sale.payment_status == 'paid' %}success{% elif sale.payment_status == 'pending' %}warning{% else %}danger{% endif %}">{{ sale.payment_status|title }}</span></td>
+                                        <td>{{ sale.sale_date|date:"Y-m-d H:i" }}</td>
+                                    </tr>
+                                    {% empty %}
+                                    <tr><td colspan="6" class="text-center py-3">No sales recorded yet.</td></tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header"><h6 class="mb-0"><i class="fas fa-exclamation-circle"></i> Low Stock Alerts</h6></div>
+                    <div class="card-body p-0">
+                        <div class="list-group list-group-flush">
+                            {% for product in low_stock_products %}
+                            <div class="list-group-item d-flex justify-content-between align-items-center">
+                                <div><strong>{{ product.display_name }}</strong><br><small>Stock: {{ product.quantity }}</small></div>
+                                <span class="badge-low-stock">Low Stock</span>
+                            </div>
+                            {% empty %}
+                            <div class="list-group-item text-center py-3"><i class="fas fa-check-circle text-success"></i> All products in stock</div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        {# ════════════════════════════════════════════════════════ #}
+        {# 5. STOCK CONTROLLER — inventory focused, no revenue       #}
+        {# ════════════════════════════════════════════════════════ #}
+        {% elif user.role == 'stock_controller' %}
+            <div class="admin-hero-wrap">
+                <div class="admin-hero staff-hero">
+                    <div class="admin-hero-company">{{ user.company.name|default:"COMPANY" }}</div>
+                    {% if user.branch %}
+                    <div class="admin-hero-branch"><i class="fas fa-store"></i> {{ user.branch.name }} BRANCH</div>
+                    {% endif %}
+                    <div class="admin-hero-pill"><i class="fas fa-warehouse"></i> STOCK CONTROLLER</div>
+                </div>
+
+                <div class="admin-announce">
+                    <div class="admin-announce-left">
+                        <div class="admin-announce-icon"><i class="fas fa-boxes"></i></div>
+                        <div class="admin-announce-text">
+                            <div class="admin-announce-greeting">
+                                Welcome, <strong>{{ user.first_name|default:user.username }}</strong>!
+                            </div>
+                            <div class="admin-announce-sub">
+                                Manage inventory, track stock levels, and keep products available.
+                            </div>
+                            <div class="admin-announce-meta">
+                                <span><i class="fas fa-calendar-day"></i> {{ today|date:"l, F d, Y" }}</span>
+                                <span><i class="fas fa-clock"></i> {{ today|time:"H:i" }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Inventory-only Quick Actions -->
+            <div class="card mb-4">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Stock Actions</h6></div>
+                <div class="card-body">
+                    <div class="quick-actions">
+                        <a href="/epa_shop/products/" class="btn btn-secondary btn-sm"><i class="fas fa-box"></i> <span>Products</span></a>
+                        <a href="/epa_shop/products/add/" class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> <span>Add New Product</span></a>
+                        <a href="/epa_shop/inventory/" class="btn btn-info btn-sm"><i class="fas fa-warehouse"></i> <span>Inventory</span></a>
+                        <a href="{% url 'epa_shop:finance-purchase-create' %}" class="btn btn-success btn-sm"><i class="fas fa-truck"></i> <span>Product Purchase</span></a>
+                        <a href="{% url 'cart-orders:order-list' %}" class="btn btn-primary btn-sm"><i class="fas fa-clipboard-list"></i> <span>Orders</span></a>
+                        <a href="/epa_shop/inventory/bulk-transfer/" class="btn btn-success btn-sm"><i class="fas fa-exchange-alt"></i> <span>Product tranfers</span></a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Low Stock Alerts (no revenue shown) -->
+            <div class="card">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-exclamation-circle"></i> Low Stock Alerts</h6></div>
+                <div class="card-body p-0">
+                    <div class="list-group list-group-flush">
+                        {% for product in low_stock_products %}
+                        <div class="list-group-item d-flex justify-content-between align-items-center">
+                            <div><strong>{{ product.display_name }}</strong><br><small>Stock: {{ product.quantity }}</small></div>
+                            <span class="badge-low-stock">Low Stock</span>
+                        </div>
+                        {% empty %}
+                        <div class="list-group-item text-center py-3"><i class="fas fa-check-circle text-success"></i> All products in stock</div>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+        {# ════════════════════════════════════════════════════════ #}
+        {# 6. TECHNICIAN — repairs focused                           #}
+        {# ════════════════════════════════════════════════════════ #}
+        {% elif user.role == 'company_technician' %}
+            <div class="admin-hero-wrap">
+                <div class="admin-hero staff-hero">
+                    <div class="admin-hero-company">{{ user.company.name|default:"COMPANY" }}</div>
+                    {% if user.branch %}
+                    <div class="admin-hero-branch"><i class="fas fa-store"></i> {{ user.branch.name }} BRANCH</div>
+                    {% endif %}
+                    <div class="admin-hero-pill"><i class="fas fa-tools"></i> TECHNICIAN</div>
+                </div>
+
+                <div class="admin-announce">
+                    <div class="admin-announce-left">
+                        <div class="admin-announce-icon"><i class="fas fa-screwdriver-wrench"></i></div>
+                        <div class="admin-announce-text">
+                            <div class="admin-announce-greeting">
+                                Welcome, <strong>{{ user.first_name|default:user.username }}</strong>!
+                            </div>
+                            <div class="admin-announce-sub">
+                                Review repair jobs, warranties, and device diagnoses.
+                            </div>
+                            <div class="admin-announce-meta">
+                                <span><i class="fas fa-calendar-day"></i> {{ today|date:"l, F d, Y" }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Repair Actions</h6></div>
+                <div class="card-body">
+                    <div class="quick-actions">
+                        <a href="{% url 'workshop:my-work' %}" class="btn btn-secondary btn-sm"><i class="fas fa-tools"></i> <span>Repairs</span></a>
+                        <a href="{% url 'cart-orders:order-list' %}" class="btn btn-primary btn-sm"><i class="fas fa-shorping-cart"></i> <span>Orders</span></a>
+                    </div>
+                </div>
+            </div>
+
+        {# ════════════════════════════════════════════════════════ #}
+        {# 7. CUSTOMER CARE — support focused                        #}
+        {# ════════════════════════════════════════════════════════ #}
+        {% elif user.role == 'customer_care' %}
+            <div class="admin-hero-wrap">
+                <div class="admin-hero staff-hero">
+                    <div class="admin-hero-company">{{ user.company.name|default:"COMPANY" }}</div>
+                    {% if user.branch %}
+                    <div class="admin-hero-branch"><i class="fas fa-store"></i> {{ user.branch.name }} BRANCH</div>
+                    {% endif %}
+                    <div class="admin-hero-pill"><i class="fas fa-headset"></i> CUSTOMER CARE</div>
+                </div>
+
+                <div class="admin-announce">
+                    <div class="admin-announce-left">
+                        <div class="admin-announce-icon"><i class="fas fa-comments"></i></div>
+                        <div class="admin-announce-text">
+                            <div class="admin-announce-greeting">
+                                Welcome, <strong>{{ user.first_name|default:user.username }}</strong>!
+                            </div>
+                            <div class="admin-announce-sub">
+                                Handle customer inquiries, warranties, and after-sales support.
+                            </div>
+                            <div class="admin-announce-meta">
+                                <span><i class="fas fa-calendar-day"></i> {{ today|date:"l, F d, Y" }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Support Actions</h6></div>
+                <div class="card-body">
+                    <div class="quick-actions">
+                        <a href="/epa_shop/units/" class="btn btn-primary btn-sm"><i class="fas fa-store"></i> <span>ALL Units</span></a>
+                        <a href="{% url 'epa_shop:customer-list' %}" class="btn btn-info btn-sm"><i class="fas fa-users"></i> <span>Customers</span></a>
+                        <a href="{% url 'workshop:my-work' %}" class="btn btn-secondary btn-sm"><i class="fas fa-tools"></i> <span>Repairs</span></a>
+                        <a href="{% url 'cart-orders:order-list' %}" class="btn btn-primary btn-sm"><i class="fas fa-shorping-cart"></i> <span>Orders</span></a>
+                    </div>
+                </div>
+            </div>
+
+        {# ════════════════════════════════════════════════════════ #}
+        {# 8. COMPANY STAFF — minimal view                            #}
+        {# ════════════════════════════════════════════════════════ #}
+        {% elif user.role == 'company_staff' %}
+            <div class="admin-hero-wrap">
+                <div class="admin-hero staff-hero">
+                    <div class="admin-hero-company">{{ user.company.name|default:"COMPANY" }}</div>
+                    {% if user.branch %}
+                    <div class="admin-hero-branch"><i class="fas fa-store"></i> {{ user.branch.name }} BRANCH</div>
+                    {% endif %}
+                    <div class="admin-hero-pill"><i class="fas fa-user"></i> STAFF</div>
+                </div>
+
+                <div class="admin-announce">
+                    <div class="admin-announce-left">
+                        <div class="admin-announce-icon"><i class="fas fa-hand-wave"></i></div>
+                        <div class="admin-announce-text">
+                            <div class="admin-announce-greeting">
+                                Welcome, <strong>{{ user.first_name|default:user.username }}</strong>!
+                            </div>
+                            <div class="admin-announce-sub">
+                                View products and assist customers. Contact your manager for any additional access.
+                            </div>
+                            <div class="admin-announce-meta">
+                                <span><i class="fas fa-calendar-day"></i> {{ today|date:"l, F d, Y" }}</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Actions</h6></div>
+                <div class="card-body">
+                    <div class="quick-actions">
+                        <a href="/epa_shop/products/" class="btn btn-secondary btn-sm"><i class="fas fa-box"></i> <span>Products</span></a>
+                    </div>
+                </div>
+            </div>
+
+        {# ════════════════════════════════════════════════════════ #}
+        {# 9. FALLBACK — unknown role                                #}
+        {# ════════════════════════════════════════════════════════ #}
+        {% else %}
+            <div class="card">
+                <div class="card-body text-center py-5">
+                    <i class="fas fa-user-slash" style="font-size:3rem; color:#000;"></i>
+                    <h4 class="mt-3" style="font-weight:800;">No Dashboard Available</h4>
+                    <p class="text-muted mb-0">
+                        Your role (<strong>{{ user.role|title }}</strong>) does not have a dashboard configured.
+                        Please contact your administrator.
+                    </p>
+                </div>
+            </div>
+        {% endif %}
+
+    </div>
+</div>
+
+<!-- ============================================ -->
+<!-- CHART.JS AND COPY LOGIC                      -->
+<!-- ============================================ -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    // 1. Copy Company ID (now inside hero)
+    const heroId = document.getElementById('heroCompanyId');
+    if (heroId) {
+        const copyHint = document.getElementById('heroCopyHint');
+        function resetHint() {
+            heroId.classList.remove('copied');
+            if (copyHint) copyHint.innerHTML = '<i class="fas fa-copy"></i> Copy';
+        }
+        heroId.addEventListener('click', async function() {
+            const value = heroId.getAttribute('data-company-id') || '';
+            if (!value) return;
+            try {
+                await navigator.clipboard.writeText(value);
+                heroId.classList.add('copied');
+                if (copyHint) copyHint.innerHTML = '<i class="fas fa-check"></i> Copied!';
+                setTimeout(resetHint, 1800);
+            } catch (err) {}
+        });
+    }
+
+    // 2. Draw Stock Overview Chart
+    const stockCanvas = document.getElementById('stockChart');
+    if (stockCanvas) {
+        const ctx = stockCanvas.getContext('2d');
+        new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: ['Phones', 'Electronics', 'Accessories'],
+                datasets: [{
+                    data: [{{ stats.phones_unit_count|default:0 }}, {{ stats.electronics_unit_count|default:0 }}, {{ stats.accessories_unit_count|default:0 }}],
+                    backgroundColor: ['#87CEEB', '#28a745', '#ffc107'],
+                    borderColor: '#000000',
+                    borderWidth: 2,
+                    hoverOffset: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '70%',
+                plugins: { 
+                    legend: { position: 'bottom', labels: { font: { size: 10, weight: 'bold' }, usePointStyle: true, boxWidth: 6 } } 
+                }
+            }
+        });
+    }
+
+    // 3. Draw Sales Overview Chart
+    const salesCanvas = document.getElementById('salesChart');
+    if (salesCanvas) {
+        const ctx = salesCanvas.getContext('2d');
+        new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: ['Phones', 'Electronics', 'Accessories'],
+                datasets: [{
+                    data: [{{ stats.phones_revenue|default:0 }}, {{ stats.electronics_revenue|default:0 }}, {{ stats.accessories_revenue|default:0 }}],
+                    backgroundColor: ['#87CEEB', '#28a745', '#ffc107'],
+                    borderColor: '#000000',
+                    borderWidth: 2,
+                    hoverOffset: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '70%',
+                plugins: { 
+                    legend: { position: 'bottom', labels: { font: { size: 10, weight: 'bold' }, usePointStyle: true, boxWidth: 6 } } 
+                }
+            }
+        });
+    }
+});
+</script>
+
+{% if user.role == 'company_cashier' %}
+<script>
+(function () {
+    const input = document.getElementById('cashierScanInput');
+    if (!input) return;
+    const btn = document.getElementById('cashierScanBtn');
+    const resultBox = document.getElementById('cashierScanResult');
+    const body = document.getElementById('cashierScanBody');
+    const closeBtn = document.getElementById('cashierScanClose');
+    const LOOKUP_URL = "{% url 'epa_shop:epa-pos-search-barcode' %}";
+    let inFlight = false;
+
+    window.addEventListener('load', function() {
+        let clearAttempts = 0;
+        const clearIntervalId = setInterval(() => {
+            if (input) {
+                input.value = '';
+                clearAttempts++;
+                if (clearAttempts > 20) {
+                    clearInterval(clearIntervalId);
+                    input.focus();
+                }
+            }
+        }, 100);
+    });
+
+    const BEST_PRICE_PIN = '1234';
+    const pinOverlay = document.getElementById('pinModalOverlay');
+    const pinInput = document.getElementById('pinInput');
+    const pinError = document.getElementById('pinError');
+    const pinClose = document.getElementById('pinModalClose');
+    const pinCancel = document.getElementById('pinCancelBtn');
+    const pinSubmit = document.getElementById('pinSubmitBtn');
+    let pendingBox = null;
+
+    function openPinModal(box) { pendingBox = box; pinInput.value = ''; pinError.style.display = 'none'; pinOverlay.classList.add('show'); setTimeout(() => pinInput.focus(), 60); }
+    function closePinModal() { pinOverlay.classList.remove('show'); pendingBox = null; }
+    function revealBestPrice(box) { const val = parseFloat(box.getAttribute('data-reveal-price')); box.classList.remove('locked'); box.innerHTML = '<div class="csr-price-label">Best Price</div><div class="csr-price-value">' + fmtMoney(val) + '</div>'; }
+    function submitPin() { if (pinInput.value.trim() === BEST_PRICE_PIN) { if (pendingBox) revealBestPrice(pendingBox); closePinModal(); } else { pinError.style.display = 'block'; pinInput.value = ''; pinInput.focus(); } }
+    pinSubmit.addEventListener('click', submitPin); pinCancel.addEventListener('click', closePinModal); pinClose.addEventListener('click', closePinModal); pinInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submitPin(); } });
+
+    function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function fmtMoney(n) { return 'KSh ' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function hideResult() { resultBox.classList.remove('show', 'not-found'); body.innerHTML = ''; input.focus(); }
+    function showError(msg) { resultBox.classList.add('show', 'not-found'); body.innerHTML = '<div style="padding:20px; font-weight:700; color:#721c24;"><i class="fas fa-exclamation-triangle"></i> ' + esc(msg) + '</div>'; }
+    
+    function renderMatch(m) {
+        resultBox.classList.remove('not-found'); resultBox.classList.add('show');
+        const img = m.image ? '<img src="'+esc(m.image)+'" class="csr-img-placeholder" style="object-fit:cover;">' : '<div class="csr-img-placeholder"><i class="fas fa-image"></i></div>';
+        const bestBox = (m.best_price > 0) ? '<div class="csr-price-box best locked" data-reveal-price="'+esc(m.best_price)+'"><div class="csr-price-label">Best Price</div><div class="csr-price-value"><i class="fas fa-lock"></i> LOCKED</div></div>' : '';
+        body.innerHTML = img + '<div class="csr-info"><div class="csr-name">' + esc(m.name) + '</div><div class="csr-prices"><div class="csr-price-box"><div class="csr-price-label">Selling Price</div><div class="csr-price-value">' + fmtMoney(m.price) + '</div></div>' + bestBox + '</div></div>';
+        const lockedBox = body.querySelector('.best.locked');
+        if (lockedBox) lockedBox.addEventListener('click', () => openPinModal(lockedBox));
+    }
+
+    async function lookup(value) {
+        value = (value || '').trim(); if (!value || inFlight) return; 
+        inFlight = true;
+        
+        try {
+            // 1. Try Network
+            const res = await fetch(LOOKUP_URL + '?q=' + encodeURIComponent(value));
+            const data = await res.json();
+            
+            if (data.error) {
+                showError(data.error);
+            } else if (data.match) {
+                renderMatch(data.match);
+            } else {
+                // 2. If no match, try Offline Cache
+                await searchOfflineCache(value);
+            }
+        } catch (err) {
+            // 3. Network Failed -> Search Cache
+            console.warn("Network failed, searching offline cache...", err);
+            await searchOfflineCache(value);
+        } finally { 
+            inFlight = false; 
+            input.select(); 
+        }
+    }
+
+    async function searchOfflineCache(query) {
+        if (!window.OfflineOutbox) {
+            showError('Network error. No offline cache available.');
+            return;
+        }
+
+        try {
+            const cached = await window.OfflineOutbox.getCachedProducts();
+            if (!cached || cached.length === 0) {
+                showError('Network error. No offline cache found.');
+                return;
+            }
+
+            const q = query.toLowerCase();
+            // Find a match in the cache (by barcode, IMEI, product code, or name)
+            const match = cached.find(p => 
+                (p.identifier && p.identifier.toLowerCase() === q) || 
+                (p.product_code && p.product_code.toLowerCase() === q) ||
+                (p.name && p.name.toLowerCase().includes(q))
+            );
+
+            if (match) {
+                // Format the cached item to match what the UI expects
+                const displayItem = {
+                    name: match.name,
+                    price: match.price,
+                    best_price: match.best_price,
+                    image: match.image,
+                };
+                renderMatch(displayItem);
+                // Flash the result box to indicate it came from cache
+                resultBox.style.boxShadow = '0 0 15px #ffc107';
+                setTimeout(() => resultBox.style.boxShadow = '', 1000);
+            } else {
+                showError('Product not found (offline).');
+            }
+        } catch (e) {
+            showError('Error searching cache.');
+        }
+    }
+
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const v = input.value; input.value = ''; lookup(v); } });
+    btn.addEventListener('click', () => { const v = input.value; input.value = ''; lookup(v); });
+    closeBtn.addEventListener('click', hideResult);
+    setTimeout(() => input.focus(), 200);
+})();
+</script>
+{% endif %}
+
+
+{% endblock %}

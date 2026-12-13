@@ -3,6 +3,7 @@ from . import views
 from . import pending_sync_views
 from . import storefront
 from . import dashboard_views
+from . import overview_views
 from . import product_views
 from . import pos_views
 from . import sale_views
@@ -23,9 +24,14 @@ urlpatterns = [
     path('pending-sync/', pending_sync_views.pending_sync_page, name='pending-sync'),
     path('', storefront.epa_storefront, name='epa-storefront'),
     path('shop/product/<str:product_code>/', storefront.public_product_detail, name='public-product-detail'),
+    
+    # Dashboard main view
     path('dashboard/', dashboard_views.epa_dashboard, name='web-dashboard'),
-
-
+    path('overview/', overview_views.epa_overview, name='epa-overview'),
+    
+    # ✅ The PIN API routes for the inline lock screen
+    path('dashboard/set-pin/action/', dashboard_views.set_dashboard_pin_action, name='set_dashboard_pin_action'),
+    path('dashboard/unlock/action/', dashboard_views.dashboard_unlock_action, name='dashboard_unlock_action'),
 
     path('inventory/', inventory_views.inventory_list, name='epa-inventory'),
     path('inventory/low-stock/', inventory_views.low_stock, name='epa-low-stock'),

@@ -1,10 +1,15 @@
 from django.urls import path
 from . import views
+from . import dashboard_views
 from .api_views import sync_sale, sync_order
 
 app_name = 'epa_shop_api'
 
 urlpatterns = [
+    path('dashboard/', dashboard_views.epa_dashboard, name='web-dashboard'),
+    path('dashboard/set-pin/action/', dashboard_views.set_dashboard_pin_action, name='set_dashboard_pin_action'),
+    path('dashboard/unlock/action/', dashboard_views.dashboard_unlock_action, name='dashboard_unlock_action'),
+
     # API endpoints for syncing sales and orders
     path('sales/sync/', sync_sale, name='sync_sale'),
     path('orders/sync/', sync_order, name='sync_order'),

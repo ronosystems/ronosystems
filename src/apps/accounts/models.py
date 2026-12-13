@@ -55,6 +55,10 @@ class User(AbstractUser):
         null=True, blank=True, related_name='staff',
     )
 
+    # ✅ ADD THIS FIELD:
+    dashboard_pin = models.CharField(max_length=128, blank=True, null=True)
+
+
     # Contact
     phone = models.CharField(max_length=20, blank=True)
     is_verified = models.BooleanField(default=False)
@@ -110,6 +114,17 @@ class User(AbstractUser):
 
     def has_membership_in(self, company):
         return self.memberships.filter(company=company, is_active=True).exists()
+
+
+    # ✅ ADD THESE METHODS:
+    def set_dashboard_pin(self, raw_pin):
+        self.dashboard_pin = make_password(raw_pin)
+        self.save()
+
+    def check_dashboard_pin(self, raw_pin):
+        if not self.dashboard_pin:
+            return False
+        return check_password(raw_pin, self.dashboard_pin)
 
     # ============================================================
     # ROLE HELPERS
@@ -381,8 +396,8 @@ class Membership(models.Model):
         if not self.company_username:
             self.company_username = self.generate_company_username()
 
-        # 2. Auto-generate POS PIN for cashiers
-        if self.role == 'company_cashier' and not self.pos_pin:
+        # 2. Auto-generate POS PIN for cashiers AND company_staff (anyone who needs POS)
+        if self.role in ['company_cashier', 'company_staff'] and not self.pos_pin:
             raw_pin = self.generate_unique_pos_pin()
             self.set_pos_pin(raw_pin)
             self._raw_pin_for_display = raw_pin
