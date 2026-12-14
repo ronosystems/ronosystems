@@ -686,6 +686,10 @@ def pos_tax_preview(request):
     except Exception as e:
         return JsonResponse({'error': str(e)}, status=500)
 
+
+# ============================================
+# POS SALES
+# ============================================
 @require_GET
 def pos_today_sales(request):
     """Fetch today's sales for the active branch/company."""
@@ -784,8 +788,9 @@ def pos_company_sales_history(request):
         print(traceback.format_exc())
         return JsonResponse({'error': str(e)}, status=500)
 
+
 # ============================================
-# POS PENDING ORDERS (For "Pending Orders" Tab)
+# POS ORDERS 
 # ============================================
 @require_GET
 def pos_pending_orders(request):
@@ -829,9 +834,6 @@ def pos_pending_orders(request):
         print(traceback.format_exc())
         return JsonResponse({'error': str(e)}, status=500)
         
-# ============================================
-# POS TODAY ORDERS (For "Today's Orders" Tab)
-# ============================================
 @require_GET
 def pos_today_orders(request):
     """Fetch today's Pending Orders for the active branch/company."""
@@ -873,8 +875,9 @@ def pos_today_orders(request):
         return JsonResponse({'error': str(e)}, status=500)
 
 
-
-
+# ============================================
+# POS CUSTOMERS
+# ============================================
 @require_GET
 def pos_customer_list(request):
     """Fetch list of customers for the POS directory."""
@@ -882,18 +885,30 @@ def pos_customer_list(request):
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
             return err
+
         customers_qs = Customer.objects.filter(company=company).order_by('full_name')
         customers_data = []
         for c in customers_qs:
-            try:
-                total_sales = c.epa_sales.count()
-            except Exception:
-                total_sales = 0
-            points = getattr(c, 'loyalty_points', 0) or 0
+            # Match by FK OR by phone number (Walk-in sales often have customer=None)
+            matched_qs = Sale.objects.filter(
+                company=company,
+                payment_status='paid',
+            ).filter(
+                Q(customer=c) | Q(customer_phone=c.phone_number)
+            ).distinct()
+
+            total_sales_amount = sum(float(s.net_amount or 0) for s in matched_qs)
+            points = int(total_sales_amount // 100)
+
             customers_data.append({
-                'id': c.id, 'name': c.full_name, 'email': c.email or '',
-                'phone': c.phone_number or '', 'total_sales': total_sales, 'points': points
+                'id': c.id,
+                'name': c.full_name,
+                'email': c.email or '',
+                'phone': c.phone_number or '',
+                'total_sales': total_sales_amount,
+                'points': points,
             })
+
         return JsonResponse({'customers': customers_data})
     except Exception as e:
         import traceback
@@ -901,3 +916,75 @@ def pos_customer_list(request):
         print(traceback.format_exc())
         print("===============================\n")
         return JsonResponse({'error': str(e), 'customers': []}, status=500)
+
+
+@require_GET
+def pos_customer_sales(request, customer_id):
+    """List completed (paid) sales for a single customer."""
+    try:
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
+
+        customer = Customer.objects.filter(id=customer_id, company=company).first()
+        if not customer:
+            return JsonResponse({'sales': []})
+
+        sales_qs = Sale.objects.filter(
+            company=company,
+            payment_status='paid',
+        ).filter(
+            Q(customer=customer) | Q(customer_phone=customer.phone_number)
+        ).distinct()
+
+        if cashier_branch_id:
+            sales_qs = sales_qs.filter(branch_id=cashier_branch_id)
+        sales_qs = sales_qs.order_by('-sale_date')
+
+        data = [{
+            'id': s.id,
+            'receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
+            'date': s.sale_date.isoformat(),
+            'total': float(s.net_amount),
+            'payment_method': s.payment_method,
+        } for s in sales_qs]
+        return JsonResponse({'sales': data})
+    except Exception as e:
+        import traceback; print(traceback.format_exc())
+        return JsonResponse({'error': str(e), 'sales': []}, status=500)
+
+
+@require_GET
+def pos_customer_orders(request, customer_id):
+    """List pending (pay-later) orders for a single customer."""
+    try:
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
+
+        customer = Customer.objects.filter(id=customer_id, company=company).first()
+        if not customer:
+            return JsonResponse({'orders': []})
+
+        orders_qs = Sale.objects.filter(
+            company=company,
+            payment_status='pending',
+        ).filter(
+            Q(customer=customer) | Q(customer_phone=customer.phone_number)
+        ).distinct()
+
+        if cashier_branch_id:
+            orders_qs = orders_qs.filter(branch_id=cashier_branch_id)
+        orders_qs = orders_qs.order_by('-sale_date')
+
+        data = [{
+            'id': s.id,
+            'receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
+            'date': s.sale_date.isoformat(),
+            'total': float(s.net_amount),
+            'status': s.payment_status,
+        } for s in orders_qs]
+        return JsonResponse({'orders': data})
+    except Exception as e:
+        import traceback; print(traceback.format_exc())
+        return JsonResponse({'error': str(e), 'orders': []}, status=500)

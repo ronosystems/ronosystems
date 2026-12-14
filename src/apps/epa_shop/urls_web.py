@@ -107,6 +107,8 @@ urlpatterns = [
     path('api/today-orders/', pos_views.pos_today_orders, name='pos_today_orders'),
     path('api/pending-orders/', pos_views.pos_pending_orders, name='pos_pending_orders'),
     path('pos/api/sale-receipt/<str:pk>/', sale_views.sale_receipt_data_json, name='pos_sale_receipt_data'),
+    path('api/customers/<int:customer_id>/orders/', pos_views.pos_customer_orders, name='pos_customer_orders'),
+    path('api/customers/<int:customer_id>/sales/',  pos_views.pos_customer_sales,  name='pos_customer_sales'),
 
 
 
