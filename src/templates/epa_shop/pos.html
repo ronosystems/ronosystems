@@ -766,6 +766,7 @@
                 <button class="tab-btn" data-tab="todaysales" onclick="switchTab('todaysales')">Today's Sales</button>
                 <button class="tab-btn" data-tab="pendingorders" onclick="switchTab('pendingorders')">Pending Orders</button>
                 <button class="tab-btn" data-tab="pendingsync" onclick="switchTab('pendingsync')">Pending Sync</button>
+                <button class="tab-btn" data-tab="drafts" onclick="switchTab('drafts'); loadOrderDrafts();">Saved Drafts</button>
             </div>
 
             <div class="tab-panel">
@@ -1062,23 +1063,54 @@
                     </div>
                 </div>
 
+                <!-- ===== TAB: SAVED DRAFTS ===== -->
+                <div class="tab-content" id="tab-drafts">
+                    <div class="groupbox" style="margin-top: 14px; height: 100%; display: flex; flex-direction: column;">
+                        <span class="groupbox-title">Saved Drafts</span>
+
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                            <div style="font-size: 12px; color: #555;">Saved pending orders and sale drafts.</div>
+                            <button class="btn-3d" style="height: 30px; background: #3366cc; color: #fff;" onclick="loadOrderDrafts()">
+                                <i class="fas fa-sync"></i> Refresh
+                            </button>
+                        </div>
+
+                        <div style="flex:1; background: #fff; border: 2px inset #808080; overflow-y: auto;">
+                            <table class="table" style="width:100%; border-collapse: collapse; font-size: 12px;">
+                                <thead style="background: #333; color: #fff; position: sticky; top: 0;">
+                                    <tr>
+                                        <th style="padding: 8px; text-align: left;">Draft ID</th>
+                                        <th style="padding: 8px; text-align: left;">Customer Name</th>
+                                        <th style="padding: 8px; text-align: left;">Customer Phone</th>
+                                        <th style="padding: 8px; text-align: center;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="draftsTabBody">
+                                    <tr><td colspan="4" style="text-align: center; padding: 20px; color: #888;">Loading drafts...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+
             </div>
         </div>
     </div>
 
      <!-- ===== FUNCTION KEYS ===== -->
     <div class="fn-bar">
-        <button class="fn-btn fn-red" onclick="clearCart()">
-            <div class="fn-icon"><i class="fas fa-times"></i></div><span class="fn-key">[F1]</span><span class="fn-label">Clear Cart</span>
+        <button class="fn-btn fn-blue" onclick="clearSearchBar()">
+            <div class="fn-icon"><i class="fas fa-eraser"></i></div><span class="fn-key">[F1]</span><span class="fn-label">Clear Search</span>
         </button>
-        <button class="fn-btn fn-green" onclick="newTicket()">
+        <button class="fn-btn fn-green" onclick="startNewTicket()">
             <div class="fn-icon"><i class="fas fa-plus"></i></div><span class="fn-key">[F2]</span><span class="fn-label">New Ticket</span>
         </button>
-        <button class="fn-btn fn-blue" onclick="location.reload(true)">
-            <div class="fn-icon"><i class="fas fa-sync-alt"></i></div><span class="fn-key">[F3]</span><span class="fn-label">Hard Refresh</span>
+        <button class="fn-btn fn-orange" onclick="startNewOrder()">
+            <div class="fn-icon"><i class="fas fa-cart-plus"></i></div><span class="fn-key">[F3]</span><span class="fn-label">New Order</span>
         </button>
-        <button class="fn-btn fn-blue" onclick="window.print()">
-            <div class="fn-icon"><i class="fas fa-print"></i></div><span class="fn-key">[F4]</span><span class="fn-label">Print</span>
+        <button class="fn-btn fn-blue" onclick="switchTab('drafts'); loadOrderDrafts();">
+            <div class="fn-icon"><i class="fas fa-folder-open"></i></div><span class="fn-key">[F4]</span><span class="fn-label">Saved Drafts</span>
         </button>
         <button class="fn-btn fn-red" onclick="downloadPDF()">
             <div class="fn-icon"><i class="fas fa-file-pdf"></i></div><span class="fn-key">[F5]</span><span class="fn-label">PDF</span>
@@ -1716,13 +1748,7 @@ const userBranchId = "{{ user_branch.id|default:'' }}";
 const userBranchName = "{{ user_branch.name|default:'' }}";
 const pcSearchInput = document.getElementById('pc_search_input');
 const pcSuggestions = document.getElementById('pc_suggestions');
-const failWith = (msg) => {
-    _clearPosPin();                    // ← use _clearPosPin, NOT _resetPosPinUI
-    err.textContent = msg;
-    err.style.display = 'block';
-    pinIn.focus();
-    resetButton();
-};
+
 
 
 
@@ -3269,9 +3295,6 @@ async function submitAsOrder() {
         }
     }
 }
-
-
-
 
 
 
@@ -4929,7 +4952,89 @@ function openShortcutsModal() {
     if (m) m.classList.add('active'); }
 function closeShortcutsModal() { 
     const m = document.getElementById('shortcutsModal'); if (m) m.classList.remove('active'); 
-    searchInput.focus(); }
+    searchInput.focus(); 
+}
+
+
+
+// ============================================
+// FUNCTION KEY HELPERS — 
+// ============================================
+function startNewTicket() {
+    // 1. Switch to the Tickets (Pay Now) tab
+    switchTab('pos');
+
+    // 2. Clear any existing ticket state so it's truly "new"
+    clearCart();
+
+    // 3. Focus the scanner input for quick entry
+    if (searchInput) {
+        searchInput.value = '';
+        searchInput.focus();
+    }
+
+    showIndicator('New Ticket started');
+}
+
+function startNewOrder() {
+    // 1. Switch to the Orders (Pay Later) tab
+    switchTab('orders');
+
+    // 2. Clear the order preview cart so it's a fresh order
+    if (Array.isArray(orderCart)) orderCart = [];
+    if (typeof renderOrderPreview === 'function') {
+        try { renderOrderPreview(); } catch (e) { /* ignore */ }
+    }
+
+    // 3. Clear the customer fields
+    ['ord_cust_name', 'ord_cust_phone', 'ord_cust_email'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+
+    // 4. Hide any stale error
+    const err = document.getElementById('ord_error');
+    if (err) err.style.display = 'none';
+
+    // 5. Focus the customer name field (first input on the Orders tab)
+    const nameEl = document.getElementById('ord_cust_name');
+    if (nameEl) setTimeout(() => nameEl.focus(), 100);
+
+    showIndicator('New Order started');
+}
+
+function clearSearchBar() {
+    // 1. Clear main search input
+    if (searchInput) {
+        searchInput.value = '';
+    }
+    
+    // 2. Clear price-check search input too (if visible)
+    if (pcSearchInput) {
+        pcSearchInput.value = '';
+    }
+    
+    // 3. Hide any open suggestions
+    if (barcodeResults) {
+        barcodeResults.classList.remove('active');
+        barcodeResults.innerHTML = '';
+    }
+    if (pcSuggestions) {
+        pcSuggestions.classList.remove('active');
+        pcSuggestions.innerHTML = '';
+    }
+    
+    // 4. Clear cached search results
+    _currentSearchResults = [];
+    _pcCurrentResults = [];
+    
+    // 5. Focus the main search bar (ready for next scan)
+    if (searchInput) {
+        searchInput.focus();
+    }
+    
+    showIndicator('Search cleared — ready for new scan');
+}
 
 
 // ============================================
@@ -5126,7 +5231,7 @@ function updateCashierBadge(cashierName) {
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Init Search
     initSearchInput();
-    
+
     // 2. Network Badge Setup
     updateNetworkBadge();
     window.addEventListener('online', updateNetworkBadge);
@@ -5148,9 +5253,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (/^[0-9]$/.test(e.key)) { e.preventDefault(); pinKey(e.key); }
         else if (e.key === 'Backspace') { e.preventDefault(); pinBackspace(); }
         else if (e.key === 'Escape') { e.preventDefault(); pinClear(); }
-        else if (e.key === 'Enter' && pinValue.length === 4) { e.preventDefault(); submitLockLogin(); }
+        else if (e.key === 'Enter' && posPinValue.length === 4) { e.preventDefault(); submitLockLogin(); }
     });
-    pinRender();
+
+    // Render the empty PIN circles at load (new function, replaces dead pinRender)
+    _renderPosPin();
 
     if (pinIn) {
         pinIn.addEventListener('keydown', (e) => {
@@ -5219,6 +5326,31 @@ function focusScanner() {
     }
 }
 
+
+
+// ============================================
+// PRICE CHECK — pick a suggestion from the dropdown
+// ============================================
+function _selectPcItem(index) {
+    const unit = _pcCurrentResults[index];
+    if (!unit) return;
+
+    // 1. Fill the search box with the picked identifier
+    if (pcSearchInput) {
+        pcSearchInput.value = unit.identifier || unit.product_code || unit.name || '';
+    }
+
+    // 2. Hide the suggestion dropdown
+    if (pcSuggestions) {
+        pcSuggestions.classList.remove('active');
+        pcSuggestions.innerHTML = '';
+    }
+
+    // 3. Run the price check for this item
+    if (typeof runPriceCheck === 'function') {
+        runPriceCheck();
+    }
+}
 
 
 // ============================================
@@ -5570,27 +5702,25 @@ function saveOrderDraft() {
 
 function loadOrderDrafts() {
     const drafts = JSON.parse(localStorage.getItem('pos_drafts') || '[]');
-    const modal = document.getElementById('draftsModal');
-    const tbody = document.getElementById('draftsTableBody');
-    
-    if (!modal || !tbody) return;
-    
-    if (drafts.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:20px; color:#888;">No drafts saved.</td></tr>';
-    } else {
-        tbody.innerHTML = drafts.map(d => `
+    const tabBody = document.getElementById('draftsTabBody');
+    const modalBody = document.getElementById('draftsTableBody');
+
+    const html = drafts.length
+        ? drafts.map(d => `
             <tr>
                 <td style="padding:8px;">${d.id}</td>
-                <td style="padding:8px;">${d.customer_name}</td>
-                <td style="padding:8px;">${d.customer_phone}</td>
+                <td style="padding:8px;">${escapeHtml(d.customer_name || '')}</td>
+                <td style="padding:8px;">${escapeHtml(d.customer_phone || '')}</td>
                 <td style="padding:8px; text-align:center;">
                     <button class="btn-3d" onclick="restoreDraft(${d.id})">Load</button>
                     <button class="btn-3d" onclick="deleteDraft(${d.id})">Del</button>
                 </td>
             </tr>
-        `).join('');
-    }
-    modal.classList.add('active');
+        `).join('')
+        : `<tr><td colspan="4" style="text-align:center; padding:20px; color:#888;">No drafts saved.</td></tr>`;
+
+    if (tabBody) tabBody.innerHTML = html;
+    if (modalBody) modalBody.innerHTML = html;
 }
 
 function closeDraftsModal() {
@@ -5990,7 +6120,10 @@ window.loadPendingOrdersList = loadPendingOrdersList;
 window.loadPendingSync = loadPendingSync;
 
 // Price check
+window._selectPcItem = _selectPcItem;
 window.runPriceCheck = runPriceCheck;
+
+
 
 // Pending sales
 window.closePendingSalesModal = closePendingSalesModal;
@@ -6008,6 +6141,10 @@ window.viewSaleReceipt = viewSaleReceipt;
 
 // Search
 window.pickSearchResult = pickSearchResult;
+
+window.startNewTicket = startNewTicket;
+window.startNewOrder = startNewOrder;
+window.clearSearchBar = clearSearchBar;
 
 // Draft helper functions (defined inside the block above)
 window.restoreDraft = function(id) {
