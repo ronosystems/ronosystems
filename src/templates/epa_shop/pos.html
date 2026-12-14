@@ -607,7 +607,7 @@
     </div>
 </div>
 
-`````
+
 <!-- ============================================ -->
 <!-- POS ROOTS     HEADER CONTAINER               -->
 <!-- ============================================ -->
@@ -760,7 +760,7 @@
             <div class="tab-bar">
                 <button class="tab-btn active" data-tab="pos" onclick="switchTab('pos')">Tickets (Pay Now)</button>
                 <button class="tab-btn" data-tab="orders" onclick="switchTab('orders')">Orders (Pay Later)</button>
-                <button class="tab-btn" data-tab="customer" onclick="switchTab('customer')">Customers</button>
+                <button class="tab-btn" data-tab="customer" onclick="switchTab('customer'); loadCustomerList();">POS Customers</button>
                 <button class="tab-btn" data-tab="pricecheck" onclick="switchTab('pricecheck')">Price Check</button>
                 <button class="tab-btn" data-tab="todayorders" onclick="switchTab('todayorders')">Today's Orders</button>
                 <button class="tab-btn" data-tab="todaysales" onclick="switchTab('todaysales')">Today's Sales</button>
@@ -784,7 +784,7 @@
                                     <th class="col-disc">Discount</th>
                                     <th class="col-total">Total</th>
                                     <th class="col-tax">TAX</th>
-                                    <th style="width: 34px;">❌</th>
+                                    <th style="width: 34px;">Action</th>
                                 </tr>
                             </thead>
                             <tbody id="ticketBody">
@@ -801,11 +801,11 @@
                 <!-- ===== TAB: NEW ORDERS ===== -->
                 <div class="tab-content" id="tab-orders" style="padding: 10px; overflow-y: auto;">
                     <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; height: 100%;">
-                        
+
                         <!-- LEFT COLUMN: Live Order Preview -->
                         <div class="groupbox" style="display: flex; flex-direction: column; margin-top: 0;">
                             <span class="groupbox-title">Order Preview (Pay Later)</span>
-                            
+
                             <div style="flex: 1; background: #fff; border: 2px inset #808080; overflow-y: auto; margin-bottom: 10px;">
                                 <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
                                     <thead style="background: #333; color: #fff; position: sticky; top: 0;">
@@ -813,7 +813,7 @@
                                             <th style="padding: 6px; text-align: left;">Item</th>
                                             <th style="padding: 6px; text-align: center;">Qty</th>
                                             <th style="padding: 6px; text-align: right;">Total</th>
-                                            <th style="padding: 6px; text-align: center;">❌</th>
+                                            <th style="padding: 6px; text-align: center;">Action</th>
                                         </tr>
                                     </thead>
                                     <tbody id="orderPreviewBody">
@@ -822,18 +822,23 @@
                                 </table>
                             </div>
 
-                            <div style="display: flex; justify-content: space-between; align-items: center; background: #000; color: #00ff00; padding: 10px; font-family: 'Courier New', monospace; font-size: 18px; font-weight: 700; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; background: #000; color: #00ff00; padding: 10px; font-family: 'Courier New', monospace; font-size: 18px; font-weight: 700; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; margin-bottom: 10px;">
                                 <span>TOTAL:</span>
                                 <span id="ord_total_display">KSh 0.00</span>
                             </div>
+
+                            <!-- LEFT ACTION: SAVE TO DRAFT -->
+                            <button class="btn-3d" style="width: 100%; height: 55px; background: #3366cc; color: #fff; font-size: 15px; font-weight: 900;" onclick="saveOrderDraft()">
+                                <i class="fas fa-save"></i> SAVE TO DRAFT
+                            </button>
                         </div>
 
                         <!-- RIGHT COLUMN: Customer Details & Submit -->
                         <div class="groupbox" style="display: flex; flex-direction: column; margin-top: 0;">
                             <span class="groupbox-title">Customer Details & Submission</span>
-                            
+
                             <div style="background: #fffbe6; border: 2px solid; border-color: #808080 #ffffff #ffffff #808080; padding: 8px; margin-bottom: 15px; font-size: 11px;">
-                                ℹ️ Scan items using the top-left scanner. They will appear in the Order Preview on the left.
+                                ℹ️ ENTER THE CUSTOMER DETAILS BELOW.
                             </div>
 
                             <!-- Customer Fields -->
@@ -850,20 +855,10 @@
                                 <input type="email" id="ord_cust_email" class="pos-input full" placeholder="customer@example.com" style="height: 32px;">
                             </div>
 
-                            <!-- Drafts Buttons -->
-                            <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-                                <button class="btn-3d" style="flex: 1; height: 40px; background: #f8f9fa; font-weight: 700;" onclick="saveOrderDraft()">
-                                    <i class="fas fa-save"></i> Save Draft
-                                </button>
-                                <button class="btn-3d" style="flex: 1; height: 40px; background: #e2e8f0; font-weight: 700;" onclick="loadOrderDrafts()">
-                                    <i class="fas fa-folder-open"></i> Load Drafts
-                                </button>
-                            </div>
-
-                            <!-- Submit Button (Pushed to bottom) -->
+                            <!-- RIGHT ACTION: SUBMIT ORDER NOW (pushed to bottom) -->
                             <div style="margin-top: auto;">
                                 <button id="submitOrderBtn" class="btn-3d" style="width: 100%; height: 55px; background: #ff8800; color: #fff; font-size: 15px; font-weight: 900;" onclick="submitAsOrder()">
-                                    <i class="fas fa-check-circle"></i> SAVE AS PENDING ORDER
+                                    <i class="fas fa-check-circle"></i> SUBMIT ORDER NOW
                                 </button>
                             </div>
                             <div id="ord_error" style="display: none; margin-top: 10px; background: #f8d7da; color: #721c24; border: 2px solid #cc0000; padding: 8px; font-size: 12px;"></div>
@@ -1127,8 +1122,8 @@
         <button class="fn-btn fn-red" onclick="returnSale()">
             <div class="fn-icon"><i class="fas fa-undo"></i></div><span class="fn-key">[F9]</span><span class="fn-label">Return</span>
         </button>
-        <button class="fn-btn fn-blue" onclick="focusScanner()">
-            <div class="fn-icon"><i class="fas fa-search"></i></div><span class="fn-key">[F10]</span><span class="fn-label">Search</span>
+        <button class="fn-btn fn-blue" onclick="openPriceCheckTab()">
+            <div class="fn-icon"><i class="fas fa-tag"></i></div><span class="fn-key">[F10]</span><span class="fn-label">Price Check</span>
         </button>
         <button class="fn-btn fn-red" onclick="lockTerminal()">
             <div class="fn-icon"><i class="fas fa-sign-out-alt"></i></div><span class="fn-key">[F11]</span><span class="fn-label">Lock Screen</span>
@@ -1645,6 +1640,53 @@
 </div>
 
 
+<!-- ============================================ -->
+<!-- CUSTOMER DETAILS MODAL                       -->
+<!-- ============================================ -->
+<div class="pos-modal-overlay" id="customerDetailsModal">
+    <div class="pos-modal" style="max-width: 720px;">
+        <div class="pos-modal-header" style="background:#2d5f7c;">
+            <h3 id="custDetailTitle">👤 Customer Details</h3>
+            <button class="pos-modal-close" onclick="closeCustomerDetailsModal()">✕</button>
+        </div>
+
+        <div class="pos-modal-body" style="max-height:70vh; overflow-y:auto;">
+            <!-- Header / summary -->
+            <div id="custDetailSummary" style="background:#e7f1ff; border:2px solid #2d5f7c; padding:10px 12px; margin-bottom:12px;">
+                <div style="font-size:14px; font-weight:700; color:#1e4e6d;" id="custDetailName">—</div>
+                <div style="font-size:12px; color:#333; margin-top:4px;">
+                    <span id="custDetailPhone">—</span>
+                    <span style="margin:0 8px; color:#999;">·</span>
+                    <span id="custDetailEmail">—</span>
+                </div>
+            </div>
+
+            <!-- Tabs inside modal -->
+            <div style="display:flex; gap:4px; margin-bottom:8px;">
+                <button class="btn-3d" style="flex:1; height:32px; font-weight:700;" onclick="showCustDetailTab('orders')" id="custTabBtn-orders">
+                    🛒 Orders
+                </button>
+                <button class="btn-3d" style="flex:1; height:32px; font-weight:700;" onclick="showCustDetailTab('sales')" id="custTabBtn-sales">
+                    🧾 Sales
+                </button>
+                <button class="btn-3d" style="flex:1; height:32px; font-weight:700;" onclick="showCustDetailTab('points')" id="custTabBtn-points">
+                    ⭐ Points
+                </button>
+            </div>
+
+            <!-- Content panes -->
+            <div id="custDetailContent" style="background:#fff; border:2px inset #808080; padding:10px; min-height:200px; font-size:12px;">
+                <div style="text-align:center; color:#888; padding:20px;">Loading...</div>
+            </div>
+        </div>
+
+        <div class="pos-modal-footer">
+            <button type="button" onclick="closeCustomerDetailsModal()">Close</button>
+        </div>
+    </div>
+</div>
+
+
 <div id="stockUpdateIndicator" class="stock-update-indicator"></div>
 <div id="successToast" class="success-toast"></div>
 
@@ -1700,6 +1742,10 @@ let _searchIndex = [];
 let _searchIndexBuiltFor = 0;
 let _currentSearchResults = [];
 let posPinValue = '';
+let _allCustomersCache = [];
+let _customerDetailCurrent = null;
+let _customerDetailCache = { orders: null, sales: null, points: null };
+
 
 
 // ============================================
@@ -4814,6 +4860,150 @@ function printReceiptIframe() {
 document.getElementById('receiptModal').addEventListener('click', function (e) { if (e.target === this) closeReceiptModal(); });
 
 
+
+// ============================================
+// CUSTOMER DETAILS MODAL
+// ============================================
+
+function openCustomerDetailsModal(customerId) {
+    const c = _allCustomersCache.find(x => x.id === customerId);
+    if (!c) {
+        showIndicator('Customer not found', true);
+        return;
+    }
+
+    _customerDetailCurrent = c;
+    _customerDetailCache = { orders: null, sales: null, points: null };
+
+    document.getElementById('custDetailName').textContent  = c.name || '—';
+    document.getElementById('custDetailPhone').textContent = c.phone || '—';
+    document.getElementById('custDetailEmail').textContent = c.email || '—';
+    document.getElementById('custDetailTitle').textContent = '👤 ' + (c.name || 'Customer');
+
+    document.getElementById('customerDetailsModal').classList.add('active');
+
+    // Load the first tab (Orders)
+    showCustDetailTab('orders');
+}
+
+function closeCustomerDetailsModal() {
+    document.getElementById('customerDetailsModal').classList.remove('active');
+    _customerDetailCurrent = null;
+}
+
+async function showCustDetailTab(tab) {
+    // Highlight active tab button
+    ['orders', 'sales', 'points'].forEach(t => {
+        const btn = document.getElementById('custTabBtn-' + t);
+        if (!btn) return;
+        btn.style.background = (t === tab) ? '#3366cc' : '';
+        btn.style.color      = (t === tab) ? '#fff'    : '';
+    });
+
+    const content = document.getElementById('custDetailContent');
+    const c = _customerDetailCurrent;
+    if (!content || !c) return;
+
+    // Points tab — no fetch needed
+    if (tab === 'points') {
+        const pts = c.points || 0;
+        const totalSales = c.total_sales || 0;
+        content.innerHTML = `
+            <div style="text-align:center; padding:30px 10px;">
+                <div style="font-size:48px; font-weight:900; color:#cc8800;">${pts}</div>
+                <div style="font-size:12px; color:#555; margin-top:4px;">Loyalty Points</div>
+                <div style="margin-top:20px; padding-top:16px; border-top:1px dashed #ccc;">
+                    <div style="font-size:13px; color:#555;">
+                        Total Sales: <b style="color:#009900;">${money(totalSales)}</b>
+                    </div>
+                </div>
+            </div>`;
+        return;
+    }
+
+    // Show "loading" while fetching
+    content.innerHTML = '<div style="text-align:center; color:#888; padding:20px;">Loading...</div>';
+
+    // Fetch from backend
+    try {
+        const res = await fetch(`/epa_shop/api/customers/${c.id}/${tab}/`);
+        if (!res.ok) throw new Error(`Server returned ${res.status}`);
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) throw new Error('Non-JSON response');
+
+        const data = await res.json();
+        _customerDetailCache[tab] = data;
+
+        if (tab === 'orders')  renderCustDetailOrders(data);
+        if (tab === 'sales')   renderCustDetailSales(data);
+    } catch (e) {
+        console.error('showCustDetailTab failed:', e);
+        content.innerHTML = `<div style="text-align:center; color:#cc0000; padding:20px;">Failed to load ${tab}: ${escapeHtml(e.message)}</div>`;
+    }
+}
+
+function renderCustDetailOrders(data) {
+    const content = document.getElementById('custDetailContent');
+    const orders = data.orders || [];
+    if (!orders.length) {
+        content.innerHTML = '<div style="text-align:center; color:#888; padding:20px;">No orders yet.</div>';
+        return;
+    }
+    content.innerHTML = `
+        <table style="width:100%; border-collapse:collapse; font-size:12px;">
+            <thead style="background:#333; color:#fff;">
+                <tr>
+                    <th style="padding:6px; text-align:left;">Date</th>
+                    <th style="padding:6px; text-align:left;">Receipt #</th>
+                    <th style="padding:6px; text-align:right;">Total</th>
+                    <th style="padding:6px; text-align:center;">Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${orders.map(o => `
+                    <tr style="border-bottom:1px solid #eee;">
+                        <td style="padding:6px;">${new Date(o.date).toLocaleDateString()}</td>
+                        <td style="padding:6px; font-family:monospace;">${escapeHtml(o.receipt_number || o.id)}</td>
+                        <td style="padding:6px; text-align:right;">${money(o.total || 0)}</td>
+                        <td style="padding:6px; text-align:center; color:${o.status === 'paid' ? '#009900' : '#cc8800'}; font-weight:700;">
+                            ${escapeHtml(o.status || '')}
+                        </td>
+                    </tr>`).join('')}
+            </tbody>
+        </table>`;
+}
+
+function renderCustDetailSales(data) {
+    const content = document.getElementById('custDetailContent');
+    const sales = data.sales || [];
+    if (!sales.length) {
+        content.innerHTML = '<div style="text-align:center; color:#888; padding:20px;">No completed sales yet.</div>';
+        return;
+    }
+    content.innerHTML = `
+        <table style="width:100%; border-collapse:collapse; font-size:12px;">
+            <thead style="background:#333; color:#fff;">
+                <tr>
+                    <th style="padding:6px; text-align:left;">Date</th>
+                    <th style="padding:6px; text-align:left;">Receipt #</th>
+                    <th style="padding:6px; text-align:left;">Payment</th>
+                    <th style="padding:6px; text-align:right;">Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${sales.map(s => `
+                    <tr style="border-bottom:1px solid #eee;">
+                        <td style="padding:6px;">${new Date(s.date).toLocaleDateString()}</td>
+                        <td style="padding:6px; font-family:monospace;">${escapeHtml(s.receipt_number || s.id)}</td>
+                        <td style="padding:6px;">${escapeHtml(s.payment_method || '')}</td>
+                        <td style="padding:6px; text-align:right; font-weight:700;">${money(s.total || 0)}</td>
+                    </tr>`).join('')}
+            </tbody>
+        </table>`;
+}
+
+
+
 // ============================================
 // PENDING LOOKUP
 // ============================================
@@ -5035,6 +5225,20 @@ function clearSearchBar() {
     
     showIndicator('Search cleared — ready for new scan');
 }
+
+function openPriceCheckTab() {
+    switchTab('pricecheck');
+
+    // Focus the price check search input after the tab renders
+    const pcInput = document.getElementById('pc_search_input');
+    if (pcInput) {
+        setTimeout(() => {
+            pcInput.focus();
+            pcInput.select();
+        }, 100);
+    }
+}
+
 
 
 // ============================================
@@ -5728,13 +5932,97 @@ function closeDraftsModal() {
     if (modal) modal.classList.remove('active');
 }
 
-function loadCustomerList() {
-    // Implementation for fetching customers
-    showIndicator('Customer list loaded');
+async function loadCustomerList() {
+    const tbody = document.getElementById('customerListBody');
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;color:#888;">Loading customers...</td></tr>';
+    }
+
+    try {
+        const res = await fetch('/epa_shop/api/customers/');
+        if (!res.ok) {
+            throw new Error(`Server returned ${res.status}`);
+        }
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) {
+            throw new Error('Non-JSON response from server');
+        }
+
+        const data = await res.json();
+        _allCustomersCache = data.customers || [];
+        allCustomers = _allCustomersCache;
+
+        renderCustomerRows(_allCustomersCache);
+        showIndicator(`Loaded ${_allCustomersCache.length} customers`);
+    } catch (e) {
+        console.error('loadCustomerList failed:', e);
+        if (tbody) {
+            tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:20px;color:#cc0000;">Failed to load customers — ${escapeHtml(e.message)}</td></tr>`;
+        }
+    }
+}
+
+function renderCustomerRows(customers) {
+    const tbody = document.getElementById('customerListBody');
+    if (!tbody) return;
+
+    if (!customers.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:20px;color:#888;">No customers found.</td></tr>';
+        return;
+    }
+
+    tbody.innerHTML = customers.map(c => `
+        <tr style="border-bottom:1px solid #ddd; cursor:pointer;" onclick="openCustomerDetailsModal(${c.id})">
+            <td style="padding:8px;">${escapeHtml(c.name || '')}</td>
+            <td style="padding:8px;">${escapeHtml(c.email || '')}</td>
+            <td style="padding:8px;">${escapeHtml(c.phone || '')}</td>
+            <td style="padding:8px;text-align:center;">${money(c.total_sales || 0)}</td>
+            <td style="padding:8px;text-align:right;">${c.points || 0}</td>
+        </tr>
+    `).join('');
+}
+
+function selectCustomer(id) {
+    const c = _allCustomersCache.find(x => x.id === id);
+    if (!c) return;
+
+    // Order tab fields
+    const nameIn  = document.getElementById('ord_cust_name');
+    const phoneIn = document.getElementById('ord_cust_phone');
+    const emailIn = document.getElementById('ord_cust_email');
+    if (nameIn)  nameIn.value  = c.name  || '';
+    if (phoneIn) phoneIn.value = c.phone || '';
+    if (emailIn) emailIn.value = c.email || '';
+
+    // Checkout modal fields too (if present)
+    const checkoutName  = document.getElementById('checkoutName');
+    const checkoutPhone = document.getElementById('checkoutPhone');
+    const checkoutEmail = document.getElementById('checkoutEmail');
+    const namedRadio    = document.getElementById('checkoutNamed');
+    if (checkoutName)  checkoutName.value  = c.name  || '';
+    if (checkoutPhone) checkoutPhone.value = c.phone || '';
+    if (checkoutEmail) checkoutEmail.value = c.email || '';
+
+    // If a sale is in progress, switch to the Orders tab so they see it applied
+    if (typeof switchTab === 'function') switchTab('orders');
+
+    showIndicator(`Customer loaded: ${c.name}`);
 }
 
 function filterCustomerList() {
-    // Implementation for filtering customers
+    const inp = document.getElementById('customerSearchInput');
+    const q = (inp?.value || '').trim().toLowerCase();
+    if (!q) {
+        renderCustomerRows(_allCustomersCache);
+        return;
+    }
+    const filtered = _allCustomersCache.filter(c => {
+        const name  = String(c.name  || '').toLowerCase();
+        const email = String(c.email || '').toLowerCase();
+        const phone = String(c.phone || '').toLowerCase();
+        return name.includes(q) || email.includes(q) || phone.includes(q);
+    });
+    renderCustomerRows(filtered);
 }
 
 function runPriceCheck() {
@@ -6112,6 +6400,13 @@ window.submitAsOrder = submitAsOrder;
 // Customer
 window.loadCustomerList = loadCustomerList;
 window.filterCustomerList = filterCustomerList;
+window.selectCustomer = selectCustomer;
+
+// Export for inline onclick
+window.openCustomerDetailsModal   = openCustomerDetailsModal;
+window.closeCustomerDetailsModal  = closeCustomerDetailsModal;
+window.showCustDetailTab          = showCustDetailTab;
+
 
 // Tabs
 window.loadTodaySales = loadTodaySales;
@@ -6145,6 +6440,7 @@ window.pickSearchResult = pickSearchResult;
 window.startNewTicket = startNewTicket;
 window.startNewOrder = startNewOrder;
 window.clearSearchBar = clearSearchBar;
+window.openPriceCheckTab = openPriceCheckTab;
 
 // Draft helper functions (defined inside the block above)
 window.restoreDraft = function(id) {
