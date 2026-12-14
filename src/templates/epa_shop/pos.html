@@ -275,6 +275,25 @@
         }
 
 
+        /* ── PIN circles (desktop + mobile) ── */
+        .pin-circle {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            border: 2px solid #8b8b9e;
+            background: transparent;
+            transition: all 0.2s ease;
+        }
+        .pin-circle.filled {
+            background: #00d0ff;          /* highlight color */
+            border-color: #00d0ff;
+            box-shadow: 0 0 0 4px rgba(0, 208, 255, 0.25);
+            transform: scale(1.1);
+        }
+
+
+
+
         .pin-key {
             padding: 16px 0;
             border: none;
@@ -360,6 +379,10 @@
                 align-items: flex-start !important;
                 padding: 10px !important;
             }
+            .pin-circle {
+                width: 16px;
+                height: 16px;
+            }
 
             /* Main container */
             #lockScreen > div > div {
@@ -423,9 +446,6 @@
                 min-height: 44px !important;
             }
 
-            #pinDots {
-                font-size: 1.4rem !important;
-            }
 
             /* "Enter your PIN" text */
             #lockScreen p[style*="text-align: center"] {
@@ -443,6 +463,7 @@
                 font-size: 1.1rem !important;
                 padding: 10px 0 !important;
             }
+
 
             /* UNLOCK NOW button */
             #unlockSubmitBtn {
@@ -534,9 +555,12 @@
                     <input type="hidden" id="lock_username" name="pos_user" value="">
                     <input type="hidden" id="lock_pin" name="pos_pin" value="">
 
-                    <!-- PIN Display — dots / asterisks -->
-                    <div style="background: #1a1a2e; border-radius: 14px; padding: 16px; margin-bottom: 18px; text-align: center; min-height: 58px; display: flex; align-items: center; justify-content: center; gap: 12px;">
-                        <span id="pinDots" style="font-size: 1.8rem; letter-spacing: 10px; color: #ffffff; font-weight: 700; font-family: 'Open Sans', Arial, sans-serif;">••••</span>
+                    <!-- PIN Display — 4 circles that fill one-by-one -->
+                    <div style="background: #1a1a2e; border-radius: 14px; padding: 16px; margin-bottom: 18px; text-align: center; min-height: 58px; display: flex; align-items: center; justify-content: center; gap: 18px;">
+                        <div id="pinCircle0" class="pin-circle"></div>
+                        <div id="pinCircle1" class="pin-circle"></div>
+                        <div id="pinCircle2" class="pin-circle"></div>
+                        <div id="pinCircle3" class="pin-circle"></div>
                     </div>
                     <p style="text-align: center; color: #6b7280; font-size: 0.85rem; margin: -8px 0 16px 0; font-weight: 600; letter-spacing: 0.5px;">Enter your PIN</p>
 
@@ -583,7 +607,7 @@
     </div>
 </div>
 
-
+`````
 <!-- ============================================ -->
 <!-- POS ROOTS     HEADER CONTAINER               -->
 <!-- ============================================ -->
@@ -1635,7 +1659,6 @@ let _pendingErrTimer = null;
 let allCustomers = []; 
 let activeCashier = null;
 let barcodeDebounce = null;
-let pinValue = '';
 let _toastTimeout = null;
 let _indicatorTimeout = null;
 let pcDebounce = null;
@@ -1644,6 +1667,7 @@ let _searchDebounce = null;
 let _searchIndex = [];
 let _searchIndexBuiltFor = 0;
 let _currentSearchResults = [];
+let posPinValue = '';
 
 
 // ============================================
@@ -1665,6 +1689,7 @@ function round2(num) {
 
 
 const CURRENCY = 'KSh ';
+const POS_PIN_LENGTH = 4;
 const PRINTER_DB_NAME = 'pos-printer';
 const PRINTER_DB_STORE = 'devices';
 const SEARCH_RESULT_LIMIT = 10;
@@ -1691,6 +1716,13 @@ const userBranchId = "{{ user_branch.id|default:'' }}";
 const userBranchName = "{{ user_branch.name|default:'' }}";
 const pcSearchInput = document.getElementById('pc_search_input');
 const pcSuggestions = document.getElementById('pc_suggestions');
+const failWith = (msg) => {
+    _clearPosPin();                    // ← use _clearPosPin, NOT _resetPosPinUI
+    err.textContent = msg;
+    err.style.display = 'block';
+    pinIn.focus();
+    resetButton();
+};
 
 
 
@@ -1788,7 +1820,7 @@ function showIndicator(message, isError = false) {
 
 
 // ============================================================
-// POS  LOGIN
+// POS LOGIN
 // ============================================================
 function getCsrfToken() {
     const name = 'csrftoken';
@@ -1798,6 +1830,7 @@ function getCsrfToken() {
     }
     return '';
 }
+
 function getPOSCashier() {
     if (window.activeCashier && window.activeCashier.name) return window.activeCashier;
     if (typeof activeCashier !== 'undefined' && activeCashier && activeCashier.name) return activeCashier;
@@ -1809,6 +1842,7 @@ function getPOSCashier() {
     if (badge && badge.textContent && badge.textContent.trim() !== 'Cashier') return { id: null, name: badge.textContent.trim() };
     return null;
 }
+
 (function lockBranchForCashier() {
     const branchSelect = document.getElementById('checkoutBranch');
     const branchNote = document.getElementById('checkoutBranchNote');
@@ -1823,6 +1857,7 @@ function getPOSCashier() {
     }
     if (branchSelect.options.length === 2) branchSelect.selectedIndex = 1;
 })();
+
 async function preloadCashiersForOffline() {
     const btn = document.getElementById('preloadBtn');
     const label = document.getElementById('preloadBtnLabel');
@@ -1854,11 +1889,11 @@ async function preloadCashiersForOffline() {
         if (btn) btn.disabled = false;
     }
 }
+
 async function loadBranches() {
     const branchSelect = document.getElementById('checkoutBranch');
     if (!branchSelect) return;
 
-    // If cashier is locked to a branch, no need to fetch
     if (userRole === 'company_cashier' && userBranchId) {
         return;
     }
@@ -1866,40 +1901,85 @@ async function loadBranches() {
     try {
         const res = await fetch('/epa_shop/pos/branches/');
         if (!res.ok) throw new Error(`Server returned ${res.status}`);
-        
+
         const data = await res.json();
         const branches = data.branches || [];
-        
-        // Keep the current selection
         const currentVal = branchSelect.value;
-        
+
         branchSelect.innerHTML = '<option value="">— Select Branch —</option>';
-        
         branches.forEach(b => {
             const option = document.createElement('option');
             option.value = b.id;
             option.textContent = b.name;
             branchSelect.appendChild(option);
         });
-        
         if (currentVal) branchSelect.value = currentVal;
-        
+
         console.log(`[POS] Loaded ${branches.length} branches.`);
     } catch (e) {
         console.warn('[POS] loadBranches failed:', e);
     }
 }
+
+// ============================================================
+// POS PIN ENTRY — single source of truth
+// ============================================================
+function _posPinCircles() {
+    return [0, 1, 2, 3].map(i => document.getElementById('pinCircle' + i));
+}
+
+function _renderPosPin() {
+    _posPinCircles().forEach((c, i) => {
+        if (!c) return;
+        c.classList.toggle('filled', i < posPinValue.length);
+    });
+    const hidden = document.getElementById('lock_pin');
+    if (hidden) hidden.value = posPinValue;
+}
+
+function _clearPosPin() {
+    posPinValue = '';
+    _renderPosPin();
+}
+
+function _resetPosPinUI() {
+    _clearPosPin();
+    const err = document.getElementById('lockScreenError');
+    if (err) err.style.display = 'none';
+}
+
+function pinKey(digit) {
+    if (posPinValue.length >= POS_PIN_LENGTH) return;
+    posPinValue += String(digit);
+    _renderPosPin();
+    if (posPinValue.length === POS_PIN_LENGTH) {
+        setTimeout(submitLockLogin, 200);
+    }
+}
+
+function pinClear() {
+    _clearPosPin();
+}
+
+function pinBackspace() {
+    posPinValue = posPinValue.slice(0, -1);
+    _renderPosPin();
+}
+
+// ============================================================
+// UNLOCK UI
+// ============================================================
 async function unlockUI(c, welcomeMsg) {
     const ls = document.getElementById('lockScreen');
     const pc = document.getElementById('posContainer');
     const pinIn = document.getElementById('lock_pin');
     const userIn = document.getElementById('lock_username');
 
-    // 1. Weka activeCashier
+    // 1. Set active cashier
     activeCashier = c;
     window.activeCashier = c;
 
-    // 2. FULL FIX 5 — Update Cashier Badge (ilikuwa haionekani)
+    // 2. Update cashier badge
     const badge = document.getElementById('cashierBadge');
     const badgeName = document.getElementById('cashierNameDisplay');
     if (badge && badgeName) {
@@ -1909,7 +1989,7 @@ async function unlockUI(c, welcomeMsg) {
         badge.style.display = 'flex';
     }
 
-    // 3. Update network badge pia
+    // 3. Update network badge
     const netBadge = document.getElementById('networkBadge');
     const netTxt = document.getElementById('networkStatusDisplay');
     if (netBadge && netTxt) {
@@ -1920,34 +2000,42 @@ async function unlockUI(c, welcomeMsg) {
         netBadge.style.color = online ? '#155724' : '#721c24';
     }
 
-    // 4. Fungua POS, funga Lock
+    // 4. Show POS, hide lock
     if (ls) ls.style.display = 'none';
     if (pc) pc.style.display = 'flex';
 
-    // 5. Safisha inputs
+    // 5. Reset PIN UI
     if (pinIn) pinIn.value = '';
     if (userIn) userIn.value = '';
+    _clearPosPin();
 
-    // 6. Load everything — online from server, offline from cache
+    // 6. Load data
     try { await loadBranches(); } catch (e) { console.warn('loadBranches:', e); }
     try { loadProducts(); } catch (e) { console.warn('loadProducts:', e); }
     try { loadTodaySales(); } catch (e) { console.warn('loadTodaySales:', e); }
-    try { loadTodayOrders(); } catch (e) { console.warn('loadTodayOrders:', e); } 
+    try { loadTodayOrders(); } catch (e) { console.warn('loadTodayOrders:', e); }
     try { loadPendingOrdersList(); } catch (e) { console.warn('loadPendingOrdersList:', e); }
     try { loadPendingSync(); } catch (e) { console.warn('loadPendingSync:', e); }
 
     if (welcomeMsg) showIndicator(welcomeMsg);
 }
+
+// ============================================================
+// SUBMIT LOGIN
+// ============================================================
 async function submitLockLogin() {
-    const pinIn = document.getElementById('lock_pin');
-    const err = document.getElementById('lockScreenError');
-    const ls = document.getElementById('lockScreen');
-    const pc = document.getElementById('posContainer');
+    const pinIn     = document.getElementById('lock_pin');
+    const err       = document.getElementById('lockScreenError');
+    const ls        = document.getElementById('lockScreen');
+    const pc        = document.getElementById('posContainer');
     const submitBtn = document.getElementById('unlockSubmitBtn');
 
     const rawPin = pinIn.value.trim().toUpperCase();
     const digits = rawPin.replace(/\D/g, '');
+
+    // Guard: need exactly 4 digits
     if (!digits || digits.length !== 4) {
+        _clearPosPin();
         err.textContent = 'Please enter your 4-digit PIN.';
         err.style.display = 'block';
         pinIn.focus();
@@ -1961,6 +2049,7 @@ async function submitLockLogin() {
         || null;
 
     if (!companyId) {
+        _clearPosPin();
         err.textContent = 'System error: company_id missing. Refresh page.';
         err.style.display = 'block';
         return;
@@ -1975,6 +2064,15 @@ async function submitLockLogin() {
         submitBtn.innerHTML = originalBtnHtml;
     };
 
+    // Helper — clear PIN, show error, restore button
+    const failWith = (msg) => {
+        _clearPosPin();
+        err.textContent = msg;
+        err.style.display = 'block';
+        pinIn.focus();
+        resetButton();
+    };
+
     // --- STEP 1: Try OFFLINE first ---
     if (window.OfflineOutbox) {
         try {
@@ -1987,9 +2085,9 @@ async function submitLockLogin() {
         } catch (e) { console.warn('Offline login:', e); }
     }
 
-    // --- STEP 2: Server login (sets session) ---
+    // --- STEP 2: Server login ---
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 10000);
+    const timeoutId  = setTimeout(() => controller.abort(), 10000);
 
     try {
         const res = await fetch('/epa_shop/pos/api/cashier-login/', {
@@ -2005,7 +2103,7 @@ async function submitLockLogin() {
 
         const data = await res.json();
 
-        // ✅ SUCCESS: Register cashier for offline, unlock POS
+        // SUCCESS
         if (data.success && data.cashier) {
             const cashier = data.cashier;
 
@@ -2035,10 +2133,10 @@ async function submitLockLogin() {
 
             await unlockUI(cashier, `Welcome, ${cashier.name || 'Cashier'}!`);
             resetButton();
-            return; // ✅ Return to prevent falling into else
+            return;
         }
 
-        // ❌ SERVER SAID INVALID PIN — try offline fallback
+        // Server said invalid — try offline fallback
         if (window.OfflineOutbox) {
             try {
                 const c = await window.OfflineOutbox.verifyPin(digits, companyId);
@@ -2050,16 +2148,13 @@ async function submitLockLogin() {
             } catch (_) {}
         }
 
-        err.textContent = data.error || 'Invalid PIN.';
-        err.style.display = 'block';
-        pinIn.value = '';
-        pinIn.focus();
-        resetButton();
+        failWith(data.error || 'Invalid PIN.');
+        return;
 
     } catch (e) {
         clearTimeout(timeoutId);
 
-        // ❌ NETWORK FAILED — try offline fallback
+        // Network failed — try offline fallback
         if (window.OfflineOutbox) {
             try {
                 const c = await window.OfflineOutbox.verifyPin(digits, companyId);
@@ -2071,110 +2166,68 @@ async function submitLockLogin() {
             } catch (_) {}
         }
 
-        err.textContent = e.name === 'AbortError'
-            ? 'Server took too long to respond.'
-            : 'Connection error. PIN not found offline — ask manager to preload.';
-        err.style.display = 'block';
-        pinIn.value = '';
-        pinIn.focus();
-        resetButton();
+        failWith(
+            e.name === 'AbortError'
+                ? 'Server took too long to respond.'
+                : 'Connection error. PIN not found offline — ask manager to preload.'
+        );
     }
 }
+
+// ============================================================
+// LOCK / END SESSION
+// ============================================================
 function lockTerminal() {
     const ls = document.getElementById('lockScreen');
     const pc = document.getElementById('posContainer');
     const pinIn = document.getElementById('lock_pin');
-    const err = document.getElementById('lockScreenError');
 
-    // Clear active cashier from memory + IndexedDB
+    // Clear active cashier
     activeCashier = null;
     window.activeCashier = null;
     if (window.OfflineOutbox) {
         window.OfflineOutbox.lockTerminal().catch(() => {});
     }
 
-    // Hide Cashier Badge
+    // Hide cashier badge
     const badge = document.getElementById('cashierBadge');
     if (badge) badge.style.display = 'none';
 
-    // Hide POS, show Lock
+    // Hide POS, show lock
     if (pc) pc.style.display = 'none';
     if (ls) ls.style.display = 'flex';
-    if (err) err.style.display = 'none';
-    
-    // Clear PIN
-    pinValue = '';
-    pinRender();
-    if (pinIn) {
-        pinIn.value = '';
-        setTimeout(() => pinIn.focus(), 100);
-    }
+
+    // Reset PIN UI (circles + hidden input + hide error)
+    _resetPosPinUI();
+
+    if (pinIn) setTimeout(() => pinIn.focus(), 100);
 }
+
 async function endSession() {
-    // Lock offline DB
     if (window.OfflineOutbox) {
         try { await window.OfflineOutbox.lockTerminal(); } catch (e) {}
     }
-    
-    // Clear cashier
+
     activeCashier = null;
     window.activeCashier = null;
-    updateCashierBadge(null);
-    
-    // Clear cart (starts fresh next time)
+
+    const badge = document.getElementById('cashierBadge');
+    if (badge) badge.style.display = 'none';
+
     clearCart();
-    
-    // Show lock screen
+
     const ls = document.getElementById('lockScreen');
     const pc = document.getElementById('posContainer');
     if (ls) ls.style.display = 'flex';
     if (pc) pc.style.display = 'none';
-    
-    // Clear inputs
+
     const user = document.getElementById('lock_username');
-    const pin = document.getElementById('lock_pin');
-    const err = document.getElementById('lockScreenError');
     if (user) user.value = '';
-    if (pin) pin.value = '';
-    if (err) err.style.display = 'none';
-    
-    pinValue = '';
-    pinRender();
+
+    _resetPosPinUI();
+
     if (user) user.focus();
 }
-function pinRender() {
-    const dots = document.getElementById('pinDots');
-    const hidden = document.getElementById('lock_pin');
-    if (hidden) hidden.value = pinValue;
-    if (dots) {
-        // Onyesha • kwa kila digit, na • nyeupe-faint kwa zilizobaki
-        dots.textContent = '•'.repeat(pinValue.length) || '';
-        dots.style.opacity = pinValue.length ? '1' : '0.3';
-        if (!pinValue.length) dots.textContent = '••••';
-    }
-}
-function pinKey(digit) {
-    if (pinValue.length >= 4) return;
-    pinValue += digit;
-    pinRender();
-    // Auto-submit ukimaliza digits 4 — kama kwenye picha
-    if (pinValue.length === 4) {
-        setTimeout(() => submitLockLogin(), 250);
-    }
-}
-function pinClear() {
-    pinValue = '';
-    pinRender();
-}
-function pinBackspace() {
-    pinValue = pinValue.slice(0, -1);
-    pinRender();
-}
-function pinResetOnError() {
-    pinValue = '';
-    pinRender();
-}
-
 
 
 
@@ -5900,6 +5953,12 @@ window.removeRow = removeLine;
 window.completeSale = completeSale;
 window.processPayment = processPayment;
 
+// Pos PIN(onclick handlers need these global)
+window.pinKey = pinKey;
+window.pinClear = pinClear;
+window.pinBackspace = pinBackspace;
+window._resetPosPinUI = _resetPosPinUI;
+
 // Modal functions
 window.closeModal = closeModal;
 window.closePaymentModal = closePaymentModal;
@@ -5951,9 +6010,6 @@ window.viewSaleReceipt = viewSaleReceipt;
 window.pickSearchResult = pickSearchResult;
 
 // Draft helper functions (defined inside the block above)
-// ============================================
-// DRAFT HELPERS (Define last — fixes ReferenceError)
-// ============================================
 window.restoreDraft = function(id) {
     const drafts = JSON.parse(localStorage.getItem('pos_drafts') || '[]');
     const draft = drafts.find(d => d.id === id);
@@ -5968,7 +6024,6 @@ window.restoreDraft = function(id) {
     if (typeof renderOrderPreview === 'function') renderOrderPreview();
     if (typeof closeDraftsModal === 'function') closeDraftsModal();
 };
-
 window.deleteDraft = function(id) {
     let drafts = JSON.parse(localStorage.getItem('pos_drafts') || '[]');
     drafts = drafts.filter(d => d.id !== id);
