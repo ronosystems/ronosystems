@@ -975,14 +975,22 @@
                 <div class="tab-content" id="tab-pricecheck">
                     <div class="groupbox" style="margin-top: 14px; height: 100%; display: flex; flex-direction: column;">
                         <span class="groupbox-title">Offline Price Checker</span>
-                        
+
                         <div style="display:flex; gap:8px; margin-bottom: 15px; position: relative;">
                             <div style="flex:1; position: relative;">
-                                <input type="text" id="pc_search_input" class="pos-input full" style="height: 40px; font-size: 16px;" placeholder="Scan barcode / IMEI / type name..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault(); runPriceCheck();}">
+                                <input type="text" id="pc_search_input" class="pos-input full"
+                                    style="height: 40px; font-size: 16px;"
+                                    placeholder="Scan barcode / IMEI / type name..."
+                                    autocomplete="off"
+                                    onkeydown="pcHandleEnter(event)">
                                 <!-- Price Checker Suggestions Dropdown -->
-                                <div class="barcode-results" id="pc_suggestions" style="position: absolute; top: 100%; left: 0; right: 0; z-index: 1000; margin-top: 2px;"></div>
+                                <div class="barcode-results" id="pc_suggestions"
+                                    style="position: absolute; top: 100%; left: 0; right: 0; z-index: 1000; margin-top: 2px;"></div>
                             </div>
-                            <button class="btn-3d" style="height: 40px; background: #3366cc; color: #fff;" onclick="runPriceCheck()"><i class="fas fa-search"></i> Search</button>
+                            <button class="btn-3d" style="height: 40px; background: #3366cc; color: #fff;"
+                                    onclick="runPriceCheck()">
+                                <i class="fas fa-search"></i> Search
+                            </button>
                         </div>
 
                         <div id="pc_results" style="flex:1; background: #fff; border: 2px inset #808080; overflow-y: auto; padding: 10px;">
@@ -2973,6 +2981,72 @@ function initSearchInput() {
     inp.addEventListener('input', onSearchInput);
     inp.addEventListener('keydown', onSearchKeyDown);
 }
+
+function initPcSearchInput() {
+    const inp = document.getElementById('pc_search_input');
+    if (!inp || inp._wired) return;
+    inp._wired = true;
+
+    inp.addEventListener('input', (e) => {
+        const q = e.target.value.trim();
+        if (pcDebounce) clearTimeout(pcDebounce);
+
+        if (q.length < 1) {
+            const box = document.getElementById('pc_suggestions');
+            if (box) { box.classList.remove('active'); box.innerHTML = ''; }
+            return;
+        }
+
+        // Only hit the server for numeric/barcode-like input
+        if (/^\d+$/.test(q) || q.length >= 4) {
+            pcDebounce = setTimeout(async () => {
+                try {
+                    const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(q)}`);
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    const units = data.units || [];
+                    _pcCurrentResults = units;
+
+                    const box = document.getElementById('pc_suggestions');
+                    if (!box) return;
+
+                    if (!units.length) {
+                        box.innerHTML = `<div class="barcode-no-match">No product found for "<b>${escapeHtml(q)}</b>"</div>`;
+                        box.classList.add('active');
+                        return;
+                    }
+
+                    box.innerHTML = units.map((u, i) => `
+                        <div class="barcode-result-item" onclick="window._selectPcItem(${i})">
+                            <div class="row-top">
+                                <span>${escapeHtml(u.name || '')}</span>
+                                <span>${money(u.price)}</span>
+                            </div>
+                            <div style="font-size:11px; color:#555;">
+                                <span class="identifier">${escapeHtml(u.identifier || u.product_code || '')}</span>
+                                <span style="margin-left:8px;">Stock: ${u.stock || 1}</span>
+                            </div>
+                        </div>
+                    `).join('');
+                    box.classList.add('active');
+                } catch (err) {
+                    console.warn('PC suggestions failed:', err);
+                }
+            }, 250);
+        }
+    });
+
+    // Close on Escape
+    inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            const box = document.getElementById('pc_suggestions');
+            if (box) { box.classList.remove('active'); box.innerHTML = ''; }
+        }
+    });
+}
+
+initPcSearchInput();
+
 
 document.addEventListener('click', (e) => {
     const box = document.getElementById('barcodeResults');
@@ -5309,74 +5383,76 @@ async function forceSyncAll() {
 // ============================================
 // PRICE CHECKER LIVE SUGGESTIONS
 // ============================================
-
 if (pcSearchInput && pcSuggestions) {
     pcSearchInput.addEventListener('input', function() {
+        if (window._pcSuppressNextInput) {
+            window._pcSuppressNextInput = false;
+            return;
+        }
+
         const query = this.value.trim();
-        
         if (pcDebounce) clearTimeout(pcDebounce);
 
         if (query.length < 1) {
             pcSuggestions.innerHTML = '';
             pcSuggestions.classList.remove('active');
+            _pcCurrentResults = [];
             return;
         }
 
         pcDebounce = setTimeout(async () => {
+            const liveQuery = pcSearchInput.value.trim();
+            if (!liveQuery) return;
+
             try {
-                // 1. Try barcode/product search
-                const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(query)}`);
+                const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(liveQuery)}`);
                 const data = await res.json();
                 let units = data.units || [];
 
-                // 2. Fallback to IMEI/Serial search
                 if (units.length === 0) {
-                    const imeiRes = await fetch(`/epa_shop/pos/search-imei/?q=${encodeURIComponent(query)}`);
+                    const imeiRes = await fetch(`/epa_shop/pos/search-imei/?q=${encodeURIComponent(liveQuery)}`);
                     const imeiData = await imeiRes.json();
-                    // Map IMEI results to the same structure
                     units = (imeiData.units || []).map(u => ({
                         identifier: u.identifier,
                         product_code: u.product_code,
-                        name: u.product_name, // IMEI returns product_name
+                        name: u.product_name,
                         brand: u.brand,
                         model: u.model,
                         category: u.category,
                         price: u.price,
                         best_price: u.best_price || 0,
+                        wholesale_price: u.wholesale_price || 0,
                         unit_type: u.unit_type,
                         stock: u.stock || 1,
                     }));
                 }
 
-                if (units.length > 0) {
-                    let html = '';
-                    
-                    // Clear the global results array for this new search
-                    _pcCurrentResults = units;
+                if (!pcSearchInput.value.trim()) return;
 
+                if (units.length > 0) {
+                    _pcCurrentResults = units;
+                    let html = '';
                     units.forEach((u, index) => {
                         const badge = u.unit_type === 'IMEI' ? 'imei' :
                                       u.unit_type === 'Serial' ? 'serial' :
                                       u.unit_type === 'Barcode' ? 'barcode' : 'sku';
-                        
                         html += `
                             <div class="barcode-result-item" onclick="window._selectPcItem(${index})">
                                 <div class="row-top">
-                                    <span>${u.name}</span>
+                                    <span>${escapeHtml(u.name || '')}</span>
                                     <span>${money(u.price)}</span>
                                 </div>
                                 <div style="font-size: 11px; color: #555;">
-                                    <span class="identifier">${u.identifier || u.product_code}</span>
-                                    <span class="badge-tag ${badge}" style="margin-left: 8px;">${u.unit_type}</span>
+                                    <span class="identifier">${escapeHtml(u.identifier || u.product_code || '')}</span>
+                                    <span class="badge-tag ${badge}" style="margin-left: 8px;">${escapeHtml(u.unit_type || 'SKU')}</span>
                                     <span style="margin-left: 8px;">Stock: ${u.stock || 1}</span>
                                 </div>
-                            </div>
-                        `;
+                            </div>`;
                     });
                     pcSuggestions.innerHTML = html;
                     pcSuggestions.classList.add('active');
                 } else {
-                    pcSuggestions.innerHTML = `<div class="barcode-no-match">No product found for "<b>${query}</b>"</div>`;
+                    pcSuggestions.innerHTML = `<div class="barcode-no-match">No product found for "<b>${escapeHtml(liveQuery)}</b>"</div>`;
                     pcSuggestions.classList.add('active');
                 }
             } catch (err) {
@@ -5385,7 +5461,6 @@ if (pcSearchInput && pcSuggestions) {
         }, 300);
     });
 
-    // Close suggestions when clicking outside
     document.addEventListener('click', function(e) {
         if (pcSuggestions && !pcSearchInput.contains(e.target) && !pcSuggestions.contains(e.target)) {
             pcSuggestions.classList.remove('active');
@@ -5539,21 +5614,18 @@ function _selectPcItem(index) {
     const unit = _pcCurrentResults[index];
     if (!unit) return;
 
-    // 1. Fill the search box with the picked identifier
-    if (pcSearchInput) {
-        pcSearchInput.value = unit.identifier || unit.product_code || unit.name || '';
-    }
+    // Prefer the scanned identifier, fall back to product code / name
+    const q = unit.identifier || unit.product_code || unit.name || '';
 
-    // 2. Hide the suggestion dropdown
+    // Hide suggestions
     if (pcSuggestions) {
         pcSuggestions.classList.remove('active');
         pcSuggestions.innerHTML = '';
     }
+    _pcCurrentResults = [];
 
-    // 3. Run the price check for this item
-    if (typeof runPriceCheck === 'function') {
-        runPriceCheck();
-    }
+    // Run the check directly with the chosen identifier — no input round-trip
+    runPriceCheck(q);
 }
 
 
@@ -6025,79 +6097,268 @@ function filterCustomerList() {
     renderCustomerRows(filtered);
 }
 
-function runPriceCheck() {
-    const q = document.getElementById('pc_search_input')?.value.trim();
+
+
+
+// ============================================================
+// PRICE CHECKER — Scan bar handler (clears + refocuses on scan)
+// ============================================================
+function pcHandleEnter(e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    clearTimeout(pcDebounce);
+
+    const input = document.getElementById('pc_search_input');
+    const v = (input?.value || '').trim();
+
+    // Suppress the 'input' event that clearing input.value will fire
+    window._pcSuppressNextInput = true;
+    if (input) input.value = '';
+
+    runPriceCheck(v);
+}
+
+async function runPriceCheck(explicitQuery) {
+    const input = document.getElementById('pc_search_input');
     const resultsDiv = document.getElementById('pc_results');
+    const suggestions = document.getElementById('pc_suggestions');
     if (!resultsDiv) return;
-    
+
+    const q = (explicitQuery !== undefined ? explicitQuery : (input?.value || '')).trim();
+
+    // Hide suggestions dropdown immediately
+    if (suggestions) {
+        suggestions.classList.remove('active');
+        suggestions.innerHTML = '';
+    }
+    _pcCurrentResults = [];
+
+    // Clear scan bar right away so next scan starts fresh
+    if (input) {
+        input.value = '';
+        input.focus();
+    }
+
     if (!q) {
-        resultsDiv.innerHTML = '<div style="text-align: center; color: #888; margin-top: 20px;">Scan or type to check a price.</div>';
+        resultsDiv.innerHTML = '<div style="text-align:center; color:#888; margin-top:20px;">Scan or type to check a price.</div>';
         return;
     }
 
-    // Try to use the global search engine we built
-    if (typeof searchProductsByQuery === 'function') {
-        const results = searchProductsByQuery(q);
-        if (results.length > 0) {
-            const rec = results[0]; // Show the top match
-            const u = rec._product;
-            
-            // Build the price check result card (similar to the dropdown logic)
-            const hasBestPrice = u.best_price && parseFloat(u.best_price) > 0;
-            
-            let bestPriceHtml = '';
-            if (hasBestPrice) {
-                bestPriceHtml = `
-                    <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding-left: 15px;">
-                        <div id="pcBestPriceBtn" style="cursor: pointer; background: #fff8e1; border: 2px solid #ffcc66; padding: 8px 12px; border-radius: 4px; text-align: center; width: 100%;" onclick="document.getElementById('pcBestPriceBtn').style.display='none'; document.getElementById('pcBestPriceBox').style.display='block';">
-                            <div style="font-size: 10px; color: #cc8800; font-weight: 700;"><i class="fas fa-lock"></i> BEST PRICE</div>
-                            <div style="font-size: 12px; color: #cc8800; margin-top: 2px;">Click to Reveal</div>
-                        </div>
-                        <div id="pcBestPriceBox" style="display: none; cursor: pointer; background: #e8f5e9; border: 2px solid #009900; padding: 8px 12px; border-radius: 4px; text-align: center; width: 100%;" onclick="document.getElementById('pcBestPriceBtn').style.display='block'; document.getElementById('pcBestPriceBox').style.display='none';">
-                            <div style="font-size: 10px; color: #009900; font-weight: 700;"><i class="fas fa-eye-slash"></i> CLICK TO HIDE</div>
-                            <div style="font-size: 24px; font-weight: 900; color: #009900; margin-top: 2px;">${money(u.best_price)}</div>
-                        </div>
-                    </div>
-                `;
-            } else {
-                bestPriceHtml = `
-                    <div style="flex: 1; display: flex; justify-content: center; align-items: center; padding-left: 15px; color: #aaa; font-size: 11px;">
-                        No Best Price
-                    </div>
-                `;
+    resultsDiv.innerHTML = '<div style="text-align:center; color:#888; padding:20px;">Searching...</div>';
+
+    let rec = null;
+
+    try {
+        // 1) Local index first
+        if (typeof searchProductsByQuery === 'function') {
+            const local = searchProductsByQuery(q);
+            if (local.length > 0) rec = local[0];
+        }
+
+        // 2) Fallback: barcode / IMEI / Serial API
+        if (!rec) {
+            try {
+                const res = await fetch(`/epa_shop/pos/search/barcode/?q=${encodeURIComponent(q)}`);
+                if (res.ok) {
+                    const data = await res.json();
+                    const unit = (data.units && data.units[0]) || data.match;
+                    if (unit) {
+                        rec = {
+                            _product: {
+                                product_code: unit.product_code,
+                                name: unit.name || unit.product_name,
+                                brand: unit.brand,
+                                model: unit.model,
+                                category: unit.category,
+                                price: unit.price,
+                                best_price: unit.best_price || 0,
+                                wholesale_price: unit.wholesale_price || 0,
+                                stock: unit.stock || 1,
+                                image: unit.image || null,
+                                units: [{
+                                    identifier: unit.identifier,
+                                    unit_type: unit.unit_type || 'SKU'
+                                }]
+                            }
+                        };
+                    }
+                }
+            } catch (e) {
+                console.warn('Price check barcode lookup failed:', e);
             }
+        }
 
-            const thumbHtml = u.image ? `<img src="${u.image}" style="max-width: 100%; max-height: 100%; object-fit: contain;">` : `<span style="font-size: 30px;">${CATEGORY_EMOJI[u.category] || '📦'}</span>`;
-
-            resultsDiv.innerHTML = `
-                <div style="display: flex; flex-direction: column; height: 100%; border: 2px solid #808080; background: #fff;">
-                    <div style="background: #f8f9fa; padding: 15px; display: flex; align-items: stretch; border-bottom: 2px solid #ccc;">
-                        <div style="width: 100px; border-right: 2px solid #eee; padding-right: 15px; display: flex; align-items: center; justify-content: center;">
-                            <div style="width: 80px; height: 80px; background: #fff; border: 2px solid #ccc; display: flex; align-items: center; justify-content: center; overflow: hidden;">
-                                ${thumbHtml}
-                            </div>
-                        </div>
-                        <div style="flex: 1.5; border-right: 2px solid #eee; padding: 0 15px; display: flex; flex-direction: column; justify-content: center;">
-                            <h3 style="margin: 0 0 5px 0; font-size: 16px; color: #000;">${u.name}</h3>
-                            <div style="font-size: 11px; color: #555; margin-bottom: 2px;"><strong>Brand:</strong> ${u.brand || 'N/A'}</div>
-                            <div style="font-size: 11px; color: #555; margin-bottom: 2px;"><strong>SKU:</strong> ${u.product_code}</div>
-                            <div style="font-size: 11px; color: #555;"><strong>Stock:</strong> <span style="color: #009900; font-weight: 700;">${u.stock || 'N/A'}</span></div>
-                        </div>
-                        <div style="flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; border-right: 2px solid #eee; padding: 0 15px;">
-                            <div style="font-size: 10px; color: #555; text-transform: uppercase; margin-bottom: 5px;">Selling Price</div>
-                            <div style="font-size: 28px; font-weight: 900; color: #3366cc;">${money(u.price)}</div>
-                        </div>
-                        ${bestPriceHtml}
-                    </div>
-                </div>
-            `;
+        if (!rec) {
+            resultsDiv.innerHTML = `<div style="text-align:center; color:#cc0000; padding:20px;">
+                No product found for "<b>${escapeHtml(q)}</b>"
+            </div>`;
             return;
         }
-    }
 
-    // Fallback if search engine isn't loaded
-    resultsDiv.innerHTML = `<div style="text-align: center; color: #cc0000; margin-top: 20px;">No product found for "${q}"</div>`;
+        const u = rec._product;
+        const hasBestPrice = u.best_price && parseFloat(u.best_price) > 0;
+
+        const unitInfo = (u.units && u.units[0]) || {};
+        const identifier = unitInfo.identifier || '';
+        const unitType = unitInfo.unit_type || 'SKU';
+
+        const thumbHtml = u.image
+            ? `<img src="${u.image}" style="max-width:100%; max-height:100%; object-fit:contain;">`
+            : `<span style="font-size:54px;">${CATEGORY_EMOJI[u.category] || '📦'}</span>`;
+
+        const bestPriceHtml = hasBestPrice
+            ? `
+                <div id="pcBestPriceBtn"
+                     style="cursor:pointer; background:#fff8e1; border:2px solid #ffcc66;
+                            padding:8px 12px; border-radius:4px; text-align:center; width:100%;"
+                     onclick="document.getElementById('pcBestPriceBtn').style.display='none';
+                              document.getElementById('pcBestPriceBox').style.display='flex';">
+                    <div style="font-size:10px; color:#cc8800; font-weight:700;">
+                        <i class="fas fa-lock"></i> BEST PRICE
+                    </div>
+                    <div style="font-size:12px; color:#cc8800; margin-top:2px;">Click to Reveal</div>
+                </div>
+                <div id="pcBestPriceBox"
+                     style="display:none; cursor:pointer; background:#e8f5e9;
+                            border:2px solid #009900; padding:8px 12px; border-radius:4px;
+                            text-align:center; width:100%; flex-direction:column;
+                            align-items:center; justify-content:center;"
+                     onclick="document.getElementById('pcBestPriceBtn').style.display='flex';
+                              document.getElementById('pcBestPriceBox').style.display='none';">
+                    <div style="font-size:10px; color:#009900; font-weight:700;">
+                        <i class="fas fa-eye-slash"></i> CLICK TO HIDE
+                    </div>
+                    <div style="font-size:clamp(18px, 2.4vw, 28px); font-weight:900; color:#009900; margin-top:2px;">
+                        ${money(u.best_price)}
+                    </div>
+                </div>`
+            : `
+                <div style="background:#f1f1f1; border:2px dashed #aaa; padding:8px 12px;
+                            border-radius:4px; text-align:center; width:100%; color:#888;">
+                    <div style="font-size:10px; font-weight:700;"><i class="fas fa-ban"></i> BEST PRICE</div>
+                    <div style="font-size:12px; margin-top:2px;">Not set</div>
+                </div>`;
+
+        resultsDiv.innerHTML = `
+            <div style="display:flex; gap:14px; height:100%; min-height:320px;">
+
+                <!-- LEFT COLUMN: 50% top = details, 50% bottom = image preview -->
+                <div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:10px; height:100%;">
+
+                    <!-- ROW 1 (50% height): Name, model, product code, barcode, stock qty -->
+                    <div style="flex:1 1 50%; min-height:0; overflow-y:auto; background:#f8f9fa;
+                                border:2px solid #808080; padding:12px;">
+                        <div style="font-size:18px; font-weight:800; color:#000; line-height:1.25;">
+                            ${escapeHtml(u.name || '(unnamed)')}
+                        </div>
+
+                        <div style="font-size:13px; color:#444; margin-top:4px;">
+                            ${escapeHtml(u.brand || '')} ${escapeHtml(u.model || '')}
+                        </div>
+
+                        <div style="margin-top:10px; font-size:13px;">
+                            <div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dashed #ccc;">
+                                <span style="color:#666;">Product Code</span>
+                                <b>${escapeHtml(u.product_code || '—')}</b>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dashed #ccc;">
+                                <span style="color:#666;">Barcode / ID</span>
+                                <b style="font-family:'Courier New',monospace;">${escapeHtml(identifier || '—')}</b>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dashed #ccc;">
+                                <span style="color:#666;">ID Type</span>
+                                <b>${escapeHtml(unitType)}</b>
+                            </div>
+                            <div style="display:flex; justify-content:space-between; padding:4px 0;">
+                                <span style="color:#666;">Stock Qty (Accessories)</span>
+                                <b style="color:#009900; font-size:15px;">${u.stock || 0}</b>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ROW 2 (50% height): Image Preview -->
+                    <div style="flex:1 1 50%; min-height:0; background:#fff;
+                                border:2px solid #808080; display:flex;
+                                align-items:center; justify-content:center; overflow:hidden;">
+                        ${thumbHtml}
+                    </div>
+                </div>
+
+                <!-- RIGHT COLUMN: 33% Selling Price / 33% Best Price / 33% Wholesale -->
+                <div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:10px; height:100%;">
+
+                    <!-- ROW 1 (33%): Selling Price -->
+                    <div style="flex:1 1 33.33%; min-height:0; display:flex; flex-direction:column;
+                                align-items:center; justify-content:center; text-align:center;
+                                background:#000; color:#00ff00; border:2px solid #808080;
+                                padding:10px;">
+                        <div style="font-size:11px; color:#aaa; font-weight:700; text-transform:uppercase; letter-spacing:0.5px;">
+                            Selling Price
+                        </div>
+                        <div style="font-size:clamp(22px, 3vw, 38px); font-weight:900; margin-top:4px;">
+                            ${money(u.price)}
+                        </div>
+                    </div>
+
+                    <!-- ROW 2 (33%): Best Price — click to reveal -->
+                    <div style="flex:1 1 33.33%; min-height:0; display:flex;
+                                align-items:center; justify-content:center;
+                                background:#fff8e1; border:2px solid #808080; padding:10px;">
+                        <div style="width:100%; display:flex; align-items:center; justify-content:center;">
+                            ${bestPriceHtml}
+                        </div>
+                    </div>
+
+                    <!-- ROW 3 (33%): Wholesale Price — not integrated yet -->
+                    <div style="flex:1 1 33.33%; min-height:0; display:flex; flex-direction:column;
+                                align-items:center; justify-content:center; text-align:center;
+                                background:#e5e5e5; border:2px dashed #888; padding:10px; color:#666;">
+                        <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px;">
+                            Wholesale Price
+                        </div>
+                        <div style="font-size:14px; font-weight:800; margin-top:4px;">
+                            Unavailable Now
+                        </div>
+                        <div style="font-size:10px; margin-top:2px;">
+                            Coming Soon
+                        </div>
+                    </div>
+                </div>
+
+            </div>`;
+    } catch (e) {
+        console.error('Price check failed:', e);
+        resultsDiv.innerHTML = `<div style="text-align:center; color:#cc0000; padding:20px;">
+            Price check error for "<b>${escapeHtml(q)}</b>". Please try again.
+        </div>`;
+    } finally {
+        // Always clear + refocus scan bar for the next scan
+        if (input) {
+            input.value = '';
+            input.focus();
+        }
+    }
 }
+
+function _selectPcItem(index) {
+    const unit = _pcCurrentResults[index];
+    if (!unit) return;
+
+    const q = unit.identifier || unit.product_code || unit.name || '';
+
+    if (pcSuggestions) {
+        pcSuggestions.classList.remove('active');
+        pcSuggestions.innerHTML = '';
+    }
+    _pcCurrentResults = [];
+
+    // Run directly with the identifier — no input round-trip
+    runPriceCheck(q);
+}
+
+
+
+
 
 async function openPendingSalesPicker() {
     const modal = document.getElementById('pendingSalesModal');
