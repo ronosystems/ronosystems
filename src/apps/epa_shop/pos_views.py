@@ -211,13 +211,27 @@ def pos_dashboard(request):
     company_settings = get_company_settings(company)
     receipt_settings = company_settings.get('receipt', {})
     require_pos_pin = company_settings.get('payment', {}).get('require_pos_pin', False)
+
+    # ✅ Prefer the PIN-logged-in POS cashier's role; fall back to Django user role
+    pos_cashier = _current_cashier(request)
+    effective_role = (pos_cashier or {}).get('role') or request.user.role
+
+    can_view_dashboard = (
+        effective_role in (
+            'company_admin', 'company_manager', 'company_owner',
+            'super_admin', 'stock_controller', 'customer_care',
+        )
+        or is_viewing_company
+    )
+
     context = {
         'company': company,
         'branches': branches,
         'user_branch': user_branch,
         'page_title': 'Point of Sale',
         'page_subtitle': 'Process customer sales',
-        'user_role': request.user.role,
+        'user_role': effective_role,        # ✅ now reflects POS cashier
+        'can_view_dashboard': can_view_dashboard,
         'is_viewing_company': is_viewing_company,
         'support_mode': is_viewing_company,
         'enable_tax': enable_tax,
@@ -229,6 +243,7 @@ def pos_dashboard(request):
         'pos_pin_hash': '',
     }
     return render(request, 'epa_shop/pos.html', context)
+
 
 # ============================================
 # SEARCH PRODUCTS
