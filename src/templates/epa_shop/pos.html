@@ -976,7 +976,7 @@
                                 </thead>
                                 <!-- FIXED ID: todayOrdersBody -->
                                 <tbody id="todayOrdersBody">
-                                    <tr><td colspan="6" style="text-align: center; padding: 20px; color: #888;">Loading pending Orders...</td></tr>
+                                    <tr><td colspan="6" style="text-align: center; padding: 20px; color: #888;">Loading Today Orders...</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -4556,7 +4556,6 @@ async function loadPendingOrdersList() {
     }
 
     try {
-        // This API should return ALL orders with status 'pending', not just today.
         const response = await fetch('/epa_shop/api/pending-orders/'); 
         if (!response.ok) throw new Error('Server error');
         
@@ -4594,9 +4593,12 @@ async function loadPendingOrdersList() {
                     <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; color: #009900; font-weight: bold; font-size: 11px;">
                         Pending Payment
                     </td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; white-space: nowrap;">
                         <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #ff8800; color: #fff;" onclick="selectPendingSale('${order.id}')">
                             <i class="fas fa-money-bill"></i> Pay
+                        </button>
+                        <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff; margin-left: 4px;" onclick="viewSaleReceipt(${order.id})">
+                            <i class="fas fa-eye"></i> View
                         </button>
                     </td>
                 </tr>
@@ -4617,12 +4619,10 @@ async function loadTodayOrders() {
     const totalDisplay = document.getElementById('todayOrdersTotal');
     if (!tbody) return;
 
-    // Force clear immediately
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px;">Loading...</td></tr>';
     if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
 
     try {
-        // USE THE CORRECT URL
         const res = await fetch('/epa_shop/api/today-orders/', {
             credentials: 'same-origin',
             cache: 'no-store'
@@ -4633,13 +4633,11 @@ async function loadTodayOrders() {
         const data = await res.json();
         const ordersArray = Array.isArray(data) ? data : (data.sales || []);
 
-        // CLEAR THE TABLE AGAIN
         tbody.innerHTML = '';
 
         if (ordersArray.length === 0) {
             tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No orders today.</td></tr>';
             if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
-            console.log('[POS] No orders today. Table cleared.');
             return;
         }
 
@@ -4663,9 +4661,12 @@ async function loadTodayOrders() {
                     <td style="padding: 8px; border-bottom: 1px solid #eee;">${order.customer_name || 'Walk-in'}</td>
                     <td style="padding: 8px; border-bottom: 1px solid #eee;">${order.cashier_name || 'System'}</td>
                     <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(orderTotal)}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center;">
+                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; white-space: nowrap;">
                         <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #ff8800; color: #fff;" onclick="selectPendingSale('${order.id}')">
                             <i class="fas fa-money-bill"></i> Pay
+                        </button>
+                        <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff; margin-left: 4px;" onclick="viewSaleReceipt(${order.id})">
+                            <i class="fas fa-eye"></i> View
                         </button>
                     </td>
                 </tr>
@@ -4674,7 +4675,6 @@ async function loadTodayOrders() {
 
         tbody.innerHTML = html;
         if (totalDisplay) totalDisplay.textContent = `Total: ${money(grandTotal)}`;
-        console.log(`[POS] Loaded ${ordersArray.length} orders for today.`);
 
     } catch (err) {
         console.error('Error loading today orders:', err);
