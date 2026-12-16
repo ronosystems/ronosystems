@@ -1407,6 +1407,7 @@
     </div>
 </div>
 
+
 <!-- ============================================ -->
 <!-- CHECKOUT / CUSTOMER MODAL                    -->
 <!-- ============================================ -->
@@ -1449,21 +1450,82 @@
                 </div>
 
                 <div id="checkoutCashPanel" style="margin-top:10px;">
-                    <div class="modal-field" style="margin-bottom:6px;">
-                        <label>Amount Tendered <span class="text-danger">*</span></label>
-                        <input type="number" id="checkoutTendered"
-                               step="0.01" min="0"
-                               placeholder="0.00"
-                               oninput="updateCheckoutChange()"
-                               onkeydown="handleCheckoutEnter(event, 'tendered')">
+
+                    <!-- ===== PAYMENT MODE: FULL vs PARTIAL ===== -->
+                    <div style="margin-bottom:12px;">
+                        <label style="display:block; font-weight:700; font-size:12px; margin-bottom:6px;">
+                            How much is the customer paying now?
+                        </label>
+
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+
+                            <!-- PAY FULL -->
+                            <label id="payFullLabel"
+                                   style="display:flex; align-items:center; justify-content:center; gap:8px;
+                                          padding:12px 10px; border:2px solid #009900; border-radius:6px;
+                                          background:#d4edda; font-weight:800; font-size:13px;
+                                          cursor:pointer; color:#155724; user-select:none;">
+                                <input type="radio" name="checkoutPayMode" value="full"
+                                       id="checkoutPayFull" checked
+                                       onchange="onPaymentModeChange()"
+                                       style="margin:0; accent-color:#009900;">
+                                <span><i class="fas fa-check-circle"></i> PAY FULL</span>
+                            </label>
+
+                            <!-- PAY PARTIAL -->
+                            <label id="payPartialLabel"
+                                   style="display:flex; align-items:center; justify-content:center; gap:8px;
+                                          padding:12px 10px; border:2px solid #cc8800; border-radius:6px;
+                                          background:#fff8e1; font-weight:800; font-size:13px;
+                                          cursor:pointer; color:#856404; user-select:none;">
+                                <input type="radio" name="checkoutPayMode" value="partial"
+                                       id="checkoutPayPartial"
+                                       onchange="onPaymentModeChange()"
+                                       style="margin:0; accent-color:#cc8800;">
+                                <span><i class="fas fa-clock"></i> PAY PARTIAL</span>
+                            </label>
+                        </div>
                     </div>
-                    <div style="display:flex; justify-content:space-between; padding:6px 8px;
-                                background:#e8f5e9; border:2px solid; border-color:#808080 #ffffff #ffffff #808080;">
-                        <span style="font-weight:700;">Change Due:</span>
-                        <span id="checkoutChange" style="font-weight:900; color:#009900; font-size:16px;">
-                            KSh 0.00
-                        </span>
+
+                    <!-- ===== AMOUNT FIELD (changes by mode) ===== -->
+                    <div id="checkoutFullAmountBlock">
+                        <div class="modal-field" style="margin-bottom:6px;">
+                            <label>Amount Tendered <span class="text-danger">*</span></label>
+                            <input type="number" id="checkoutTendered"
+                                   step="0.01" min="0"
+                                   placeholder="0.00"
+                                   oninput="updateCheckoutChange()"
+                                   onkeydown="handleCheckoutEnter(event, 'tendered')">
+                        </div>
+                        <div style="display:flex; justify-content:space-between; padding:6px 8px;
+                                    background:#e8f5e9; border:2px solid; border-color:#808080 #ffffff #ffffff #808080;">
+                            <span style="font-weight:700;">Change Due:</span>
+                            <span id="checkoutChange" style="font-weight:900; color:#009900; font-size:16px;">
+                                KSh 0.00
+                            </span>
+                        </div>
                     </div>
+
+                    <div id="checkoutPartialAmountBlock" style="display:none; margin-top:10px;">
+                        <div class="modal-field" style="margin-bottom:6px;">
+                            <label>Amount Paying Now <span class="text-danger">*</span></label>
+                            <input type="number" id="checkoutPayNow"
+                                   step="0.01" min="0"
+                                   placeholder="0.00"
+                                   oninput="updateCheckoutPartialSummary()"
+                                   onkeydown="handleCheckoutEnter(event, 'payNow')">
+                        </div>
+                        <div style="display:flex; justify-content:space-between; padding:6px 8px;
+                                    background:#fff; border:2px solid #808080;">
+                            <span style="font-weight:700;">Remaining Balance:</span>
+                            <span id="checkoutRemaining"
+                                  style="font-weight:900; color:#cc0000; font-size:16px;">
+                                KSh 0.00
+                            </span>
+                        </div>
+                    </div>
+                    <!-- ===== END AMOUNT BLOCKS ===== -->
+
                 </div>
 
                 <div id="checkoutRefPanel" style="margin-top:10px; display:none;">
@@ -1876,9 +1938,6 @@ function downloadPDF() { window.print(); }
 function openPaymentModal(method) { completeSale(); }
 function onF8Click() { if (cart.length === 0) openPendingSalesPicker(); else payLater(); }
 function returnSale() { alert('Return feature requires backend connection.'); }
-function loadPendingOrdersList() { showIndicator('Pending orders list loaded'); }
-function loadPendingSync() { showIndicator('Pending sync loaded'); }
-function loadTodaySales() { showIndicator('Today sales loaded'); }
 
 
 
@@ -3567,7 +3626,12 @@ function completeSale() {
     hideCheckoutError();
     window._mpesaStkConfirmed = false;
     document.getElementById('checkoutModal').classList.add('active');
-    
+
+    // Reset payment mode to Full every time the modal opens
+    const _full = document.getElementById('checkoutPayFull');
+    if (_full) _full.checked = true;
+    if (typeof onPaymentModeChange === 'function') onPaymentModeChange();
+
     setTimeout(() => { 
         if (currentPaymentMethod === 'cash') {
             const tenderedInput = document.getElementById('checkoutTendered');
@@ -3595,10 +3659,18 @@ function populateCheckoutBranch() {
     }
 }
 
-function closeCheckoutModal() { 
+function closeCheckoutModal() {
     const modal = document.getElementById('checkoutModal');
-    if (modal) modal.classList.remove('active'); 
-    if (searchInput) searchInput.focus(); 
+    if (modal) modal.classList.remove('active');
+
+    // Re-show the Full/Partial toggle for next new sale
+    const payModeBlock = document.querySelector('#checkoutCashPanel > div:first-child');
+    if (payModeBlock) payModeBlock.style.display = '';
+
+    // Default back to Full mode
+    const fullRadio = document.getElementById('checkoutPayFull');
+    if (fullRadio) fullRadio.checked = true;
+    onPaymentModeChange();
 }
 
 function onCheckoutCustomerTypeChange() {
@@ -3810,12 +3882,122 @@ function confirmMpesaMessage() {
     });
 }
 
+
+// ============================================
+// ============================================
+// PAYMENT MODE (FULL / PARTIAL) HELPERS
+// ============================================
+function _checkoutTotal() {
+    const el = document.getElementById('checkoutTotalDisplay');
+    const raw = el ? el.textContent.replace(/[^0-9.]/g, '') : '0';
+    return parseFloat(raw) || 0;
+}
+
+function _isPartialMode() {
+    return !!document.getElementById('checkoutPayPartial')?.checked;
+}
+
+function onPaymentModeChange() {
+    const fullBlock    = document.getElementById('checkoutFullAmountBlock');
+    const partialBlock = document.getElementById('checkoutPartialAmountBlock');
+    const fullLabel    = document.getElementById('payFullLabel');
+    const partialLabel = document.getElementById('payPartialLabel');
+    const tenderEl     = document.getElementById('checkoutTendered');
+    const payNowEl     = document.getElementById('checkoutPayNow');
+    const total        = _checkoutTotal();
+
+    if (!_isPartialMode()) {
+        // ---- FULL MODE ----
+        if (fullBlock)    fullBlock.style.display = '';
+        if (partialBlock) partialBlock.style.display = 'none';
+        if (payNowEl) payNowEl.value = '';
+        if (fullLabel) {
+            fullLabel.style.background = '#d4edda';
+            fullLabel.style.borderColor = '#009900';
+            fullLabel.style.color = '#155724';
+        }
+        if (partialLabel) {
+            partialLabel.style.background = '#fff8e1';
+            partialLabel.style.borderColor = '#cc8800';
+            partialLabel.style.color = '#856404';
+        }
+        // Auto-feed the full amount into Tendered
+        if (tenderEl) {
+            tenderEl.disabled = false;
+            tenderEl.value = total.toFixed(2);
+            updateCheckoutChange();
+        }
+    } else {
+        // ---- PARTIAL MODE ----
+        if (fullBlock)    fullBlock.style.display = 'none';
+        if (partialBlock) partialBlock.style.display = '';
+        if (fullLabel) {
+            fullLabel.style.background = '#fff8e1';
+            fullLabel.style.borderColor = '#cc8800';
+            fullLabel.style.color = '#856404';
+        }
+        if (partialLabel) {
+            partialLabel.style.background = '#ffe5cc';
+            partialLabel.style.borderColor = '#cc8800';
+            partialLabel.style.color = '#7a3d00';
+        }
+        if (payNowEl) {
+            payNowEl.value = '';
+            payNowEl.focus();
+        }
+        updateCheckoutPartialSummary();
+    }
+    _updateCheckoutSubmitButtonLabel();
+}
+
+function updateCheckoutPartialSummary() {
+    const total    = _checkoutTotal();
+    const payNowEl = document.getElementById('checkoutPayNow');
+    const remEl    = document.getElementById('checkoutRemaining');
+    if (!payNowEl || !remEl) return;
+
+    let payNow = parseFloat(payNowEl.value) || 0;
+    if (payNow < 0) payNow = 0;
+    if (payNow > total) { payNow = total; payNowEl.value = total.toFixed(2); }
+
+    const remaining = Math.max(0, total - payNow);
+    remEl.textContent = money(remaining);
+    remEl.style.color = remaining > 0 ? '#cc0000' : '#009900';
+
+    _updateCheckoutSubmitButtonLabel();
+}
+
+function _updateCheckoutSubmitButtonLabel() {
+    const btn = document.getElementById('checkoutSubmitBtn');
+    if (!btn) return;
+
+    const total  = _checkoutTotal();
+    const payNow = _isPartialMode()
+        ? (parseFloat(document.getElementById('checkoutPayNow')?.value) || 0)
+        : total;
+
+    const isPartial = _isPartialMode() && payNow < total;
+
+    if (isPartial) {
+        btn.innerHTML = '<i class="fas fa-clock"></i> Save as Pending (Partial)';
+    } else {
+        btn.innerHTML = '<i class="fas fa-check"></i> Complete Sale (Enter)';
+    }
+}
+
 function updateCheckoutChange() {
-    const tendered = parseFloat(document.getElementById('checkoutTendered').value) || 0;
-    const change = tendered - currentTotal;
-    const el = document.getElementById('checkoutChange');
-    if (change >= 0) { el.textContent = `KSh ${change.toFixed(2)}`; el.style.color = '#009900'; }
-    else { el.textContent = `KSh ${Math.abs(change).toFixed(2)} short`; el.style.color = '#cc0000'; }
+    const tendered = parseFloat(document.getElementById('checkoutTendered')?.value) || 0;
+    const total    = _checkoutTotal();          // ← read from the display, not stale global
+    const change   = tendered - total;
+    const el       = document.getElementById('checkoutChange');
+    if (!el) return;
+    if (change >= 0) {
+        el.textContent = `KSh ${change.toFixed(2)}`;
+        el.style.color = '#009900';
+    } else {
+        el.textContent = `KSh ${Math.abs(change).toFixed(2)} short`;
+        el.style.color = '#cc0000';
+    }
 }
 
 function handleCheckoutEnter(e, currentField) {
@@ -3880,158 +4062,175 @@ function hideCheckoutError() {
 }
 
 async function submitCheckout() {
-    hideCheckoutError();
+    // --- Payment mode: FULL vs PARTIAL (radio buttons) ---
+    const partialRadio = document.getElementById('checkoutPayPartial');
+    const isPartial    = !!(partialRadio && partialRadio.checked);
 
-    if (checkoutMode === 'pending' && pendingSaleData && pendingSaleData.is_local) {
-        return settleLocalPendingSale();
-    }
-    if (checkoutMode === 'pending' && pendingSaleData) {
-        return submitPendingCheckout();
-    }
+    const total = _checkoutTotal();
+    let paidNow = total;
 
-    let branchId = document.getElementById('checkoutBranch').value;
-    if (!branchId && userRole === 'company_cashier' && userBranchId) {
-        branchId = userBranchId;
-    }
-    if (!branchId) {
-        showCheckoutError('Please select a branch.');
-        return;
-    }
-    
-    let tendered = null;
-    let reference = '';
-
-    if (currentPaymentMethod === 'cash') {
-        tendered = parseFloat(document.getElementById('checkoutTendered').value) || 0;
-        if (tendered < currentTotal) { 
-            showCheckoutError(`⚠️ Amount tendered (KSh ${tendered.toFixed(2)}) is less than the total.`); 
-            document.getElementById('checkoutTendered').focus(); 
-            return; 
+    if (isPartial) {
+        const payNowEl = document.getElementById('checkoutPayNow');
+        paidNow = parseFloat(payNowEl?.value) || 0;
+        if (paidNow <= 0) {
+            _showCheckoutError('Enter the amount the customer is paying now.');
+            payNowEl?.focus();
+            return;
         }
-    } else if (currentPaymentMethod === 'bank') {
-        reference = document.getElementById('checkoutReference').value.trim();
-        if (!reference) { 
-            showCheckoutError('⚠️ Enter the card / transaction reference.'); 
-            document.getElementById('checkoutReference').focus(); 
-            return; 
-        }
-    } else if (currentPaymentMethod === 'points') {
-        reference = document.getElementById('checkoutReference').value.trim();
-    } else if (currentPaymentMethod === 'mpesa') {
-        reference = (document.getElementById('checkoutReference').value || '').trim();
-        if (!reference && window._mpesaStkConfirmed && window._mpesaReceiptCode) { 
-            reference = window._mpesaReceiptCode; 
-            document.getElementById('checkoutReference').value = reference; 
-        }
-        if (!reference && !window._mpesaStkConfirmed) { 
-            showCheckoutError('⚠️ Confirm the M-Pesa transaction first.'); 
-            mpesaShowConfirmStep(); 
-            return; 
-        }
-        if (!reference) { 
-            reference = 'MPESA-STK'; 
-            document.getElementById('checkoutReference').value = reference; 
-        }
-    }
-
-    const namedRadio = document.getElementById('checkoutNamed');
-    const isNamed = namedRadio ? namedRadio.checked : false;
-    
-    let customer;
-    if (isNamed) {
-        const name = document.getElementById('checkoutName').value.trim();
-        const phone = document.getElementById('checkoutPhone').value.trim();
-        const email = document.getElementById('checkoutEmail').value.trim();
-        
-        if (currentPaymentMethod === 'mpesa') {
-            if (!phone) { showCheckoutError('⚠️ Customer phone is required.'); document.getElementById('checkoutPhone').focus(); return; }
-            customer = { type: 'named', name: name || 'M-Pesa Customer', phone, email };
-        } else {
-            if (!phone) { showCheckoutError('⚠️ Customer phone is required.'); document.getElementById('checkoutPhone').focus(); return; }
-            if (!/^[+\d][\d\s\-()]{6,}$/.test(phone)) { showCheckoutError('⚠️ Enter a valid customer phone number.'); document.getElementById('checkoutPhone').focus(); return; }
-            if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showCheckoutError('⚠️ Enter a valid email address.'); document.getElementById('checkoutEmail').focus(); return; }
-            customer = { type: 'named', name: name || 'Walk-in', phone, email };
+        if (paidNow > total) {
+            _showCheckoutError('Amount paying now cannot exceed the total.');
+            return;
         }
     } else {
-        customer = { type: 'walkin', name: 'Walk-in Customer', phone: '', email: '' };
-    }
-
-    const custTypeNamed = document.getElementById('custTypeNamed');
-    const custTypeWalkin = document.getElementById('custTypeWalkin');
-    if (custTypeNamed && custTypeWalkin) {
-        if (isNamed) {
-            custTypeNamed.checked = true;
-            custTypeWalkin.checked = false;
-            document.getElementById('customerName').value = customer.name;
-            document.getElementById('customerPhone').value = customer.phone;
-            document.getElementById('customerEmail').value = customer.email;
-        } else {
-            custTypeWalkin.checked = true;
-            custTypeNamed.checked = false;
+        // Full mode — amount tendered must cover the total (if user entered it)
+        const tenderEl = document.getElementById('checkoutTendered');
+        const tendered = parseFloat(tenderEl?.value) || 0;
+        if (tendered > 0 && tendered < total) {
+            _showCheckoutError(`Amount tendered (KSh ${tendered.toFixed(2)}) is less than the total (KSh ${total.toFixed(2)}).`);
+            tenderEl?.focus();
+            return;
         }
+        // paid amount is always the total (anything over is change)
+        paidNow = total;
     }
 
-    const mainBranch = document.getElementById('branchSelect');
-    if (mainBranch && mainBranch.tagName === 'SELECT') mainBranch.value = branchId;
+    const remaining     = Math.max(0, total - paidNow);
+    const isFullPayment = remaining <= 0.01;
+    const paymentStatus = isFullPayment ? 'paid' : 'partially_paid';
 
-    if (currentPaymentMethod === 'cash') { 
-        document.getElementById('paidDisplay').textContent = tendered.toFixed(2); 
-        document.getElementById('dueDisplay').textContent = '0.00'; 
-    } else { 
-        document.getElementById('paidDisplay').textContent = currentTotal.toFixed(2); 
-        document.getElementById('dueDisplay').textContent = '0.00'; 
+    // --- Payment method (existing UI) ---
+    const activePmEl = document.querySelector('.checkout-pm.active');
+    const method     = (activePmEl?.dataset?.pm || currentPaymentMethod || 'cash').toLowerCase();
+    const reference  = (document.getElementById('checkoutReference')?.value || '').trim() || null;
+
+    // --- Branch validation ---
+    const branchId = (document.getElementById('checkoutBranch')?.value || '').trim();
+    if (!branchId) {
+        _showCheckoutError('Please select a branch.');
+        return;
     }
-    document.getElementById('typeDisplay').textContent = PAYMENT_LABELS[currentPaymentMethod] || 'DEBIT CARD';
-    
-    const rnEl = document.getElementById('refNumberDisplay');
-    if (rnEl) rnEl.textContent = reference || '—';
 
-    const status = document.getElementById('checkoutStatus');
-    status.className = 'payment-status pending';
-    status.textContent = 'Processing sale…';
-    
+    // --- Customer validation ---
+    const walkin = document.getElementById('checkoutWalkin')?.checked;
+    let customerName  = 'Walk-in Customer';
+    let customerPhone = '';
+    let customerEmail = '';
+
+    if (!walkin) {
+        customerName  = (document.getElementById('checkoutName')?.value || '').trim();
+        customerPhone = (document.getElementById('checkoutPhone')?.value || '').trim();
+        customerEmail = (document.getElementById('checkoutEmail')?.value || '').trim();
+        if (!customerPhone) {
+            _showCheckoutError('Customer phone is required for named customer.');
+            return;
+        }
+        if (!customerName) customerName = 'Named Customer';
+    }
+
+    // --- Build payload ---
+    let payload;
+    if (checkoutMode === 'pending' && pendingSaleData && pendingSaleData.id) {
+        // Top up an existing pending sale
+        payload = {
+            sale_id: pendingSaleData.id,
+            action: 'settle_pending',
+            amount_paid: paidNow,
+            payment_method: method,
+            payment_reference: reference,
+            customer_name: customerName,
+            customer_phone: customerPhone,
+            customer_email: customerEmail,
+        };
+    } else {
+        // Brand new sale
+        const items = cart.map(i => ({
+            product_code: i.product_code,
+            quantity:    i.qty || i.quantity || 1,
+            price:       i.price,
+            unit_identifier: i.unit_identifier || null,
+        }));
+        if (!items.length) {
+            _showCheckoutError('Cart is empty.');
+            return;
+        }
+        payload = {
+            branch_id: branchId,
+            customer_name: customerName,
+            customer_phone: customerPhone,
+            customer_email: customerEmail,
+            payment_method: method,
+            payment_reference: reference,
+            items,
+            payment_status: paymentStatus,
+            paid_amount: paidNow,
+            total_amount: total,
+            is_partial: !isFullPayment,
+        };
+    }
+
+    // --- Send ---
     const btn = document.getElementById('checkoutSubmitBtn');
-    btn.disabled = true;
-    
+    if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Saving…'; }
+
     try {
-        const ok = await completeSaleInternal(customer);
-
-        if (ok) {
-            status.className = 'payment-status success';
-            status.textContent = '✅ Sale completed.';
-
-            try {
-                if (window.OfflineOutbox && window.OfflineOutbox.saveLocalSale) {
-                    const receiptNumber = (window._lastSaleReceiptNumber) || (document.getElementById('refNumberDisplay')?.textContent) || ('SALE-' + Date.now());
-                    await window.OfflineOutbox.saveLocalSale({
-                        receipt_number: receiptNumber,
-                        sale_date: new Date().toISOString(),
-                        total: currentTotal,
-                        payment_method: currentPaymentMethod,
-                        customer_name: customer.name,
-                        customer_phone: customer.phone,
-                        cashier_name: (getPOSCashier() && getPOSCashier().name) || 'System',
-                        cashier_id: (getPOSCashier() && getPOSCashier().id) || null,
-                        sync_status: 'synced',
-                        items: cart,
-                    });
-                }
-            } catch (cacheErr) {
-                console.warn('[POS] Could not save local sale copy:', cacheErr);
-            }
-
-            setTimeout(() => { 
-                closeCheckoutModal(); 
-                status.className = 'payment-status'; 
-                status.textContent = ''; 
-            }, 700);
-        } else {
-            status.className = 'payment-status error';
-            status.textContent = '❌ Sale failed. See alert for details.';
+        const res = await fetch('/epa_shop/sale/process/', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': getCsrfToken(),
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify(payload),
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) {
+            throw new Error(`Server returned ${res.status} (not JSON).`);
         }
-    } finally { 
-        btn.disabled = false; 
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || 'Save failed');
+
+        // Success feedback
+        if (data.payment_status === 'paid') {
+            showSuccessToast('Sale completed!');
+        } else if (data.payment_status === 'partially_paid') {
+            showSuccessToast(
+                `Partial payment saved. Balance: ${money(data.balance_due || remaining)}`
+            );
+        } else {
+            showSuccessToast('Sale saved as pending.');
+        }
+
+        // Close modal + refresh lists
+        closeCheckoutModal();
+        checkoutMode = 'new';
+        pendingSaleData = null;
+        cart = [];
+        renderTicket();
+
+        // Refresh visible lists
+        if (typeof loadPendingOrdersList === 'function') loadPendingOrdersList();
+        if (typeof loadTodayOrders === 'function') loadTodayOrders();
+        if (typeof loadTodaySales === 'function') loadTodaySales();
+
+        // If fully paid, open receipt
+        if (data.payment_status === 'paid' && data.sale_id) {
+            openReceiptModal(data.sale_id);
+        }
+
+    } catch (err) {
+        console.error('Checkout failed:', err);
+        _showCheckoutError(err.message || 'Checkout failed.');
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerHTML = '<i class="fas fa-check"></i> Complete Sale (Enter)'; }
     }
+}
+
+function _showCheckoutError(msg) {
+    const el = document.getElementById('checkoutError');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.display = 'block';
+    setTimeout(() => { el.style.display = 'none'; }, 5000);
 }
 
 async function submitPendingCheckout() {
@@ -4544,143 +4743,208 @@ async function settleLocalPendingSale() {
 
 async function loadPendingOrdersList() {
     const tbody = document.getElementById('pendingOrdersBody');
-    const totalDisplay = document.getElementById('pendingOrdersTotal');
+    const totalEl = document.getElementById('pendingOrdersTotal');
     if (!tbody) return;
-    
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding: 20px;">Loading...</td></tr>';
-    if (totalDisplay) totalDisplay.textContent = 'Total Pending: KSh 0.00';
 
-    if (!navigator.onLine) {
-        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding: 20px; color: #888;">You are offline. Connect to the internet to view pending orders.</td></tr>';
-        return;
-    }
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px; color:#888;">Loading pending orders...</td></tr>';
 
     try {
-        const response = await fetch('/epa_shop/api/pending-orders/'); 
-        if (!response.ok) throw new Error('Server error');
-        
-        const data = await response.json();
-        let salesArray = Array.isArray(data) ? data : (data.sales || data.orders || []);
+        const res = await fetch('/epa_shop/api/pending-orders/', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) {
+            throw new Error(`Server returned ${res.status} (not JSON).`);
+        }
+        const data = await res.json();
+        const orders = Array.isArray(data) ? data : (data.orders || data.sales || []);
 
-        if (salesArray.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding: 20px; color: #888;">No pending orders found.</td></tr>';
+        if (!orders.length) {
+            tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px; color:#888;">No pending orders found.</td></tr>';
+            if (totalEl) totalEl.textContent = 'Total Pending: KSh 0.00';
             return;
         }
 
-        let html = '';
         let grandTotal = 0;
+        let html = '';
+        orders.forEach(order => {
+            const total  = parseFloat(order.total) || 0;
+            const paid   = parseFloat(order.paid_amount) || 0;
+            const due    = parseFloat(order.balance_due);
+            const balance = isNaN(due) ? Math.max(0, total - paid) : due;
+            grandTotal += total;
 
-        salesArray.forEach(order => {
-            const orderTotal = parseFloat(order.total) || 0;
-            grandTotal += orderTotal;
+            const dt = order.sale_date ? new Date(order.sale_date).toLocaleString('en-GB', {
+                year: 'numeric', month: 'short', day: 'numeric',
+                hour: '2-digit', minute: '2-digit',
+            }) : 'N/A';
 
-            let dateDisplay = 'N/A';
-            if (order.sale_date || order.created_at) {
-                const d = new Date(order.sale_date || order.created_at);
-                dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-            }
+            const statusLabel = (order.status || 'pending').replace('_', ' ').toUpperCase();
+            const statusColor = order.status === 'partially_paid' ? '#cc8800' : '#856404';
 
             html += `
                 <tr>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${order.receipt_number || order.company_sale_id || '—'}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee;">
-                        ${order.customer_name || 'Walk-in'}
-                        ${order.customer_phone ? `<br><small style="color:#666;">${order.customer_phone}</small>` : ''}
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee;">${dt}</td>
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee; font-family:monospace; font-weight:700;">
+                        #${escapeHtml(order.receipt_number || order.id)}
                     </td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${order.cashier_name || 'System'}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(orderTotal)}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; color: #009900; font-weight: bold; font-size: 11px;">
-                        Pending Payment
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee;">
+                        ${escapeHtml(order.customer_name || 'Walk-in')}
+                        ${order.customer_phone ? `<br><small style="color:#666;">${escapeHtml(order.customer_phone)}</small>` : ''}
                     </td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; white-space: nowrap;">
-                        <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #ff8800; color: #fff;" onclick="selectPendingSale('${order.id}')">
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee;">${escapeHtml(order.cashier_name || 'System')}</td>
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee; text-align:right; font-weight:700;">
+                        ${money(total)}
+                        ${paid > 0 ? `<br><small style="color:#666;">Paid: ${money(paid)}</small>` : ''}
+                        ${balance > 0 ? `<br><small style="color:#cc0000;">Due: ${money(balance)}</small>` : ''}
+                    </td>
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee; text-align:center;">
+                        <span style="background:#fff3cd; color:${statusColor}; padding:2px 6px; border-radius:2px; font-size:10px; font-weight:700;">
+                            ${escapeHtml(statusLabel)}
+                        </span>
+                    </td>
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee; text-align:center; white-space:nowrap;">
+                        <button class="btn-3d" style="height:24px; padding:0 8px; font-size:11px; background:#ff8800; color:#fff;"
+                            onclick='payPendingOrder(${JSON.stringify({
+                                id: order.id,
+                                total: order.total,
+                                paid_amount: order.paid_amount || 0,
+                                balance_due: order.balance_due,
+                                receipt_number: order.receipt_number
+                            })})'>
                             <i class="fas fa-money-bill"></i> Pay
                         </button>
-                        <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff; margin-left: 4px;" onclick="viewSaleReceipt(${order.id})">
+                        <button class="btn-3d" style="height:24px; padding:0 8px; font-size:11px; background:#3366cc; color:#fff; margin-left:4px;"
+                                onclick="viewSaleReceipt(${order.id})">
                             <i class="fas fa-eye"></i> View
                         </button>
                     </td>
-                </tr>
-            `;
+                </tr>`;
         });
-        
-        tbody.innerHTML = html;
-        if (totalDisplay) totalDisplay.textContent = `Total Pending: ${money(grandTotal)}`;
 
+        tbody.innerHTML = html;
+        if (totalEl) totalEl.textContent = `Total Pending: ${money(grandTotal)}`;
     } catch (err) {
         console.error('Error loading pending orders:', err);
-        tbody.innerHTML = '<tr><td colspan="7" style="color:red; text-align:center; padding:20px;">Failed to load pending orders from server.</td></tr>';
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:20px; color:#cc0000;">${escapeHtml(err.message)}</td></tr>`;
     }
 }
 
 async function loadTodayOrders() {
-    const tbody = document.getElementById('todayOrdersBody'); 
-    const totalDisplay = document.getElementById('todayOrdersTotal');
+    const tbody = document.getElementById('todayOrdersBody');
+    const totalEl = document.getElementById('todayOrdersTotal');
     if (!tbody) return;
 
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px;">Loading...</td></tr>';
-    if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px; color:#888;">Loading today\'s orders...</td></tr>';
 
     try {
         const res = await fetch('/epa_shop/api/today-orders/', {
             credentials: 'same-origin',
-            cache: 'no-store'
+            cache: 'no-store',
         });
-
-        if (!res.ok) throw new Error(`Server returned ${res.status}`);
-
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) {
+            throw new Error(`Server returned ${res.status} (not JSON).`);
+        }
         const data = await res.json();
-        const ordersArray = Array.isArray(data) ? data : (data.sales || []);
+        const orders = Array.isArray(data) ? data : (data.orders || data.sales || []);
 
-        tbody.innerHTML = '';
-
-        if (ordersArray.length === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No orders today.</td></tr>';
-            if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
+        if (!orders.length) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px; color:#888;">No orders today.</td></tr>';
+            if (totalEl) totalEl.textContent = 'Total Pending: KSh 0.00';
             return;
         }
 
-        let html = '';
         let grandTotal = 0;
+        let html = '';
+        orders.forEach(order => {
+            const total   = parseFloat(order.total) || 0;
+            const paid    = parseFloat(order.paid_amount) || 0;
+            const dueRaw  = parseFloat(order.balance_due);
+            const balance = isNaN(dueRaw) ? Math.max(0, total - paid) : dueRaw;
+            grandTotal += total;
 
-        ordersArray.forEach(order => {
-            const orderTotal = parseFloat(order.total) || 0;
-            grandTotal += orderTotal;
-
-            let dateDisplay = 'N/A';
-            if (order.sale_date) {
-                const d = new Date(order.sale_date);
-                dateDisplay = d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-            }
+            const dt = order.sale_date ? new Date(order.sale_date).toLocaleString('en-GB', {
+                year: 'numeric', month: 'short', day: 'numeric',
+                hour: '2-digit', minute: '2-digit',
+            }) : 'N/A';
 
             html += `
                 <tr>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${dateDisplay}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee; font-weight: 700;">#${order.receipt_number || '—'}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${order.customer_name || 'Walk-in'}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee;">${order.cashier_name || 'System'}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: right; font-weight: 700;">${money(orderTotal)}</td>
-                    <td style="padding: 8px; border-bottom: 1px solid #eee; text-align: center; white-space: nowrap;">
-                        <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #ff8800; color: #fff;" onclick="selectPendingSale('${order.id}')">
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee;">${dt}</td>
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee; font-family:monospace; font-weight:700;">
+                        #${escapeHtml(order.receipt_number || order.id)}
+                    </td>
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee;">${escapeHtml(order.customer_name || 'Walk-in')}</td>
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee;">${escapeHtml(order.cashier_name || 'System')}</td>
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee; text-align:right; font-weight:700;">
+                        ${money(total)}
+                        ${paid > 0 ? `<br><small style="color:#666;">Paid: ${money(paid)}</small>` : ''}
+                        ${balance > 0 ? `<br><small style="color:#cc0000;">Due: ${money(balance)}</small>` : ''}
+                    </td>
+                    <td style="padding:6px 8px; border-bottom:1px solid #eee; text-align:center; white-space:nowrap;">
+                        <button class="btn-3d" style="height:24px; padding:0 8px; font-size:11px; background:#ff8800; color:#fff;"
+                            onclick='payPendingOrder(${JSON.stringify({
+                                id: order.id,
+                                total: order.total,
+                                paid_amount: order.paid_amount || 0,
+                                balance_due: order.balance_due,
+                                receipt_number: order.receipt_number
+                            })})'>
                             <i class="fas fa-money-bill"></i> Pay
                         </button>
-                        <button class="btn-3d" style="height: 24px; padding: 0 8px; font-size: 11px; background: #3366cc; color: #fff; margin-left: 4px;" onclick="viewSaleReceipt(${order.id})">
+                        <button class="btn-3d" style="height:24px; padding:0 8px; font-size:11px; background:#3366cc; color:#fff; margin-left:4px;"
+                                onclick="viewSaleReceipt(${order.id})">
                             <i class="fas fa-eye"></i> View
                         </button>
                     </td>
-                </tr>
-            `;
+                </tr>`;
         });
 
         tbody.innerHTML = html;
-        if (totalDisplay) totalDisplay.textContent = `Total: ${money(grandTotal)}`;
-
+        if (totalEl) totalEl.textContent = `Total Pending: ${money(grandTotal)}`;
     } catch (err) {
         console.error('Error loading today orders:', err);
-        tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding:20px;">⚠️ Failed to load today\'s orders.</td></tr>';
-        if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:20px; color:#cc0000;">${escapeHtml(err.message)}</td></tr>`;
     }
+}
+
+function payPendingOrder(sale) {
+    if (!sale || !sale.id) {
+        showIndicator('Sale data missing', true);
+        return;
+    }
+    const total  = parseFloat(sale.total) || 0;
+    const paid   = parseFloat(sale.paid_amount) || 0;
+    const dueRaw = parseFloat(sale.balance_due);
+    const due    = isNaN(dueRaw) ? Math.max(0, total - paid) : dueRaw;
+
+    pendingSaleData = { id: sale.id, total, paid_amount: paid, balance_due: due };
+    checkoutMode = 'pending';
+
+    // ✅ Set the global so updateCheckoutChange() subtracts from the right amount
+    currentTotal = due;
+
+    document.getElementById('checkoutTotalDisplay').textContent = money(due);
+
+    const fullRadio = document.getElementById('checkoutPayFull');
+    if (fullRadio) fullRadio.checked = true;
+    const partialRadio = document.getElementById('checkoutPayPartial');
+    if (partialRadio) partialRadio.checked = false;
+
+    const fullBlock = document.getElementById('checkoutFullAmountBlock');
+    if (fullBlock) fullBlock.style.display = '';
+    const partialBlock = document.getElementById('checkoutPartialAmountBlock');
+    if (partialBlock) partialBlock.style.display = 'none';
+
+    const t = document.getElementById('checkoutTendered');
+    if (t) { t.disabled = false; t.value = due.toFixed(2); }
+
+    document.getElementById('checkoutModal').classList.add('active');
+
+    // Re-run change calc now that currentTotal is set
+    updateCheckoutChange();
 }
 
 async function loadTodaySales() {
@@ -5163,8 +5427,12 @@ function updateFullscreenButton(isFs) {
 // TABS / F8 / SHORTCUTS
 // ============================================
 function switchTab(tab) {
-    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-    document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === 'tab-' + tab));
+    document.querySelectorAll('.tab-btn').forEach(b =>
+        b.classList.toggle('active', b.dataset.tab === tab)
+    );
+    document.querySelectorAll('.tab-content').forEach(c =>
+        c.classList.toggle('active', c.id === 'tab-' + tab)
+    );
 
     if (tab === 'orders') {
         window.activeCartMode = 'orders';
@@ -5173,24 +5441,33 @@ function switchTab(tab) {
         window.activeCartMode = 'pos';
     }
 
-    // Clear the table immediately when switching tabs
+    // Loader per tab — clear body first so the user sees a loading row
     if (tab === 'todaysales') {
         const tbody = document.getElementById('todaySalesBody');
-        if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px;">Loading...</td></tr>';
+        if (tbody) tbody.innerHTML =
+            '<tr><td colspan="6" style="text-align:center; padding:20px;">Loading...</td></tr>';
         loadTodaySales();
     }
     else if (tab === 'todayorders') {
         const tbody = document.getElementById('todayOrdersBody');
-        if (tbody) tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:20px;">Loading...</td></tr>';
+        if (tbody) tbody.innerHTML =
+            '<tr><td colspan="6" style="text-align:center; padding:20px;">Loading...</td></tr>';
         loadTodayOrders();
     }
     else if (tab === 'pendingorders') {
         const tbody = document.getElementById('pendingOrdersBody');
-        if (tbody) tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px;">Loading...</td></tr>';
+        if (tbody) tbody.innerHTML =
+            '<tr><td colspan="7" style="text-align:center; padding:20px;">Loading...</td></tr>';
         loadPendingOrdersList();
     }
     else if (tab === 'pendingsync') {
         loadPendingSync();
+    }
+    else if (tab === 'customer') {
+        loadCustomerList();
+    }
+    else if (tab === 'drafts') {
+        loadOrderDrafts();
     }
 }
 function onF8Click() { 

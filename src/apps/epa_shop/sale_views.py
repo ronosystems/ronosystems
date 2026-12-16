@@ -57,13 +57,22 @@ def get_user_branch(user):
     return user.branch if user else None
 
 
-# calculate_tax and _snapshot_cogs are now imported from sale_service.
-# _resolve_product is also imported from sale_service.
-
-
 @login_required
 def process_sale(request):
-    """Process a sale from the POS using product_code OR settle an existing pending sale."""
+    """
+    Process a sale from the POS using product_code, or settle an existing
+    pending sale (full or partial payment).
+
+    New sale payload (JSON):
+        branch_id, customer_name, customer_phone, customer_email,
+        payment_method, items[],
+        payment_status ('paid' | 'pending' | 'partially_paid'),
+        total_amount (optional), paid_amount (optional), payment_reference (optional)
+
+    Settle pending payload (JSON):
+        sale_id, action='settle_pending', amount_paid, payment_method,
+        payment_reference (optional), customer_name/phone/email (optional)
+    """
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
 
@@ -83,7 +92,7 @@ def process_sale(request):
         return JsonResponse({'error': 'Invalid JSON data'}, status=400)
 
     # ==========================================
-    # NEW: Handle Settling an existing Pending Sale
+    # SETTLE AN EXISTING PENDING SALE (FULL OR PARTIAL)
     # ==========================================
     sale_id = data.get('sale_id')
     action = data.get('action')
@@ -91,20 +100,66 @@ def process_sale(request):
     if sale_id and action == 'settle_pending':
         try:
             sale = Sale.objects.get(id=sale_id, company=company)
-            
-            # Update payment details
-            sale.payment_status = 'paid'
-            sale.payment_method = data.get('payment_method', 'cash')
-            sale.payment_reference = data.get('payment_reference')
-            
-            # Update amounts (handle whether fields exist or not)
-            amount_paid = Decimal(str(data.get('amount_paid', sale.net_amount)))
-            if hasattr(sale, 'amount_paid'):
-                sale.amount_paid = amount_paid
-            if hasattr(sale, 'balance_due'):
-                sale.balance_due = max(Decimal('0'), sale.net_amount - amount_paid)
-            
-            # Update customer if changed
+
+            total = Decimal(str(sale.net_amount or 0))
+            already_paid = Decimal(str(getattr(sale, 'paid_amount', 0) or 0))
+            remaining = max(Decimal('0.00'), total - already_paid)
+
+            raw_amount = data.get('amount_paid')
+            if raw_amount is None:
+                raw_amount = data.get('paid_amount')
+            if raw_amount is None:
+                raw_amount = data.get('amount_paid_now')
+
+            if raw_amount is None:
+                return JsonResponse(
+                    {'error': 'amount_paid is required to settle a pending sale.'},
+                    status=400,
+                )
+
+            try:
+                amount_now = Decimal(str(raw_amount))
+                if amount_now <= 0:
+                    raise ValueError
+            except (ValueError, TypeError, ArithmeticError):
+                return JsonResponse({'error': 'Invalid amount_paid.'}, status=400)
+
+            if remaining <= Decimal('0.00') and sale.payment_status == 'paid':
+                return JsonResponse({
+                    'success': True,
+                    'message': 'Sale is already fully paid.',
+                    'sale_id': sale.id,
+                    'sale_number': sale.company_sale_id,
+                    'payment_status': 'paid',
+                    'paid_amount': float(already_paid),
+                    'balance_due': 0.0,
+                    'total': float(total),
+                })
+
+            if amount_now > remaining + Decimal('0.01'):
+                return JsonResponse(
+                    {'error': f'Amount exceeds remaining balance of KSh {remaining:.2f}.'},
+                    status=400,
+                )
+
+            new_paid = (already_paid + amount_now).quantize(
+                Decimal('0.01'), rounding=ROUND_HALF_UP
+            )
+            new_balance = max(Decimal('0.00'), total - new_paid).quantize(
+                Decimal('0.01'), rounding=ROUND_HALF_UP
+            )
+            new_status = 'paid' if new_balance <= Decimal('0.01') else 'partially_paid'
+
+            sale.paid_amount = new_paid
+            sale.balance_due = new_balance
+            sale.payment_status = new_status
+            sale.payment_method = (
+                data.get('payment_method')
+                or sale.payment_method
+                or 'cash'
+            )
+            if data.get('payment_reference'):
+                sale.payment_reference = data.get('payment_reference')
             if data.get('customer_name'):
                 sale.customer_name = data.get('customer_name')
             if data.get('customer_phone'):
@@ -114,46 +169,66 @@ def process_sale(request):
 
             sale.save()
 
+            msg = (
+                'Sale fully paid!'
+                if new_status == 'paid'
+                else f'Partial payment received. Balance: KSh {new_balance:.2f}'
+            )
+
             return JsonResponse({
                 'success': True,
-                'message': 'Pending sale settled successfully!',
+                'message': msg,
                 'sale_id': sale.id,
                 'sale_number': sale.company_sale_id,
-                'payment_status': sale.payment_status,
-                'total': float(sale.net_amount),
+                'payment_status': new_status,
+                'paid_amount': float(new_paid),
+                'balance_due': float(new_balance),
+                'total': float(total),
             })
+
         except Sale.DoesNotExist:
             return JsonResponse({'error': 'Pending sale not found'}, status=404)
         except Exception as e:
             import traceback
             traceback.print_exc()
             return JsonResponse({'error': str(e)}, status=500)
-    # ==========================================
-    # END NEW BLOCK
-    # ==========================================
 
     # ==========================================
-    # EXISTING: Create a brand new sale
+    # CREATE A BRAND NEW SALE (FULL OR PARTIAL)
     # ==========================================
-    branch_id        = data.get('branch_id')
-    customer_name    = (data.get('customer_name') or 'Walk-in Customer').strip()
-    customer_phone   = (data.get('customer_phone') or '').strip()
-    customer_email   = (data.get('customer_email') or '').strip()
-    items            = data.get('items', []) or []
-    payment_method   = data.get('payment_method', 'cash')
-    payment_status   = data.get('payment_status', 'paid')
+    branch_id         = data.get('branch_id')
+    customer_name     = (data.get('customer_name') or 'Walk-in Customer').strip()
+    customer_phone    = (data.get('customer_phone') or '').strip()
+    customer_email    = (data.get('customer_email') or '').strip()
+    items             = data.get('items', []) or []
+    payment_method    = data.get('payment_method', 'cash')
+    payment_status    = data.get('payment_status', 'paid')
     payment_reference = (data.get('payment_reference') or '').strip() or None
 
     if not branch_id:
         return JsonResponse({'error': 'Branch is required'}, status=400)
     if not items:
         return JsonResponse({'error': 'No items in cart'}, status=400)
-    if payment_status not in ('paid', 'pending'):
+    if payment_status not in ('paid', 'pending', 'partially_paid'):
         return JsonResponse({'error': 'Invalid payment status'}, status=400)
 
     branch = Branch.objects.filter(id=branch_id, company=company).first()
     if not branch:
         return JsonResponse({'error': 'Branch not found'}, status=404)
+
+    # --- Accept optional paid_amount for partial payment ---
+    paid_now = None
+    raw_paid_now = data.get('paid_amount')
+    if raw_paid_now is None:
+        raw_paid_now = data.get('amount_paid_now')
+    if raw_paid_now is not None:
+        try:
+            paid_now = Decimal(str(raw_paid_now))
+            if paid_now < 0:
+                raise ValueError
+        except (ValueError, TypeError, ArithmeticError):
+            return JsonResponse({'error': 'Invalid paid_amount.'}, status=400)
+    # -------------------------------------------------------
 
     # Map incoming items to SaleLineInput
     lines = []
@@ -207,15 +282,55 @@ def process_sale(request):
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
 
+    # --- Persist paid_amount / balance_due / final payment_status ---
+    try:
+        total = Decimal(str(sale.net_amount or 0))
+        if paid_now is None:
+            # Backward-compatible: old POS didn't send paid_amount
+            if sale.payment_status == 'paid':
+                paid_now = total
+            else:
+                paid_now = Decimal('0.00')
+        else:
+            # Never allow overpayment
+            if paid_now > total:
+                paid_now = total
+
+        paid_now = paid_now.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        balance = max(Decimal('0.00'), total - paid_now).quantize(
+            Decimal('0.01'), rounding=ROUND_HALF_UP
+        )
+        final_status = 'paid' if balance <= Decimal('0.01') else 'partially_paid'
+
+        Sale.objects.filter(pk=sale.pk).update(
+            paid_amount=paid_now,
+            balance_due=balance,
+            payment_status=final_status,
+        )
+        sale.refresh_from_db()
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        # Sale exists — but partial tracking failed. Don't fail the whole request.
+        # (Sale will simply show balance_due=0 / original payment_status.)
+
+    response_msg = (
+        'Sale completed successfully!' if sale.payment_status == 'paid'
+        else (
+            'Sale saved as partially paid.'
+            if sale.payment_status == 'partially_paid'
+            else 'Sale saved as PENDING.'
+        )
+    )
+
     return JsonResponse({
         'success': True,
-        'message': (
-            'Sale completed successfully!' if payment_status == 'paid'
-            else 'Sale saved as PENDING.'
-        ),
+        'message': response_msg,
         'sale_id': sale.id,
         'sale_number': sale.company_sale_id,
         'payment_status': sale.payment_status,
+        'paid_amount': float(getattr(sale, 'paid_amount', 0) or 0),
+        'balance_due': float(getattr(sale, 'balance_due', 0) or 0),
         'subtotal': float(sale.total_amount),
         'tax': float(sale.tax),
         'total': float(sale.net_amount),
@@ -223,7 +338,7 @@ def process_sale(request):
         'customer': sale.customer_name,
     })
 
-    
+
 
 # ============================================
 # FIELD-MAPPING HELPERS

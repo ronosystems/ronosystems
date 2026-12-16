@@ -803,6 +803,74 @@ def pos_company_sales_history(request):
         print(traceback.format_exc())
         return JsonResponse({'error': str(e)}, status=500)
 
+@require_POST
+@csrf_exempt
+def pos_sale_add_payment(request):
+    """
+    Add a partial payment to an existing pending / partially_paid sale.
+    Body (JSON): { sale_id, amount, payment_method, reference (optional) }
+    Response:    { success, sale_id, new_paid, new_balance, payment_status }
+    """
+    from decimal import Decimal, ROUND_HALF_UP
+    try:
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
+
+        data = json.loads(request.body)
+        sale_id = data.get('sale_id')
+        amount = Decimal(str(data.get('amount') or 0))
+        method = (data.get('payment_method') or 'cash').strip().lower()
+        reference = (data.get('reference') or '').strip()
+
+        if not sale_id or amount <= 0:
+            return JsonResponse({'error': 'sale_id and a positive amount are required.'}, status=400)
+
+        sale = Sale.objects.filter(id=sale_id, company=company).first()
+        if not sale:
+            return JsonResponse({'error': 'Sale not found.'}, status=404)
+
+        if cashier_branch_id and sale.branch_id and sale.branch_id != cashier_branch_id:
+            return JsonResponse({'error': 'Sale belongs to another branch.'}, status=403)
+
+        if sale.payment_status == 'paid':
+            return JsonResponse({'error': 'Sale is already fully paid.'}, status=400)
+
+        total = Decimal(str(sale.net_amount or 0))
+        already_paid = Decimal(str(sale.paid_amount or 0))
+        remaining = max(Decimal('0.00'), total - already_paid)
+
+        if amount > remaining + Decimal('0.01'):
+            return JsonResponse(
+                {'error': f'Amount exceeds remaining balance of {remaining:.2f}.'},
+                status=400,
+            )
+
+        amount = amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        new_paid = (already_paid + amount).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        new_balance = max(Decimal('0.00'), total - new_paid).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        new_status = 'paid' if new_balance <= Decimal('0.01') else 'partially_paid'
+
+        sale.paid_amount = new_paid
+        sale.balance_due = new_balance
+        sale.payment_status = new_status
+        if not sale.payment_method:
+            sale.payment_method = method
+        sale.save(update_fields=['paid_amount', 'balance_due', 'payment_status', 'payment_method'])
+
+        return JsonResponse({
+            'success': True,
+            'sale_id': sale.id,
+            'new_paid': float(new_paid),
+            'new_balance': float(new_balance),
+            'payment_status': new_status,
+        })
+    except Exception as e:
+        import traceback
+        print(traceback.format_exc())
+        return JsonResponse({'error': str(e)}, status=500)
+
+
 
 # ============================================
 # POS ORDERS 
@@ -818,7 +886,7 @@ def pos_pending_orders(request):
         # Get ALL pending orders for the company (no date filter)
         sales_qs = Sale.objects.filter(
             company=company, 
-            payment_status='pending'
+            payment_status__in=['pending', 'unpaid', 'partially_paid'],
         ).order_by('-sale_date')
         
         if cashier_branch_id:
@@ -833,14 +901,16 @@ def pos_pending_orders(request):
                 else:
                     cashier_name = str(s.sold_by)
             sales_data.append({
-                'id': s.id, 
+                'id': s.id,
                 'receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
-                'sale_date': s.sale_date.isoformat(), 
+                'sale_date': s.sale_date.isoformat(),
                 'customer_name': s.customer_name or 'Walk-in',
-                'customer_phone': s.customer_phone or '', 
+                'customer_phone': s.customer_phone or '',
                 'cashier_name': cashier_name,
-                'total': float(s.net_amount), 
-                'payment_method': s.payment_method, 
+                'total': float(s.net_amount),
+                'paid_amount': float(getattr(s, 'paid_amount', 0) or 0),
+                'balance_due': float(getattr(s, 'balance_due', 0) or 0),
+                'payment_method': s.payment_method,
                 'status': s.payment_status,
             })
         return JsonResponse(sales_data, safe=False)
@@ -861,7 +931,7 @@ def pos_today_orders(request):
         sales_qs = Sale.objects.filter(
             company=company, 
             sale_date__date=today,
-            payment_status='pending'
+            payment_status__in=['pending', 'unpaid', 'partially_paid'],
         ).order_by('-sale_date')
         
         if cashier_branch_id:
@@ -873,14 +943,16 @@ def pos_today_orders(request):
             if s.sold_by:
                 cashier_name = s.sold_by.get_full_name() or s.sold_by.username
             sales_data.append({
-                'id': s.id, 
+                'id': s.id,
                 'receipt_number': s.company_sale_id or s.local_receipt_number or str(s.id),
-                'sale_date': s.sale_date.isoformat(), 
+                'sale_date': s.sale_date.isoformat(),
                 'customer_name': s.customer_name or 'Walk-in',
-                'customer_phone': s.customer_phone or '', 
+                'customer_phone': s.customer_phone or '',
                 'cashier_name': cashier_name,
-                'total': float(s.net_amount), 
-                'payment_method': s.payment_method, 
+                'total': float(s.net_amount),
+                'paid_amount': float(getattr(s, 'paid_amount', 0) or 0),
+                'balance_due': float(getattr(s, 'balance_due', 0) or 0),
+                'payment_method': s.payment_method,
                 'status': s.payment_status,
             })
         return JsonResponse(sales_data, safe=False)
@@ -888,6 +960,74 @@ def pos_today_orders(request):
         import traceback
         print(traceback.format_exc())
         return JsonResponse({'error': str(e)}, status=500)
+
+@require_POST
+@csrf_exempt
+def pos_sale_add_payment(request):
+    """
+    Add a partial payment to an existing pending / partially_paid sale.
+    Body (JSON): { sale_id, amount, payment_method, reference (optional) }
+    Response:    { success, sale_id, new_paid, new_balance, payment_status }
+    """
+    from decimal import Decimal, ROUND_HALF_UP
+    try:
+        company, cashier, cashier_branch_id, err = _pos_scope(request)
+        if err:
+            return err
+
+        data = json.loads(request.body)
+        sale_id = data.get('sale_id')
+        amount = Decimal(str(data.get('amount') or 0))
+        method = (data.get('payment_method') or 'cash').strip().lower()
+        reference = (data.get('reference') or '').strip()
+
+        if not sale_id or amount <= 0:
+            return JsonResponse({'error': 'sale_id and a positive amount are required.'}, status=400)
+
+        sale = Sale.objects.filter(id=sale_id, company=company).first()
+        if not sale:
+            return JsonResponse({'error': 'Sale not found.'}, status=404)
+
+        if cashier_branch_id and sale.branch_id and sale.branch_id != cashier_branch_id:
+            return JsonResponse({'error': 'Sale belongs to another branch.'}, status=403)
+
+        if sale.payment_status == 'paid':
+            return JsonResponse({'error': 'Sale is already fully paid.'}, status=400)
+
+        total = Decimal(str(sale.net_amount or 0))
+        already_paid = Decimal(str(sale.paid_amount or 0))
+        remaining = max(Decimal('0.00'), total - already_paid)
+
+        if amount > remaining + Decimal('0.01'):
+            return JsonResponse(
+                {'error': f'Amount exceeds remaining balance of {remaining:.2f}.'},
+                status=400,
+            )
+
+        amount = amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        new_paid = (already_paid + amount).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        new_balance = max(Decimal('0.00'), total - new_paid).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        new_status = 'paid' if new_balance <= Decimal('0.01') else 'partially_paid'
+
+        sale.paid_amount = new_paid
+        sale.balance_due = new_balance
+        sale.payment_status = new_status
+        if not sale.payment_method:
+            sale.payment_method = method
+        sale.save(update_fields=['paid_amount', 'balance_due', 'payment_status', 'payment_method'])
+
+        return JsonResponse({
+            'success': True,
+            'sale_id': sale.id,
+            'new_paid': float(new_paid),
+            'new_balance': float(new_balance),
+            'payment_status': new_status,
+        })
+    except Exception as e:
+        import traceback
+        print(traceback.format_exc())
+        return JsonResponse({'error': str(e)}, status=500)
+
 
 
 # ============================================
