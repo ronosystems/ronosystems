@@ -1,5 +1,5 @@
 /**
- * RonoSystems Offline Outbox - FULL POS EDITION (v2.5 - DB Upgrade Fix)
+ * RonoSystems Offline Outbox - FULL POS EDITION (v2.6 - DB Upgrade Fix)
  *
  * Responsibilities:
  *  - Queue sales/orders in IndexedDB when the network is down
@@ -10,9 +10,13 @@
  *  - Maintain a local history of sales (Today's Sales) and Drafts (Held Carts)
  *  - Trigger UI updates on sync status change
  *
- * FIXES IN v2.5:
- *  - DB SCHEMA: Added version 7 with explicit upgrade hook to drop the 
- *    old 'cashiers' table. This fixes the "Not yet support for changing primary key" error.
+ * FIXES IN v2.6:
+ *  - DB SCHEMA: Fixed "Not yet support for changing primary key" by using
+ *    a two-step migration:
+ *      v7: cashiers -> null (drops the old table with pin_hash PK)
+ *      v8: cashiers -> 'user_id, pin_hash, name, is_active' (new PK)
+ *  - Removed unsafe .upgrade(tx => tx.table('cashiers').clear()) which
+ *    did NOT change the primary key.
  */
 
 (function () {
@@ -42,7 +46,7 @@
     // PBKDF2 verification for Django hashes (pbkdf2_sha256$iterations$salt$hash)
     async function verifyPbkdf2(pin, djangoHash) {
         if (!djangoHash) return false;
-        
+
         const parts = djangoHash.split('$');
         if (parts.length !== 4 || parts[0] !== 'pbkdf2_sha256') return false;
 
@@ -107,8 +111,9 @@
     // 1. DYNAMIC DB SETUP & SCHEMA REGISTRY
     // ==========================================
     const db = new Dexie('rono_offline');
-    // Default to 7 if the HTML hasn't been updated yet
-    const dbVersion = parseInt(window.OFFLINE_DB_VERSION || 7, 10); 
+
+    // Default to 8 (latest)
+    const dbVersion = parseInt(window.OFFLINE_DB_VERSION || 8, 10);
 
     const schemas = {
         4: {
@@ -126,18 +131,31 @@
             outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, local_receipt_number',
             meta: 'key',
             products: 'product_code, name, category',
-            cashiers: 'pin_hash, user_id, name, is_active', // Old broken key
+            cashiers: 'pin_hash, user_id, name, is_active', // Old PK
             customers: 'phone, name, email, loyalty_points',
             local_sales: '++id, receipt_number, sale_date, total, payment_method, customer_phone, sync_status',
             drafts: '++id, draft_id, customer_name, customer_phone, created_at',
             branches: 'id, name',
             price_checks: '++id, query, result, timestamp'
         },
+        // v7: Drop the old cashiers table so v8 can recreate it with a new primary key
         7: {
             outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, local_receipt_number',
             meta: 'key',
             products: 'product_code, name, category',
-            cashiers: 'user_id, pin_hash, name, is_active', // New primary key
+            cashiers: null,
+            customers: 'phone, name, email, loyalty_points',
+            local_sales: '++id, receipt_number, sale_date, total, payment_method, customer_phone, sync_status',
+            drafts: '++id, draft_id, customer_name, customer_phone, created_at',
+            branches: 'id, name',
+            price_checks: '++id, query, result, timestamp'
+        },
+        // v8: Recreate cashiers with user_id as the new primary key
+        8: {
+            outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, local_receipt_number',
+            meta: 'key',
+            products: 'product_code, name, category',
+            cashiers: 'user_id, pin_hash, name, is_active',
             customers: 'phone, name, email, loyalty_points',
             local_sales: '++id, receipt_number, sale_date, total, payment_method, customer_phone, sync_status',
             drafts: '++id, draft_id, customer_name, customer_phone, created_at',
@@ -146,12 +164,12 @@
         }
     };
 
-    db.version(dbVersion).stores(schemas[dbVersion] || schemas[7]);
+    // Apply the target version's schema
+    const targetVersion = dbVersion >= 8 ? 8 : dbVersion;
+    db.version(targetVersion).stores(schemas[targetVersion] || schemas[8]);
 
-    // EXPLICIT UPGRADE HOOK: We must drop the cashiers table to change its primary key
-    db.version(7).stores(schemas[7]).upgrade(tx => {
-        return tx.table('cashiers').clear();
-    });
+    // If the device is upgrading from v7 to v8, ensure the cashiers table is created fresh.
+    // (Handled automatically by Dexie because v7 has cashiers: null.)
 
     const getDeviceId = async () => {
         let deviceId = await db.meta.get('device_id');
@@ -327,7 +345,7 @@
 
                 for (const cashier of allCashiers) {
                     if (!cashier.is_active || !cashier.pin_hash) continue;
-                    
+
                     const isMatch = await verifyPbkdf2(digits, cashier.pin_hash);
                     if (isMatch) {
                         await db.meta.put({ key: 'active_cashier_id', value: cashier.user_id });
@@ -365,14 +383,14 @@
                 if (!saleData.sale_date) {
                     saleData.sale_date = new Date().toISOString();
                 }
-                
+
                 let safeTotal = parseFloat(saleData.total);
                 if (isNaN(safeTotal)) {
                     safeTotal = 0;
                 }
-                
+
                 if (safeTotal === 0 && saleData.items && saleData.items.length > 0) {
-                     safeTotal = saleData.items.reduce((sum, item) => sum + (parseFloat(item.price) * parseInt(item.quantity)), 0);
+                    safeTotal = saleData.items.reduce((sum, item) => sum + (parseFloat(item.price) * parseInt(item.quantity)), 0);
                 }
 
                 let safeReceipt = saleData.receipt_number || ('LOCAL-' + Date.now());

@@ -218,6 +218,7 @@ def webauthn_login_finish(request):
         stored.save(update_fields=['sign_count'])
 
         request.session['dashboard_unlocked'] = True
+        request.session['just_unlocked'] = True          # ← ensure entry-lock is skipped on reload
         request.session.modified = True
         request.session.save()
 
@@ -240,10 +241,8 @@ def webauthn_status(request):
     })
 
 
-
 @login_required
 @require_POST
 def webauthn_remove(request):
-    from .models import WebAuthnCredential
     WebAuthnCredential.objects.filter(user=request.user).delete()
     return JsonResponse({'success': True})
