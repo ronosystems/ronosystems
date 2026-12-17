@@ -135,6 +135,7 @@ urlpatterns = [
     path('sale/<int:sale_id>/reverse/', product_views.unit_reverse_sale, name='epa-sale-reverse'),
     path('sale/<str:company_sale_id>/reverse/', product_views.unit_reverse_sale, name='epa-sale-reverse-by-id'),
     path('sale/<int:pk>/delete-pending/', sale_views.sale_delete_pending, name='epa-sale-delete-pending'),
+    path('sale/<int:pk>/revert-paid/', sale_views.sale_revert_paid, name='sale_revert_paid'),
 
 
 

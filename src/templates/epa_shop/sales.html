@@ -337,6 +337,18 @@
         border-color: #000000;
         color: #ffffff;
     }
+    .btn-warning {
+        background-color: #ffc107;
+        border: 2px solid #000000;
+        color: #000000;
+        border-radius: 4px;
+        font-weight: 600;
+    }
+    .btn-warning:hover {
+        background-color: #e0a800;
+        border-color: #000000;
+        color: #000000;
+    }
     .btn-sm {
         padding: 4px 10px;
         font-size: 12px;
@@ -356,6 +368,7 @@
     .badge.bg-warning   { background-color: #fff3cd !important; color: #856404; }
     .badge.bg-danger    { background-color: #f8d7da !important; color: #721c24; }
     .badge.bg-secondary { background-color: #e9ecef !important; color: #000000; }
+    .badge.bg-info      { background-color: #cce5ff !important; color: #004085; }
 
     .company-sale-id {
         font-family: 'Courier New', monospace;
@@ -483,10 +496,11 @@
     .table-responsive::-webkit-scrollbar-thumb:hover { background: #555; }
 
     /* ============================================
-       ACTION MODALS (Reverse + Delete)
+       ACTION MODALS (Reverse + Delete + Revert Paid)
     ============================================ */
     #reverseSaleModal .modal-content,
-    #deleteSaleModal .modal-content {
+    #deleteSaleModal .modal-content,
+    #revertPaidModal .modal-content {
         border: 2px solid #000000;
         border-radius: 4px;
         box-shadow: none;
@@ -504,14 +518,22 @@
         color: #721c24;
     }
 
+    #revertPaidModal .modal-header {
+        background-color: #fff3cd;
+        border-bottom: 2px solid #000000;
+        color: #856404;
+    }
+
     #reverseSaleModal .modal-footer,
-    #deleteSaleModal .modal-footer {
+    #deleteSaleModal .modal-footer,
+    #revertPaidModal .modal-footer {
         border-top: 2px solid #000000;
         background-color: #f8f9fa;
     }
 
     #reverseSaleModal .modal-body,
-    #deleteSaleModal .modal-body {
+    #deleteSaleModal .modal-body,
+    #revertPaidModal .modal-body {
         font-size: 14px;
         color: #000000;
     }
@@ -902,7 +924,7 @@
                                 <td>KSh {{ sale.net_amount|floatformat:0 }}</td>
                                 <td>{{ sale.payment_method|title }}</td>
                                 <td>
-                                    <span class="badge bg-{% if sale.payment_status == 'paid' %}success{% elif sale.payment_status == 'pending' %}warning{% elif sale.payment_status == 'refunded' %}secondary{% else %}danger{% endif %}">
+                                    <span class="badge bg-{% if sale.payment_status == 'paid' %}success{% elif sale.payment_status == 'pending' %}warning{% elif sale.payment_status == 'partially_paid' %}info{% elif sale.payment_status == 'refunded' %}secondary{% else %}danger{% endif %}">
                                         {{ sale.payment_status|title }}
                                     </span>
                                 </td>
@@ -936,6 +958,39 @@
                                                     </button>
                                                 {% endif %}
                                             {% elif sale.payment_status == 'pending' %}
+                                                {% if user.role == 'company_admin' or user.role == 'company_manager' or user.role == 'super_admin' %}
+                                                    {% if sale.items.exists %}
+                                                        <button type="button" class="btn btn-reverse btn-sm" title="Reverse Sale"
+                                                                onclick="openReverseModal({{ sale.id }}, '{{ sale.company_sale_id|escapejs }}', '{{ request.path|escapejs }}')">
+                                                            <i class="fas fa-undo"></i>Reverse
+                                                        </button>
+                                                    {% endif %}
+                                                {% endif %}
+                                                <a href="/epa_shop/sale/{{ sale.id }}/complete/" class="btn btn-success btn-sm" title="Complete Sale">
+                                                    <i class="fas fa-check"></i>Complete
+                                                </a>
+                                            {% elif sale.payment_status == 'paid' %}
+                                                {% if user.role == 'company_admin' or user.role == 'super_admin' %}
+                                                    <button type="button" class="btn btn-warning btn-sm" title="Revert Paid to Pending"
+                                                            onclick="openRevertPaidModal({{ sale.id }}, '{{ sale.company_sale_id|escapejs }}', '{{ sale.net_amount|floatformat:2 }}', 0)">
+                                                        <i class="fas fa-rotate-left"></i>Revert
+                                                    </button>
+                                                {% endif %}
+                                                {% if user.role == 'company_admin' or user.role == 'company_manager' or user.role == 'super_admin' %}
+                                                    {% if sale.items.exists %}
+                                                        <button type="button" class="btn btn-reverse btn-sm" title="Reverse Sale"
+                                                                onclick="openReverseModal({{ sale.id }}, '{{ sale.company_sale_id|escapejs }}', '{{ request.path|escapejs }}')">
+                                                            <i class="fas fa-undo"></i>Reverse
+                                                        </button>
+                                                    {% endif %}
+                                                {% endif %}
+                                            {% elif sale.payment_status == 'partially_paid' %}
+                                                {% if user.role == 'company_admin' or user.role == 'super_admin' %}
+                                                    <button type="button" class="btn btn-warning btn-sm" title="Revert Partially Paid to Pending"
+                                                            onclick="openRevertPaidModal({{ sale.id }}, '{{ sale.company_sale_id|escapejs }}', '{{ sale.net_amount|floatformat:2 }}', '{{ sale.paid_amount|default:0|floatformat:2 }}')">
+                                                        <i class="fas fa-rotate-left"></i>Revert
+                                                    </button>
+                                                {% endif %}
                                                 {% if user.role == 'company_admin' or user.role == 'company_manager' or user.role == 'super_admin' %}
                                                     {% if sale.items.exists %}
                                                         <button type="button" class="btn btn-reverse btn-sm" title="Reverse Sale"
@@ -1117,6 +1172,60 @@
     </div>
 </div>
 
+<!-- ============================================ -->
+<!-- REVERT PAID SALE MODAL (admin only)          -->
+<!-- ============================================ -->
+<div class="modal fade" id="revertPaidModal" tabindex="-1" aria-labelledby="revertPaidModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="revertPaidModalLabel">
+                    <i class="fas fa-rotate-left"></i> Revert Paid Sale
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2">
+                    Revert sale <span class="sale-badge" id="revertPaidLabel">#—</span> back to <strong>PENDING</strong>?
+                </p>
+                <p class="mb-2 text-muted" style="font-size: 13px;">
+                    Use this if a sale was accidentally marked as paid. Stock and units are
+                    <strong>not</strong> touched — only the payment status changes.
+                </p>
+                <div class="mb-2">
+                    <label for="revertPaidReason" style="font-weight: 700; font-size: 13px;">Reason (optional)</label>
+                    <input type="text" id="revertPaidReason" class="form-control"
+                           placeholder="e.g. accidentally marked as paid"
+                           maxlength="200"
+                           style="border: 2px solid #000000;">
+                </div>
+                <div class="form-check mb-2">
+                    <input type="checkbox" class="form-check-input" id="revertPaidKeepPartial"
+                           onchange="document.getElementById('revertPaidKeepAmountWrap').style.display = this.checked ? 'block' : 'none';">
+                    <label class="form-check-label" for="revertPaidKeepPartial" style="font-size: 13px;">
+                        Keep part of the payment — mark as <strong>partially paid</strong> instead of full pending
+                    </label>
+                </div>
+                <div id="revertPaidKeepAmountWrap" style="display:none;">
+                    <label for="revertPaidKeepAmount" style="font-weight: 700; font-size: 13px;">Amount already paid (KSh)</label>
+                    <input type="number" step="0.01" min="0" id="revertPaidKeepAmount"
+                           class="form-control" placeholder="0.00"
+                           style="border: 2px solid #000000;">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-info btn-sm" data-bs-dismiss="modal">
+                    <i class="fas fa-times"></i> Cancel
+                </button>
+                <button type="button" class="btn btn-warning btn-sm" id="revertPaidConfirmBtn"
+                        style="background:#ffc107; border:2px solid #000; color:#000; font-weight:700;">
+                    <i class="fas fa-rotate-left"></i> Yes, Revert
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <script>
 // Sorting state
 let sortState = { column: null, direction: 'asc' };
@@ -1159,6 +1268,84 @@ document.getElementById('deleteSaleConfirmBtn').addEventListener('click', functi
     const saleId = this.dataset.saleId;
     if (!saleId) return;
     window.location.href = `/epa_shop/sale/${saleId}/delete/`;
+});
+
+// ============================================================
+// MODAL: Revert Paid/Partially-Paid → Pending (admin only)
+// ============================================================
+function openRevertPaidModal(saleId, saleLabel, netAmount, currentPaidAmount) {
+    currentPaidAmount = parseFloat(currentPaidAmount) || 0;
+
+    document.getElementById('revertPaidLabel').textContent =
+        saleLabel ? `#${saleLabel}` : `#${saleId}`;
+    document.getElementById('revertPaidReason').value = '';
+    document.getElementById('revertPaidKeepAmount').value = '';
+    document.getElementById('revertPaidKeepAmount').max = netAmount || '';
+
+    const keepCheckbox = document.getElementById('revertPaidKeepPartial');
+    const amountWrap   = document.getElementById('revertPaidKeepAmountWrap');
+    const amountInput  = document.getElementById('revertPaidKeepAmount');
+
+    if (currentPaidAmount > 0) {
+        keepCheckbox.checked = true;
+        amountWrap.style.display = 'block';
+        amountInput.value = currentPaidAmount.toFixed(2);
+    } else {
+        keepCheckbox.checked = false;
+        amountWrap.style.display = 'none';
+        amountInput.value = '';
+    }
+
+    const btn = document.getElementById('revertPaidConfirmBtn');
+    btn.dataset.saleId = saleId;
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-rotate-left"></i> Yes, Revert';
+
+    new bootstrap.Modal(document.getElementById('revertPaidModal')).show();
+}
+
+document.getElementById('revertPaidConfirmBtn').addEventListener('click', async function () {
+    const saleId = this.dataset.saleId;
+    if (!saleId) return;
+
+    const keepPartial = document.getElementById('revertPaidKeepPartial').checked;
+    const keepAmount  = parseFloat(document.getElementById('revertPaidKeepAmount').value) || 0;
+    const reason      = document.getElementById('revertPaidReason').value.trim();
+
+    if (keepPartial && keepAmount <= 0) {
+        alert('Enter the amount that was paid, or untick "Keep part of the payment".');
+        return;
+    }
+
+    const payload = {
+        target_status: keepPartial ? 'partially_paid' : 'pending',
+        keep_paid_amount: keepPartial ? keepAmount : 0,
+        reason: reason || null,
+    };
+
+    const original = this.innerHTML;
+    this.disabled = true;
+    this.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Reverting…';
+
+    try {
+        const csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
+        const res = await fetch(`/epa_shop/sale/${saleId}/revert-paid/`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': csrf,
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || 'Revert failed');
+        window.location.reload();
+    } catch (err) {
+        alert('Revert failed: ' + err.message);
+        this.disabled = false;
+        this.innerHTML = original;
+    }
 });
 
 // ============================================================

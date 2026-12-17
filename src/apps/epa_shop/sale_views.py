@@ -2202,6 +2202,146 @@ def sale_complete_json(request, sale_id):
     })
 
 
+
+# ============================================
+# REVERT PAID SALE → PENDING / PARTIALLY PAID
+# Admins only (accidental "paid" correction)
+# ============================================
+
+@login_required
+@require_POST
+def sale_revert_paid(request, pk):
+    """
+    Revert a paid sale back to pending (or partially_paid if some paid_amount
+    is kept). Admins only — used to undo accidental 'Complete Sale' taps.
+
+    POST body (JSON or form):
+        target_status: 'pending' | 'partially_paid'  (default: 'pending')
+        keep_paid_amount: optional Decimal — only used with 'partially_paid'
+        reason: optional text
+    """
+    from decimal import Decimal, ROUND_HALF_UP
+
+    company, is_viewing_company = get_active_company(request)
+    if not company:
+        return JsonResponse({'error': 'No company assigned'}, status=400)
+
+    # Admin-only gate
+    is_authorized = (
+        is_viewing_company
+        or getattr(request.user, 'is_company_admin', False)
+        or getattr(request.user, 'is_super_admin', False)
+        or getattr(request.user, 'is_superuser', False)
+        or getattr(request.user, 'is_staff', False)
+        or getattr(request.user, 'role', '') in ('company_admin', 'super_admin')
+    )
+    if not is_authorized:
+        return JsonResponse(
+            {'error': 'Only admins can revert a paid sale.'}, status=403
+        )
+
+    sale = Sale.objects.filter(id=pk, company=company).first()
+    if not sale:
+        return JsonResponse({'error': 'Sale not found.'}, status=404)
+
+    if sale.payment_status not in ('paid', 'partially_paid'):
+        return JsonResponse({
+            'error': f"Only PAID or PARTIALLY PAID sales can be reverted. "
+                    f"This sale is '{sale.payment_status}'."
+        }, status=400)
+
+    # Read payload (accept JSON or form)
+    target_status = 'pending'
+    keep_paid = Decimal('0.00')
+    reason = ''
+
+    try:
+        if (request.content_type or '').startswith('application/json'):
+            payload = json.loads(request.body or '{}')
+            target_status = (payload.get('target_status') or 'pending').strip().lower()
+            reason = (payload.get('reason') or '').strip()
+            kp_raw = payload.get('keep_paid_amount')
+        else:
+            target_status = (request.POST.get('target_status') or 'pending').strip().lower()
+            reason = (request.POST.get('reason') or '').strip()
+            kp_raw = request.POST.get('keep_paid_amount')
+
+        if target_status not in ('pending', 'partially_paid'):
+            return JsonResponse(
+                {'error': "target_status must be 'pending' or 'partially_paid'."},
+                status=400,
+            )
+
+        if kp_raw not in (None, ''):
+            keep_paid = Decimal(str(kp_raw))
+            if keep_paid < 0:
+                return JsonResponse({'error': 'keep_paid_amount cannot be negative.'}, status=400)
+            if keep_paid > Decimal(str(sale.net_amount)):
+                return JsonResponse(
+                    {'error': 'keep_paid_amount cannot exceed the sale total.'},
+                    status=400,
+                )
+    except (ValueError, TypeError, ArithmeticError, json.JSONDecodeError):
+        return JsonResponse({'error': 'Invalid payload.'}, status=400)
+
+    total = Decimal(str(sale.net_amount or 0)).quantize(
+        Decimal('0.01'), rounding=ROUND_HALF_UP
+    )
+
+    if target_status == 'pending':
+        keep_paid = Decimal('0.00')
+
+    # A sale with keep_paid >= total would still be paid — force pending
+    if keep_paid >= total:
+        keep_paid = Decimal('0.00')
+        target_status = 'pending'
+
+    balance = (total - keep_paid).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+    # Snapshot previous state for the response
+    prev_status = sale.payment_status
+    prev_paid = float(getattr(sale, 'paid_amount', 0) or 0)
+
+    try:
+        with transaction.atomic():
+            sale.payment_status = target_status
+            sale.paid_amount = keep_paid
+            sale.balance_due = balance
+            if hasattr(sale, 'payment_reference') and not sale.payment_reference:
+                # leave reference untouched unless explicitly cleared later
+                pass
+            sale.save(update_fields=['payment_status', 'paid_amount', 'balance_due'])
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return JsonResponse({'error': str(e)}, status=500)
+
+    msg = (
+        f"Sale #{sale.company_sale_id} reverted to {target_status.upper()}."
+        if target_status == 'pending'
+        else (
+            f"Sale #{sale.company_sale_id} reverted to PARTIALLY PAID — "
+            f"paid KSh {keep_paid:.2f}, balance KSh {balance:.2f}."
+        )
+    )
+    if reason:
+        msg += f" Reason: {reason}"
+
+    return JsonResponse({
+        'success': True,
+        'message': msg,
+        'sale_id': sale.id,
+        'sale_number': sale.company_sale_id,
+        'previous_status': prev_status,
+        'previous_paid_amount': prev_paid,
+        'payment_status': target_status,
+        'paid_amount': float(keep_paid),
+        'balance_due': float(balance),
+        'total': float(total),
+    })
+
+
+
 # ============================================
 # SALE DELETE - Delete a Refunded Sale
 # ============================================
