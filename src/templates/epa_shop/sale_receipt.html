@@ -1,15 +1,4 @@
 {% extends 'base.html' %}
-
-<div style="background: yellow; color: black; padding: 10px; z-index: 9999; position: relative;">
-    DEBUG: <br>
-    Show Receipt Info: {{ receipt_settings.show_receipt_info }} <br>
-    Show Payment Stamp: {{ receipt_settings.show_payment_stamp }} <br>
-    Stamp Style: {{ receipt_settings.stamp_style }} <br>
-    Sale Payment Status: "{{ sale.payment_status }}" <br>
-    Sale Customer: {{ sale.customer }} <br>
-    Next of Kin Name: {{ sale.customer.next_of_keen_name }} <br>
-</div>
-
 {% load static %}
 
 {% block title %}{{ receipt_settings.receipt_title|default:"Fiscal Receipt" }}{% endblock %}
@@ -40,7 +29,7 @@
         padding: 20px;
         box-shadow: 0 2px 10px rgba(0,0,0,0.08);
         position: relative;
-        overflow: hidden; /* Inazuia watermark kuvuka mipaka */
+        overflow: hidden;
         margin: 0 auto;
     }
 
@@ -66,7 +55,7 @@
     }
 
     .payment-stamp {
-        width: 140px; 
+        width: 140px;
         height: 140px;
         transform: rotate(-12deg);
         opacity: .95;
@@ -105,15 +94,15 @@
 
     /* Faded watermark variant */
     .payment-stamp-wrap.is-watermark {
-        display: block; /* Inaonekana kwenye screen */
+        display: block;
         position: absolute;
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%) rotate(-20deg);
         z-index: 0;
-        opacity: 0.20; 
+        opacity: 0.20;
         margin: 0;
-        width: 160px; /* Ukubwa unaotoshana na risiti */
+        width: 160px;
         height: 160px;
     }
     .payment-stamp-wrap.is-watermark .payment-stamp {
@@ -122,7 +111,7 @@
         transform: none;
         opacity: 1;
     }
-    
+
     /* Ensure content sits above the watermark */
     .etr-receipt > *:not(.payment-stamp-wrap.is-watermark) {
         position: relative;
@@ -399,6 +388,23 @@
     .etr-receipt .etr-total-row.grand-total .label { font-weight: 700; color: #000000; }
     .etr-receipt .etr-total-row.grand-total .value { font-weight: 700; color: #000000; font-size: 16px; }
 
+    /* Paid / Balance highlight rows */
+    .etr-receipt .etr-total-row.paid-row .label,
+    .etr-receipt .etr-total-row.paid-row .value {
+        color: #1a7f37;
+        font-weight: 700;
+    }
+    .etr-receipt .etr-total-row.balance-row .label,
+    .etr-receipt .etr-total-row.balance-row .value {
+        color: #c0392b;
+        font-weight: 700;
+        font-size: 15px;
+    }
+    .etr-receipt .etr-total-row.balance-row.balance-zero .label,
+    .etr-receipt .etr-total-row.balance-row.balance-zero .value {
+        color: #1a7f37;
+    }
+
     /* ============================================ */
     /* SIGNATURE                                     */
     /* ============================================ */
@@ -468,13 +474,13 @@
     .action-buttons {
         display: flex;
         gap: 8px;
-        flex-wrap: nowrap; /* Forces everything onto 1 row */
+        flex-wrap: nowrap;
         margin-top: 20px;
         justify-content: center;
     }
 
     .action-buttons .btn {
-        padding: 10px 12px; 
+        padding: 10px 12px;
         font-weight: 600;
         border-radius: 4px;
         border: 2px solid #2d3436;
@@ -485,7 +491,7 @@
         justify-content: center;
         gap: 4px;
         cursor: pointer;
-        white-space: nowrap; 
+        white-space: nowrap;
     }
 
     .btn-print { background: #036a77; color: white; border-color: #036a77 !important; }
@@ -609,44 +615,38 @@
         }
 
         .payment-stamp-wrap.is-watermark {
-            display: block !important; 
+            display: block !important;
             position: absolute !important;
             left: 50% !important;
-            top: 50% !important; 
+            top: 50% !important;
             transform: translate(-50%, -50%) rotate(-20deg) !important;
             margin: 0 !important;
-            
-            /* Badilisha opacity iwe 0.35 ili doti zitoshe kwenye printer */
-            opacity: 0.35 !important; 
-            
-            /* Weka watermark nyuma ya maandishi */
-            z-index: -1 !important; 
-            
-            width: 150px !important; 
+            opacity: 0.35 !important;
+            z-index: -1 !important;
+            width: 150px !important;
             height: 150px !important;
         }
-        
+
         .payment-stamp-wrap.is-watermark .payment-stamp {
-            width: 100% !important;  
+            width: 100% !important;
             height: 100% !important;
             transform: none !important;
             opacity: 1 !important;
         }
 
-        /* Hakikisha maandishi yote yapo juu ya watermark */
         .etr-receipt .etr-receipt-info {
             background: transparent !important;
             position: relative !important;
             z-index: 2 !important;
         }
 
-        /* Lazimisha rangi ya stamp iwe nyeusi kwa ajili ya thermal printer */
         .payment-stamp.stamp-paid,
         .payment-stamp.stamp-unpaid,
         .payment-stamp.stamp-partial,
         .payment-stamp.stamp-refund {
             color: #000000 !important;
         }
+    }
 
     /* ============================================ */
     /* SMALL SCREENS                                 */
@@ -664,7 +664,7 @@
 
         .etr-receipt .etr-customer-section .etr-customer-row { flex-direction: column; gap: 0; }
         .etr-receipt .etr-receipt-info { gap: 4px 12px; font-size: 11px; }
-        
+
         .action-buttons { flex-wrap: wrap; }
         .action-buttons .btn { width: 100%; text-align: center; }
     }
@@ -750,7 +750,7 @@
             <!-- RECEIPT INFO -->
             {% if receipt_settings.show_receipt_info %}
             <div class="etr-receipt-info" style="position: relative;">
-                
+
                 {% if receipt_settings.show_payment_stamp and receipt_settings.stamp_style == 'watermark' %}
                     <div class="payment-stamp-wrap is-watermark">
                         {% if sale.payment_status == 'paid' %}
@@ -952,6 +952,25 @@
                         <span class="value">KSh {{ sale.net_amount|floatformat:0 }}</span>
                     </div>
                     {% endif %}
+
+                    {# ---- NEW: Amount Paid ---- #}
+                    <div class="etr-total-row paid-row">
+                        <span class="label">Amount Paid</span>
+                        <span class="value">KSh {{ sale.paid_amount|default:0|floatformat:0 }}</span>
+                    </div>
+
+                    {# ---- NEW: Balance Due ---- #}
+                    {% if sale.balance_due and sale.balance_due > 0 %}
+                    <div class="etr-total-row balance-row">
+                        <span class="label">Balance Due</span>
+                        <span class="value">KSh {{ sale.balance_due|floatformat:0 }}</span>
+                    </div>
+                    {% else %}
+                    <div class="etr-total-row balance-row balance-zero">
+                        <span class="label">Balance Due</span>
+                        <span class="value">KSh 0</span>
+                    </div>
+                    {% endif %}
                 </div>
             {% endif %}
 
@@ -1107,7 +1126,7 @@
         </a>
         {% endif %}
 
-        {% if sale.payment_status == 'pending' %}
+        {% if sale.payment_status == 'pending' or sale.payment_status == 'partially_paid' %}
         <a href="/epa_shop/sale/{{ sale.id }}/complete/" class="btn btn-success">
             <i class="fas fa-check-circle"></i> Pay
         </a>
@@ -1183,28 +1202,26 @@ document.addEventListener('DOMContentLoaded', function () {
     window.downloadReceiptPdf = function() {
         var element = document.getElementById('receiptContainer');
         var btn = document.getElementById('btnDownloadPdf');
-        
+
         var originalHtml = btn.innerHTML;
         btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Generating...';
         btn.disabled = true;
 
-        // 1. Piga picha ya eneo la risiti pekee
         html2canvas(element, {
             scale: 2,
             useCORS: true,
             backgroundColor: '#ffffff'
         }).then(function(canvas) {
-            
+
             var imgData = canvas.toDataURL('image/jpeg', 1.0);
             var imgWidth = canvas.width;
             var imgHeight = canvas.height;
 
-            // 2. Tengeneza PDF
             var { jsPDF } = window.jspdf;
-            
+
             var pdfHeight = (imgHeight * 80) / imgWidth;
             var pdf = new jsPDF('p', 'mm', [80, pdfHeight]);
-            
+
             pdf.addImage(imgData, 'JPEG', 0, 0, 80, pdfHeight);
             pdf.save('Receipt_{{ sale.company_sale_id }}.pdf');
 
@@ -1222,8 +1239,8 @@ document.addEventListener('DOMContentLoaded', function () {
     // ---- Trigger print on 'Enter' key ----
     document.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') {
-            e.preventDefault(); // Zuia tabia ya kawaida ya Enter
-            
+            e.preventDefault();
+
             var printBtn = document.getElementById('btnPrintEtr');
             if (printBtn) {
                 window.print();

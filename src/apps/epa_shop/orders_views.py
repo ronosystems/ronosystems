@@ -580,25 +580,22 @@ def order_list(request):
         or request.user.is_staff
     )
 
-    # ---- Cashier role ----
     is_cashier = (request.user.role == 'company_cashier')
 
     qs = Sale.objects.filter(company=company)
 
-    # ---- Cashier: see ONLY own orders ----
     if is_cashier:
         qs = qs.filter(sold_by=request.user)
     elif not is_admin and request.user.branch:
         qs = qs.filter(branch=request.user.branch)
 
-    # ---- Status - LAZIMA IWE HAPA, NJE YA IF YOYOTE ----
     status = (request.GET.get('status') or '').strip()
 
     # Cashiers: if no explicit status was requested, force 'pending'
     if is_cashier and not status:
         status = 'pending'
 
-    if status in ('pending', 'paid', 'refunded'):
+    if status in ('pending', 'partially_paid', 'paid', 'refunded'):
         qs = qs.filter(payment_status=status)
 
     branch_id = (request.GET.get('branch') or '').strip()
@@ -620,13 +617,19 @@ def order_list(request):
             | Q(company_sale_id__icontains=search)
         )
 
-    # ---- Pending first, then paid, then refunded; newest first within each ----
+    # ---- CUSTOM PRIORITY ORDER ----
+    # 1. pending   (highest priority)
+    # 2. partially_paid
+    # 3. refunded  (returned)
+    # 4. paid      (lowest)
+    # Anything else → 5
     qs = qs.annotate(
         status_priority=Case(
-            When(payment_status='pending', then=Value(0)),
-            When(payment_status='paid', then=Value(1)),
-            When(payment_status='refunded', then=Value(2)),
-            default=Value(3),
+            When(payment_status='pending',        then=Value(0)),
+            When(payment_status='partially_paid', then=Value(1)),
+            When(payment_status='refunded',       then=Value(2)),
+            When(payment_status='paid',           then=Value(3)),
+            default=Value(4),
             output_field=IntegerField(),
         )
     ).order_by('status_priority', '-sale_date')
@@ -638,9 +641,17 @@ def order_list(request):
         'pending_value': qs.filter(
             payment_status='pending'
         ).aggregate(s=Sum('net_amount'))['s'] or 0,
+        'partially_paid_count': qs.filter(payment_status='partially_paid').count(),
+        'partially_paid_value': qs.filter(
+            payment_status='partially_paid'
+        ).aggregate(s=Sum('net_amount'))['s'] or 0,
         'paid_count': qs.filter(payment_status='paid').count(),
         'paid_value': qs.filter(
             payment_status='paid'
+        ).aggregate(s=Sum('net_amount'))['s'] or 0,
+        'refunded_count': qs.filter(payment_status='refunded').count(),
+        'refunded_value': qs.filter(
+            payment_status='refunded'
         ).aggregate(s=Sum('net_amount'))['s'] or 0,
     }
 
@@ -661,3 +672,7 @@ def order_list(request):
         'page_subtitle': 'Submitted orders',
     }
     return render(request, 'epa_shop/orders/list.html', context)
+
+
+
+    

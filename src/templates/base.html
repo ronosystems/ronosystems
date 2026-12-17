@@ -218,8 +218,14 @@
 
         .sidebar-nav .nav-link .badge.bg-danger {
             background: #dc3545 !important;
-            color: #ffffff !important;
+            color: #000000 !important;
             animation: badgePulse 1.5s infinite;
+        }
+
+        .sidebar-nav .nav-link .badge.bg-warning {
+            background: #ffc107 !important;
+            color: #000 !important;
+            border: 1px solid #000 !important;
         }
 
         @keyframes badgePulse {
@@ -791,8 +797,17 @@
                                 </a>
                             </li>
 
-                            <li class="nav-item"><a class="nav-link {% if '/epa_shop/orders/' in request.path and '/create/' not in request.path %}active{% endif %}" href="/epa_shop/orders/"><i class="fas fa-clipboard-list"></i> <span>Order List</span>{% if orders_pending_count and orders_pending_count > 0 %}<span class="badge bg-warning text-dark">{{ orders_pending_count }}</span>{% endif %}</a></li>
-                            
+                            <li class="nav-item">
+                                <a class="nav-link {% if '/epa_shop/orders/' in request.path and '/create/' not in request.path %}active{% endif %}"
+                                href="/epa_shop/orders/">
+                                    <i class="fas fa-clipboard-list"></i>
+                                    <span>Order List</span>
+                                    {% if orders_pending_count %}
+                                        <span class="badge bg-warning">{{ orders_pending_count }}</span>
+                                    {% endif %}
+                                </a>
+                            </li>
+                                                        
                             {% if company or support_company %}
                             <li class="nav-item"><a class="nav-link {% if '/losses/' in request.path %}active{% endif %}" href="{% url 'losses:loss_list_entry' support_company.id|default:company.id %}?status=pending"><i class="fas fa-exclamation-triangle"></i> <span>Returns</span>{% if pending_losses_count and pending_losses_count > 0 %}<span class="badge bg-danger">{{ pending_losses_count }}</span>{% endif %}</a></li>
                             {% endif %}

@@ -1760,7 +1760,11 @@ def sale_edit(request, pk):
 
 @login_required
 def sale_complete(request, sale_id=None, company_sale_id=None):
-    """Mark a sale as completed — with payment method and amount tendered."""
+    """
+    Mark a sale as completed — with payment method and amount tendered.
+    Supports FULL and PARTIAL payment on the verify page.
+    """
+    from decimal import Decimal, ROUND_HALF_UP
 
     sale_identifier = (
         sale_id if sale_id is not None else company_sale_id
@@ -1835,12 +1839,9 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
                 request.POST.get('payment_reference') or ''
             ).strip() or None
 
-            allowed_methods = {
-                'cash',
-                'mpesa',
-                'card',
-                'bank_transfer'
-            }
+            pay_mode = (request.POST.get('pay_mode') or 'full').strip().lower()
+
+            allowed_methods = {'cash', 'mpesa', 'card', 'bank_transfer'}
 
             if payment_method not in allowed_methods:
                 messages.error(request, 'Please choose a valid payment method.')
@@ -1849,60 +1850,102 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
             try:
                 amount_tendered = Decimal(amount_tendered_raw)
                 if not amount_tendered.is_finite():
-                    raise InvalidOperation
-            except (InvalidOperation, ValueError, TypeError):
+                    raise ValueError
+            except (ValueError, TypeError, ArithmeticError):
                 messages.error(request, 'Invalid amount tendered.')
                 return verification_page()
 
-            total_due = Decimal(str(sale.net_amount))
-
             if amount_tendered <= 0:
-                messages.error(
-                    request,
-                    'Amount tendered must be greater than zero.'
-                )
+                messages.error(request, 'Amount tendered must be greater than zero.')
                 return verification_page()
 
-            if payment_method == 'cash':
-                if amount_tendered < total_due:
-                    messages.error(
-                        request,
-                        f'Amount tendered (KSh {amount_tendered}) is less than '
-                        f'total due (KSh {total_due}).'
-                    )
-                    return verification_page()
-            else:
-                if amount_tendered != total_due:
-                    messages.error(
-                        request,
-                        f'For {payment_method.replace("_", " ").title()}, '
-                        f'the amount must equal the total due (KSh {total_due}).'
-                    )
-                    return verification_page()
+            # Only cash may be split — partial payments for card/mpesa don't make sense
+            if pay_mode == 'partial' and payment_method != 'cash':
+                messages.error(request, 'Partial payments are only allowed for cash.')
+                return verification_page()
 
+            total = Decimal(str(sale.net_amount or 0))
+            already_paid = Decimal(str(getattr(sale, 'paid_amount', 0) or 0))
+            remaining = max(Decimal('0.00'), total - already_paid)
+
+            # Already fully paid?
+            if remaining <= Decimal('0.00') and sale.payment_status == 'paid':
+                receipt_url = f'/epa_shop/sale/receipt/{sale.id}/'
+                if (
+                    request.headers.get('x-requested-with') == 'XMLHttpRequest'
+                    or request.content_type == 'application/json'
+                ):
+                    return JsonResponse({
+                        'success': True,
+                        'message': f'Sale #{sale.company_sale_id} has already been completed.',
+                        'sale_id': sale.id,
+                        'redirect_url': receipt_url,
+                    })
+                messages.warning(
+                    request,
+                    f'Sale #{sale.company_sale_id} has already been completed.'
+                )
+                return redirect(receipt_url)
+
+            # ---- Validate based on pay_mode ----
+            if pay_mode == 'partial':
+                if amount_tendered >= remaining:
+                    messages.error(
+                        request,
+                        f'Amount tendered (KSh {amount_tendered}) fully covers the '
+                        f'balance (KSh {remaining}). Switch to PAY FULL instead.'
+                    )
+                    return verification_page()
+                new_paid = (already_paid + amount_tendered).quantize(
+                    Decimal('0.01'), rounding=ROUND_HALF_UP
+                )
+                new_balance = (remaining - amount_tendered).quantize(
+                    Decimal('0.01'), rounding=ROUND_HALF_UP
+                )
+                new_status = 'partially_paid'
+            else:
+                # Full payment: cash must cover remaining; non-cash must equal remaining
+                if payment_method == 'cash':
+                    if amount_tendered < remaining:
+                        messages.error(
+                            request,
+                            f'Amount tendered (KSh {amount_tendered}) is less than '
+                            f'the remaining balance (KSh {remaining}). '
+                            f'Switch to PAY PARTIAL if the customer is paying less.'
+                        )
+                        return verification_page()
+                else:
+                    if amount_tendered != remaining:
+                        messages.error(
+                            request,
+                            f'For {payment_method.replace("_", " ").title()}, '
+                            f'the amount must equal KSh {remaining}.'
+                        )
+                        return verification_page()
+                new_paid = total
+                new_balance = Decimal('0.00')
+                new_status = 'paid'
+
+            # ---- Persist ----
             with transaction.atomic():
                 locked_sale = Sale.objects.select_for_update().get(
                     id=sale.id,
                     company=company
                 )
 
-                if locked_sale.payment_status == 'paid':
-                    already_paid = True
-                else:
-                    already_paid = False
+                locked_sale.payment_status = new_status
+                locked_sale.payment_method = payment_method
+                locked_sale.paid_amount = new_paid
+                locked_sale.balance_due = new_balance
+                if hasattr(locked_sale, 'payment_reference'):
+                    locked_sale.payment_reference = payment_reference
+                locked_sale.save()
 
-                    locked_sale.payment_status = 'paid'
-                    locked_sale.payment_method = payment_method
+                if locked_sale.customer:
+                    locked_sale.customer.save()
 
-                    if hasattr(locked_sale, 'payment_reference'):
-                        locked_sale.payment_reference = payment_reference
-
-                    locked_sale.save()
-
-                    if locked_sale.customer:
-                        customer = locked_sale.customer
-                        customer.save()
-
+                # Only credit owner purchase stats on FULL payment
+                if new_status == 'paid':
                     for item in locked_sale.items.all():
                         if item.unit and item.unit.owner:
                             owner = item.unit.owner
@@ -1918,27 +1961,17 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
 
             receipt_url = f'/epa_shop/sale/receipt/{sale.id}/'
 
-            if already_paid:
-                message = f'Sale #{sale.company_sale_id} has already been completed.'
-
-                if (
-                    request.headers.get('x-requested-with') == 'XMLHttpRequest'
-                    or request.content_type == 'application/json'
-                ):
-                    return JsonResponse({
-                        'success': True,
-                        'message': message,
-                        'sale_id': sale.id,
-                        'redirect_url': receipt_url,
-                    })
-
-                messages.warning(request, message)
-                return redirect(receipt_url)
-
-            success_message = (
-                f'Sale #{sale.company_sale_id} marked as completed '
-                f'({payment_method.replace("_", " ").title()}).'
-            )
+            if new_status == 'paid':
+                success_message = (
+                    f'Sale #{sale.company_sale_id} fully paid '
+                    f'({payment_method.replace("_", " ").title()}).'
+                )
+            else:
+                success_message = (
+                    f'Partial payment recorded for #{sale.company_sale_id}. '
+                    f'Paid now: KSh {amount_tendered:.2f}. '
+                    f'Remaining balance: KSh {new_balance:.2f}.'
+                )
 
             if (
                 request.headers.get('x-requested-with') == 'XMLHttpRequest'
@@ -1948,6 +1981,9 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
                     'success': True,
                     'message': success_message,
                     'sale_id': sale.id,
+                    'payment_status': new_status,
+                    'paid_amount': float(new_paid),
+                    'balance_due': float(new_balance),
                     'redirect_url': receipt_url,
                 })
 
@@ -1968,6 +2004,7 @@ def sale_complete(request, sale_id=None, company_sale_id=None):
             return redirect('/epa_shop/sales/')
 
     return verification_page()
+
 
 
 @login_required

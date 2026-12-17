@@ -247,6 +247,7 @@ TEMPLATES = [
 
                 # EPA Shop (kept user_context, moved the others to companies)
                 'apps.epa_shop.context_processors.user_context',
+                'apps.epa_shop.context_processors.sidebar_badges', 
 
                 # ===== COMPANIES — SOURCE OF TRUTH FOR TENANT =====
                 # (Includes the moved low_stock and pending_orders processors)

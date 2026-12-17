@@ -272,6 +272,7 @@
     .badge.bg-warning   { background-color: #fff3cd !important; color: #856404; }
     .badge.bg-danger    { background-color: #f8d7da !important; color: #721c24; }
     .badge.bg-secondary { background-color: #e9ecef !important; color: #000000; }
+    .badge.bg-info      { background-color: #cce5ff !important; color: #004085; }
 
     .company-sale-id {
         font-family: 'Courier New', monospace;
@@ -461,9 +462,10 @@
                 <label>Status</label>
                 <select name="status" class="filter-select" form="filterForm">
                     <option value="">All</option>
-                    <option value="pending"  {% if status == 'pending' %}selected{% endif %}>Pending</option>
-                    <option value="paid"     {% if status == 'paid' %}selected{% endif %}>Paid</option>
-                    <option value="refunded" {% if status == 'refunded' %}selected{% endif %}>Refunded</option>
+                    <option value="pending"         {% if status == 'pending' %}selected{% endif %}>Pending</option>
+                    <option value="partially_paid"  {% if status == 'partially_paid' %}selected{% endif %}>Partially Paid</option>
+                    <option value="refunded"        {% if status == 'refunded' %}selected{% endif %}>Refunded</option>
+                    <option value="paid"            {% if status == 'paid' %}selected{% endif %}>Paid</option>
                 </select>
             </div>
             <div class="filter-field">
@@ -584,6 +586,8 @@
                                         <span class="badge bg-success">Paid</span>
                                     {% elif s.payment_status == 'pending' %}
                                         <span class="badge bg-warning">Pending</span>
+                                    {% elif s.payment_status == 'partially_paid' %}
+                                        <span class="badge bg-info">Partially Paid</span>
                                     {% elif s.payment_status == 'refunded' %}
                                         <span class="badge bg-secondary">Refunded</span>
                                     {% else %}
@@ -596,7 +600,7 @@
                                            class="btn btn-outline-info btn-sm" title="View Receipt">
                                             <i class="fas fa-receipt"></i>  Receipt
                                         </a>
-                                        {% if s.payment_status == 'pending' %}
+                                        {% if s.payment_status == 'pending' or s.payment_status == 'partially_paid' %}
                                             <a href="{% url 'epa_shop:epa-sale-complete' s.id %}"
                                                class="btn btn-success btn-sm" title="Collect payment">
                                                 <i class="fas fa-cash-coin"></i> Collect
@@ -761,7 +765,8 @@ function changePerPage(value) {
 }
 
 // ============================================================
-// INIT — do NOT auto-sort; trust server order (pending first)
+// INIT — do NOT auto-sort; trust server order
+// (pending → partially_paid → refunded → paid)
 // ============================================================
 document.addEventListener('DOMContentLoaded', function () {
     const dateHeader = document.querySelector('[data-sort="date"]');

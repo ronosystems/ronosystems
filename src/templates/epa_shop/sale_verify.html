@@ -2,14 +2,13 @@
 
 {% block title %}Verify Sale{% endblock %}
 
-
 {% block extra_css %}
 <style>
     .verify-card {
         border: 2px solid #000000;
         border-radius: 8px;
         padding: 30px;
-        max-width: 600px;
+        max-width: 640px;
         margin: 0 auto;
         background: #ffffff;
     }
@@ -56,7 +55,7 @@
     }
 
     /* ============================================
-       PAYMENT SECTION — method + amount + change
+       PAYMENT SECTION — method + mode + amount
     ============================================ */
     .payment-section {
         text-align: left;
@@ -76,7 +75,8 @@
     }
 
     .payment-section select,
-    .payment-section input[type="number"] {
+    .payment-section input[type="number"],
+    .payment-section input[type="text"] {
         width: 100%;
         border: 2px solid #000;
         padding: 10px 12px;
@@ -88,7 +88,8 @@
     }
 
     .payment-section select:focus,
-    .payment-section input[type="number"]:focus {
+    .payment-section input[type="number"]:focus,
+    .payment-section input[type="text"]:focus {
         outline: none;
         border-color: #036a77;
         background: #ffffe0;
@@ -100,6 +101,48 @@
         cursor: not-allowed;
     }
 
+    /* Payment mode radios (Full vs Partial) */
+    .pay-mode-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        margin-bottom: 14px;
+    }
+
+    .pay-mode-option {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 12px 10px;
+        border: 2px solid #cc8800;
+        border-radius: 6px;
+        background: #fff8e1;
+        font-weight: 800;
+        font-size: 13px;
+        cursor: pointer;
+        color: #856404;
+        user-select: none;
+        transition: all 0.15s ease;
+    }
+
+    .pay-mode-option.selected {
+        background: #d4edda;
+        border-color: #009900;
+        color: #155724;
+    }
+
+    .pay-mode-option.partial-selected {
+        background: #ffe5cc;
+        border-color: #cc8800;
+        color: #7a3d00;
+    }
+
+    .pay-mode-option input[type="radio"] {
+        margin: 0;
+    }
+
+    /* Amount summary rows */
     .payment-section .amount-row {
         display: flex;
         justify-content: space-between;
@@ -129,12 +172,27 @@
         font-size: 16px;
     }
 
+    .payment-section .amount-row.balance-row .amount-value {
+        color: #cc0000;
+        font-size: 16px;
+    }
+
+    .payment-section .amount-row.balance-row.zero .amount-value {
+        color: #009900;
+    }
+
     .payment-section .amount-row.change-row .amount-value {
         color: #009900;
         font-size: 16px;
     }
 
-    #amountError {
+    .payment-section .amount-row.paid-row .amount-value {
+        color: #004085;
+        font-size: 15px;
+    }
+
+    #amountError,
+    #partialError {
         display: none;
         margin-top: 10px;
         padding: 10px 12px;
@@ -206,6 +264,21 @@
     .warning-box i {
         margin-right: 8px;
     }
+
+    .partial-note {
+        background: #fff3cd;
+        border: 2px solid #cc8800;
+        border-radius: 4px;
+        padding: 10px 12px;
+        margin-top: 12px;
+        font-size: 12px;
+        color: #856404;
+        display: none;
+    }
+
+    .partial-note.visible {
+        display: block;
+    }
 </style>
 {% endblock %}
 
@@ -235,8 +308,18 @@
                     <span class="value">{{ sale.customer_phone|default:"-" }}</span>
                 </div>
                 <div class="detail-row">
-                    <span class="label">Amount Due</span>
+                    <span class="label">Total Amount</span>
                     <span class="value">KSh {{ sale.net_amount|floatformat:2 }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="label">Already Paid</span>
+                    <span class="value">KSh {{ sale.paid_amount|default:0|floatformat:2 }}</span>
+                </div>
+                <div class="detail-row">
+                    <span class="label">Current Balance</span>
+                    <span class="value" style="color:#cc0000;">
+                        KSh {{ sale.balance_due|default:sale.net_amount|floatformat:2 }}
+                    </span>
                 </div>
                 <div class="detail-row">
                     <span class="label">Date</span>
@@ -268,15 +351,17 @@
             <!-- ============================================ -->
             <div class="warning-box">
                 <i class="fas fa-exclamation-triangle"></i>
-                <strong>Warning:</strong> Completing this sale will mark it as <b>Paid</b> and cannot be undone.
+                <strong>Note:</strong> You can complete this sale fully now, or record a partial payment.
+                Stock and units have already been assigned.
             </div>
 
             <!-- ============================================ -->
-            <!-- COMPLETE FORM — method + amount + change      -->
+            <!-- COMPLETE FORM — method + mode + amount        -->
             <!-- ============================================ -->
             <form method="post" id="completeSaleForm" onsubmit="return validateForm()">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="complete">
+                <input type="hidden" name="target_status" id="targetStatusInput" value="paid">
 
                 <div class="payment-section">
 
@@ -305,9 +390,27 @@
                         </option>
                     </select>
 
+                    <!-- Payment MODE: Full vs Partial -->
+                    <label class="field-label" style="margin-top:14px;">
+                        How much is the customer paying now? <span style="color:#cc0000;">*</span>
+                    </label>
+                    <div class="pay-mode-grid">
+                        <label class="pay-mode-option selected" id="payFullOption">
+                            <input type="radio" name="pay_mode" value="full"
+                                   id="payModeFull" checked
+                                   onchange="onPaymentModeChange()">
+                            <span><i class="fas fa-check-circle"></i> PAY FULL</span>
+                        </label>
+                        <label class="pay-mode-option" id="payPartialOption">
+                            <input type="radio" name="pay_mode" value="partial"
+                                   id="payModePartial"
+                                   onchange="onPaymentModeChange()">
+                            <span><i class="fas fa-clock"></i> PAY PARTIAL</span>
+                        </label>
+                    </div>
+
                     <!-- Amount tendered -->
-                    <label class="field-label" for="amountTendered"
-                           style="margin-top:14px;">
+                    <label class="field-label" for="amountTendered">
                         Amount Tendered <span style="color:#cc0000;">*</span>
                     </label>
                     <input type="number"
@@ -315,18 +418,33 @@
                            name="amount_tendered"
                            step="0.01"
                            min="0"
-                           value="{{ sale.net_amount|floatformat:2 }}"
-                           oninput="updateChange()">
+                           value="{{ sale.balance_due|default:sale.net_amount|floatformat:2 }}"
+                           oninput="updateSummary()">
 
-                    <!-- Totals -->
+                    <!-- Totals / Balance summary -->
                     <div style="margin-top:14px;">
                         <div class="amount-row total-row">
                             <span class="amount-label">Total Due</span>
                             <span class="amount-value" id="totalDueDisplay">
-                                KSh {{ sale.net_amount|floatformat:2 }}
+                                KSh {{ sale.balance_due|default:sale.net_amount|floatformat:2 }}
                             </span>
                         </div>
-                        <div class="amount-row change-row">
+
+                        <div class="amount-row paid-row">
+                            <span class="amount-label">Already Paid</span>
+                            <span class="amount-value" id="alreadyPaidDisplay">
+                                KSh {{ sale.paid_amount|default:0|floatformat:2 }}
+                            </span>
+                        </div>
+
+                        <div class="amount-row balance-row" id="balanceRow">
+                            <span class="amount-label">Remaining Balance</span>
+                            <span class="amount-value" id="balanceDisplay">
+                                KSh 0.00
+                            </span>
+                        </div>
+
+                        <div class="amount-row change-row" id="changeRow">
                             <span class="amount-label">Change Due</span>
                             <span class="amount-value" id="changeDisplay">
                                 KSh 0.00
@@ -334,15 +452,23 @@
                         </div>
                     </div>
 
+                    <div id="partialNote" class="partial-note">
+                        <i class="fas fa-info-circle"></i>
+                        A partial payment will be recorded. The sale stays <b>partially paid</b>
+                        and you can collect the rest later from Sales → Complete.
+                    </div>
+
                     <div id="amountError"></div>
+                    <div id="partialError"></div>
                 </div>
 
                 <div class="d-flex justify-content-center gap-3 mt-3">
                     <a href="/epa_shop/sales/" class="btn-cancel btn">
                         <i class="fas fa-times"></i> Cancel
                     </a>
-                    <button type="submit" class="btn-verify btn">
-                        <i class="fas fa-check-circle"></i> Confirm &amp; Complete
+                    <button type="submit" class="btn-verify btn" id="submitBtn">
+                        <i class="fas fa-check-circle"></i>
+                        <span id="submitBtnLabel">Confirm &amp; Complete</span>
                     </button>
                 </div>
             </form>
@@ -352,8 +478,51 @@
 </div>
 
 <script>
-    // Total due — passed from the server as a number
-    const TOTAL_DUE = parseFloat("{{ sale.net_amount|floatformat:2 }}") || 0;
+    // ============================================
+    // DATA FROM SERVER
+    // ============================================
+    const TOTAL_AMOUNT = parseFloat("{{ sale.net_amount|floatformat:2 }}") || 0;
+    const ALREADY_PAID = parseFloat("{{ sale.paid_amount|default:0|floatformat:2 }}") || 0;
+    const CURRENT_BALANCE = parseFloat("{{ sale.balance_due|default:sale.net_amount|floatformat:2 }}") || 0;
+
+    // ============================================
+    // PAYMENT MODE TOGGLE (full vs partial)
+    // ============================================
+    function isPartialMode() {
+        return document.getElementById('payModePartial').checked;
+    }
+
+    function onPaymentModeChange() {
+        const fullOpt    = document.getElementById('payFullOption');
+        const partialOpt = document.getElementById('payPartialOption');
+        const partialNote = document.getElementById('partialNote');
+        const targetInput = document.getElementById('targetStatusInput');
+        const tenderedInput = document.getElementById('amountTendered');
+
+        // Visual selection
+        fullOpt.classList.toggle('selected', !isPartialMode());
+        fullOpt.classList.toggle('partial-selected', false);
+        partialOpt.classList.toggle('partial-selected', isPartialMode());
+        partialOpt.classList.toggle('selected', false);
+
+        if (isPartialMode()) {
+            // Partial: amount must be less than balance
+            partialNote.classList.add('visible');
+            targetInput.value = 'partially_paid';
+            // Default to half the balance for convenience
+            const half = Math.max(0, CURRENT_BALANCE / 2);
+            tenderedInput.value = half.toFixed(2);
+        } else {
+            partialNote.classList.remove('visible');
+            targetInput.value = 'paid';
+            // Full: prefill the entire balance
+            tenderedInput.value = CURRENT_BALANCE.toFixed(2);
+        }
+
+        // Re-apply cash/non-cash lock
+        onPaymentMethodChange();
+        updateSummary();
+    }
 
     // ============================================
     // PAYMENT METHOD CHANGE
@@ -363,49 +532,95 @@
         const tenderedInput = document.getElementById('amountTendered');
 
         if (method === 'cash') {
-            // Cash — editable, default to total (cashier can change it)
+            // Cash — editable (full or partial)
             tenderedInput.readOnly = false;
-            tenderedInput.value    = TOTAL_DUE.toFixed(2);
         } else {
-            // Non-cash — locked to exact total
+            // Non-cash — only full-payment allowed, locked to exact total
+            if (isPartialMode()) {
+                // Force back to full when switching to non-cash
+                document.getElementById('payModeFull').checked = true;
+                onPaymentModeChange();
+            }
             tenderedInput.readOnly = true;
-            tenderedInput.value    = TOTAL_DUE.toFixed(2);
+            tenderedInput.value    = CURRENT_BALANCE.toFixed(2);
         }
-        updateChange();
+        updateSummary();
     }
 
     // ============================================
-    // LIVE CHANGE CALCULATION
+    // LIVE SUMMARY / BALANCE CALCULATION
     // ============================================
-    function updateChange() {
+    function updateSummary() {
         const method    = document.getElementById('paymentMethodSelect').value;
         const tendered  = parseFloat(document.getElementById('amountTendered').value) || 0;
-        const change    = tendered - TOTAL_DUE;
-        const changeEl  = document.getElementById('changeDisplay');
-        const errEl     = document.getElementById('amountError');
+        const partial   = isPartialMode();
 
-        if (method === 'cash') {
-            if (change >= 0) {
-                changeEl.textContent = 'KSh ' + change.toFixed(2);
-                changeEl.style.color = '#009900';
-                errEl.style.display  = 'none';
-            } else {
-                changeEl.textContent = 'KSh ' + Math.abs(change).toFixed(2) + ' short';
-                changeEl.style.color = '#cc0000';
-                errEl.textContent    = '⚠️ Amount tendered is less than the total due.';
-                errEl.style.display  = 'block';
+        const errEl        = document.getElementById('amountError');
+        const partialErrEl = document.getElementById('partialError');
+        const changeEl     = document.getElementById('changeDisplay');
+        const balanceEl    = document.getElementById('balanceDisplay');
+        const balanceRow   = document.getElementById('balanceRow');
+
+        // Reset errors
+        errEl.style.display = 'none';
+        partialErrEl.style.display = 'none';
+
+        // How much of this payment is "paid"
+        let newPaidNow, newBalance, change;
+
+        if (partial) {
+            // Partial mode: tendered counts as paid, no change given
+            newPaidNow = Math.min(tendered, CURRENT_BALANCE);
+            newBalance = Math.max(0, CURRENT_BALANCE - newPaidNow);
+            change     = 0;
+
+            if (tendered <= 0) {
+                partialErrEl.textContent = '⚠️ Enter a positive amount for partial payment.';
+                partialErrEl.style.display = 'block';
+            } else if (tendered > CURRENT_BALANCE) {
+                partialErrEl.textContent =
+                    '⚠️ Partial amount cannot exceed the remaining balance (KSh ' +
+                    CURRENT_BALANCE.toFixed(2) + ').';
+                partialErrEl.style.display = 'block';
+            } else if (newBalance < 0.01) {
+                partialErrEl.textContent =
+                    '⚠️ This amount fully pays the sale. Switch to PAY FULL instead.';
+                partialErrEl.style.display = 'block';
             }
         } else {
-            // Non-cash: must match exactly
+            // Full mode: tendered must cover the balance
+            newPaidNow = CURRENT_BALANCE;
+            newBalance = 0;
+            change     = tendered - CURRENT_BALANCE;
+
+            if (change < 0) {
+                errEl.textContent =
+                    '⚠️ Amount tendered is less than the balance due (KSh ' +
+                    CURRENT_BALANCE.toFixed(2) + '). Switch to PAY PARTIAL or increase the amount.';
+                errEl.style.display = 'block';
+            }
+        }
+
+        // ---- Update display ----
+        // Balance row
+        balanceEl.textContent = 'KSh ' + newBalance.toFixed(2);
+        balanceRow.classList.toggle('zero', newBalance <= 0.01);
+
+        // Change row — only meaningful for full cash payments
+        if (change > 0) {
+            changeEl.textContent = 'KSh ' + change.toFixed(2);
+            changeEl.style.color = '#009900';
+        } else {
             changeEl.textContent = 'KSh 0.00';
             changeEl.style.color = '#009900';
+        }
 
-            if (Math.abs(tendered - TOTAL_DUE) > 0.001) {
-                errEl.textContent   = '⚠️ For non-cash methods, the amount must equal the total due.';
-                errEl.style.display = 'block';
-            } else {
-                errEl.style.display = 'none';
-            }
+        // Submit label
+        const submitLabel = document.getElementById('submitBtnLabel');
+        if (partial) {
+            submitLabel.textContent = 'Record Partial Payment';
+        } else {
+            submitLabel.textContent = 'Confirm & Complete';
         }
     }
 
@@ -415,15 +630,36 @@
     function validateForm() {
         const method   = document.getElementById('paymentMethodSelect').value;
         const tendered = parseFloat(document.getElementById('amountTendered').value) || 0;
+        const partial  = isPartialMode();
 
+        if (partial) {
+            if (tendered <= 0) {
+                alert('Enter a positive amount for partial payment.');
+                return false;
+            }
+            if (tendered > CURRENT_BALANCE) {
+                alert('Partial amount cannot exceed the remaining balance of KSh ' +
+                      CURRENT_BALANCE.toFixed(2));
+                return false;
+            }
+            if (tendered >= CURRENT_BALANCE - 0.01) {
+                alert('This amount fully pays the sale. Switch to PAY FULL instead.');
+                return false;
+            }
+            return true;
+        }
+
+        // FULL mode
         if (method === 'cash') {
-            if (tendered < TOTAL_DUE) {
-                alert('Amount tendered must be at least KSh ' + TOTAL_DUE.toFixed(2));
+            if (tendered < CURRENT_BALANCE) {
+                alert('Amount tendered must be at least KSh ' +
+                      CURRENT_BALANCE.toFixed(2) + '. Switch to PAY PARTIAL if the customer is paying less.');
                 return false;
             }
         } else {
-            if (Math.abs(tendered - TOTAL_DUE) > 0.001) {
-                alert('For non-cash methods, the amount must equal KSh ' + TOTAL_DUE.toFixed(2));
+            if (Math.abs(tendered - CURRENT_BALANCE) > 0.001) {
+                alert('For non-cash methods, the amount must equal KSh ' +
+                      CURRENT_BALANCE.toFixed(2));
                 return false;
             }
         }
@@ -434,7 +670,9 @@
     // INIT
     // ============================================
     document.addEventListener('DOMContentLoaded', function () {
-        onPaymentMethodChange();
+        // Default: full mode pre-selected
+        document.getElementById('payModeFull').checked = true;
+        onPaymentModeChange();
     });
 </script>
 {% endblock %}

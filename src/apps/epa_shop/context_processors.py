@@ -1,4 +1,9 @@
-# apps/epa_shop/context_processors.py
+
+# /home/rs/ronosystems/src/apps/epa_shop/context_processors.py
+
+from apps.cart_orders.models import Order
+
+
 
 def user_context(request):
     if request.user.is_authenticated:
@@ -55,10 +60,6 @@ def sidebar_low_stock_count(request):
             
     return {'sidebar_low_stock_count': count}
 
-# /home/rs/ronosystems/src/apps/epa_shop/context_processors.py
-
-from apps.cart_orders.models import Order
-
 def pending_orders_count(request):
     company = getattr(request, 'current_company', None)
     
@@ -74,23 +75,38 @@ def pending_orders_count(request):
 
     return {'pending_orders_count': count}
 
-
 def sidebar_badges(request):
     ctx = {}
     user = getattr(request, "user", None)
-    company = getattr(request, "company", None) or getattr(user, "company", None)
+
+    # Prefer request.company (set by TenantMiddleware); fall back to user.company
+    company = (
+        getattr(request, "company", None)
+        or getattr(request, "current_company", None)
+        or getattr(user, "company", None)
+    )
 
     if not user or not user.is_authenticated or not company:
         return ctx
 
     try:
         from apps.epa_shop.models import Sale
-        qs = Sale.objects.filter(company=company, payment_status="pending")
-        # Cashiers see only their branch
-        if getattr(user, "role", None) == "company_cashier" and getattr(user, "branch_id", None):
+
+        # Count BOTH pending and partially_paid — these are the "still owes us money" states
+        qs = Sale.objects.filter(
+            company=company,
+            payment_status__in=("pending", "partially_paid"),
+        )
+
+        # Cashiers see only their own branch
+        if (
+            getattr(user, "role", None) == "company_cashier"
+            and getattr(user, "branch_id", None)
+        ):
             qs = qs.filter(branch_id=user.branch_id)
+
         ctx["orders_pending_count"] = qs.count()
     except Exception:
-        pass
+        ctx["orders_pending_count"] = 0
 
     return ctx
