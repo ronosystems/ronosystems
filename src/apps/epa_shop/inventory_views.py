@@ -980,16 +980,16 @@ def discontinue_product_view(request, product_code):
     company, is_viewing_company = get_active_company(request)
     if not company:
         messages.error(request, 'No active company.')
-        return redirect('epa-inventory')
+        return redirect('epa_shop:epa-inventory')
 
     if not (is_viewing_company or request.user.role in (
         'super_admin', 'company_admin', 'company_manager', 'stock_controller'
     )):
         messages.error(request, 'You do not have permission to discontinue products.')
-        return redirect('epa-inventory')
+        return redirect('epa_shop:epa-inventory')
 
     if request.method != 'POST':
-        return redirect('epa-inventory')
+        return redirect('epa_shop:epa-inventory')
 
     product = None
     for model in (Phone, Electronic, Accessory):
@@ -1001,7 +1001,7 @@ def discontinue_product_view(request, product_code):
 
     if not product:
         messages.error(request, f'No product found with code "{product_code}".')
-        return redirect('epa-inventory')
+        return redirect('epa_shop:epa-inventory')
 
     reason    = request.POST.get('reason', 'end_of_life')
     notes     = request.POST.get('notes', '').strip()
@@ -1027,7 +1027,7 @@ def discontinue_product_view(request, product_code):
     except Exception as e:
         messages.error(request, f'Could not discontinue: {e}')
 
-    return redirect('epa-inventory')
+    return redirect('epa_shop:epa-inventory')
 
 @login_required
 def discontinued_products_list(request):
@@ -1093,13 +1093,13 @@ def set_replacement_view(request, record_id):
     company, is_viewing_company = get_active_company(request)
     if not company:
         messages.error(request, 'No active company.')
-        return redirect('discontinued-products')
+        return redirect('epa_shop:discontinued-products')
 
     if not (is_viewing_company or request.user.role in (
         'super_admin', 'company_admin', 'company_manager', 'stock_controller'
     )):
         messages.error(request, 'You do not have permission to edit discontinued products.')
-        return redirect('discontinued-products')
+        return redirect('epa_shop:discontinued-products')
 
     record = get_object_or_404(
         DiscontinuedProduct, pk=record_id, company=company,
@@ -1111,7 +1111,7 @@ def set_replacement_view(request, record_id):
         # Empty = clear
         record.set_replacement(None)
         messages.success(request, f'Replacement cleared for "{record.product_name}".')
-        return redirect('discontinued-products')
+        return redirect('epa_shop:discontinued-products')
 
     # Look up the code across all three product models
     replacement = None
@@ -1124,13 +1124,13 @@ def set_replacement_view(request, record_id):
 
     if not replacement:
         messages.error(request, f'No active product found with code "{code}".')
-        return redirect('discontinued-products')
+        return redirect('epa_shop:discontinued-products')
 
     # Guard against self-replacement
     if (replacement.pk == record.object_id
             and ContentType.objects.get_for_model(replacement) == record.content_type):
         messages.error(request, 'A product cannot be its own replacement.')
-        return redirect('discontinued-products')
+        return redirect('epa_shop:discontinued-products')
 
     record.set_replacement(replacement)
     messages.success(
@@ -1138,7 +1138,7 @@ def set_replacement_view(request, record_id):
         f'Replacement for "{record.product_name}" set to '
         f'{replacement.name} ({replacement.product_code}).'
     )
-    return redirect('discontinued-products')
+    return redirect('epa_shop:discontinued-products')
 
 
 @login_required
@@ -1148,10 +1148,10 @@ def reactivate_product_view(request, product_code):
 
     company, is_viewing_company = get_active_company(request)
     if not company:
-        return redirect('epa-inventory')
+        return redirect('epa_shop:epa-inventory')
 
     if request.method != 'POST':
-        return redirect('discontinued-products')
+        return redirect('epa_shop:discontinued-products')
 
     product = None
     for model in (Phone, Electronic, Accessory):
@@ -1161,8 +1161,8 @@ def reactivate_product_view(request, product_code):
 
     if not product:
         messages.error(request, f'No product found with code "{product_code}".')
-        return redirect('discontinued-products')
+        return redirect('epa_shop:discontinued-products')
 
     reactivate_product(product, request.user)
     messages.success(request, f'"{product.name}" is active again.')
-    return redirect('discontinued-products')
+    return redirect('epa_shop:discontinued-products')
