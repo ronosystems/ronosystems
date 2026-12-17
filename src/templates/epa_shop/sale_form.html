@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}Sale Form{% endblock %}
+{% block title %}{% if sale %}Edit Sale{% else %}Sale Form{% endif %}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -17,153 +17,67 @@
         padding: 6px 0;
         border-bottom: 1px solid #f1f2f6;
     }
-    .product-info-box .info-row:last-child {
-        border-bottom: none;
-    }
-    .product-info-box .info-label {
-        color: #6c757d;
-        font-weight: 500;
-    }
-    .product-info-box .info-value {
-        font-weight: 600;
-        color: #2d3436;
-    }
+    .product-info-box .info-row:last-child { border-bottom: none; }
+    .product-info-box .info-label { color: #6c757d; font-weight: 500; }
+    .product-info-box .info-value { font-weight: 600; color: #2d3436; }
+
     .unit-status-badge {
-        padding: 3px 14px;
-        border-radius: 50px;
-        font-size: 11px;
-        font-weight: 600;
-        text-transform: capitalize;
-        display: inline-block;
+        padding: 3px 14px; border-radius: 50px; font-size: 11px;
+        font-weight: 600; text-transform: capitalize; display: inline-block;
     }
     .unit-status-badge.available { background: #d4edda; color: #155724; }
     .unit-status-badge.sold { background: #cce5ff; color: #004085; }
     .unit-status-badge.reserved { background: #fff3cd; color: #856404; }
     .unit-status-badge.repair { background: #f8d7da; color: #721c24; }
-    
-    .required:after {
-        content: " *";
-        color: #dc3545;
-    }
-    
-    .btn-success {
-        background-color: #28a745;
-        border: 1px solid #000000;
-        color: #ffffff;
-    }
-    
-    .btn-success:hover {
-        background-color: #218838;
-        border-color: #000000;
-        color: #ffffff;
-    }
-    
-    .btn-secondary {
-        background-color: #6c757d;
-        border: 1px solid #000000;
-        color: #ffffff;
-    }
-    
-    .btn-secondary:hover {
-        background-color: #5a6268;
-        border-color: #000000;
-        color: #ffffff;
-    }
-    
-    .btn-primary {
-        background-color: #87CEEB;
-        border: 1px solid #000000;
-        color: #000000;
-    }
-    
-    .btn-primary:hover {
-        background-color: #7bb8d8;
-        border-color: #000000;
-        color: #000000;
-    }
-    
-    .card {
-        border: 2px solid #000000;
-        border-radius: 4px;
-        box-shadow: none;
-    }
-    
-    .card-header {
-        border-bottom: 2px solid #000000;
-        background-color: #f8f9fa;
-    }
-    
-    .form-control, .form-select {
-        border: 2px solid #000000;
-        border-radius: 4px;
-    }
-    
+
+    .required:after { content: " *"; color: #dc3545; }
+
+    .btn-success { background-color: #28a745; border: 1px solid #000; color: #fff; }
+    .btn-success:hover { background-color: #218838; border-color: #000; color: #fff; }
+    .btn-secondary { background-color: #6c757d; border: 1px solid #000; color: #fff; }
+    .btn-secondary:hover { background-color: #5a6268; border-color: #000; color: #fff; }
+    .btn-primary { background-color: #87CEEB; border: 1px solid #000; color: #000; }
+    .btn-primary:hover { background-color: #7bb8d8; border-color: #000; color: #000; }
+
+    .card { border: 2px solid #000; border-radius: 4px; box-shadow: none; }
+    .card-header { border-bottom: 2px solid #000; background-color: #f8f9fa; }
+    .form-control, .form-select { border: 2px solid #000; border-radius: 4px; }
     .form-control:focus, .form-select:focus {
-        border-color: #87CEEB;
-        box-shadow: 0 0 0 3px rgba(135,206,235,0.3);
+        border-color: #87CEEB; box-shadow: 0 0 0 3px rgba(135,206,235,0.3);
     }
-    
-    .badge-paid {
-        background: #d4edda;
-        color: #155724;
-        border: 1px solid #155724;
-        padding: 4px 12px;
-        border-radius: 50px;
-    }
-    
-    .badge-pending {
-        background: #fff3cd;
-        color: #856404;
-        border: 1px solid #856404;
-        padding: 4px 12px;
-        border-radius: 50px;
-    }
-    
-    .badge-refunded {
-        background: #f8d7da;
-        color: #721c24;
-        border: 1px solid #721c24;
-        padding: 4px 12px;
-        border-radius: 50px;
-    }
-    
+
+    .badge-paid { background: #d4edda; color: #155724; border: 1px solid #155724; padding: 4px 12px; border-radius: 50px; }
+    .badge-pending { background: #fff3cd; color: #856404; border: 1px solid #856404; padding: 4px 12px; border-radius: 50px; }
+    .badge-refunded { background: #f8d7da; color: #721c24; border: 1px solid #721c24; padding: 4px 12px; border-radius: 50px; }
+
     .edit-mode-badge {
-        background: #cce5ff;
-        color: #004085;
-        border: 1px solid #004085;
-        padding: 2px 10px;
-        border-radius: 50px;
-        font-size: 11px;
-        margin-left: 10px;
+        background: #cce5ff; color: #004085; border: 1px solid #004085;
+        padding: 2px 10px; border-radius: 50px; font-size: 11px; margin-left: 10px;
     }
-    
-    .branch-info {
-        font-size: 12px;
-        color: #6c757d;
-        margin-top: 4px;
+
+    .branch-info { font-size: 12px; color: #6c757d; margin-top: 4px; }
+    .branch-info i { color: #28a745; }
+
+    .section-divider { border-top: 2px solid #000; margin: 20px 0; padding-top: 10px; }
+    .section-title { font-weight: 600; font-size: 14px; color: #2d3436; margin-bottom: 15px; }
+    .section-title i { margin-right: 8px; color: #036a77; }
+
+    /* Unit lookup dropdown */
+    .unit-lookup-wrap { position: relative; }
+    .unit-lookup-results {
+        position: absolute; top: 100%; left: 0; right: 0; z-index: 50;
+        background: #fff; border: 2px solid #000; max-height: 220px; overflow-y: auto;
+        display: none; box-shadow: 0 4px 12px rgba(0,0,0,0.15);
     }
-    
-    .branch-info i {
-        color: #28a745;
+    .unit-lookup-results.active { display: block; }
+    .unit-lookup-item {
+        padding: 6px 10px; cursor: pointer; border-bottom: 1px solid #eee; font-size: 12px;
+        display: flex; justify-content: space-between; gap: 10px;
     }
-    
-    .section-divider {
-        border-top: 2px solid #000000;
-        margin: 20px 0;
-        padding-top: 10px;
-    }
-    
-    .section-title {
-        font-weight: 600;
-        font-size: 14px;
-        color: #2d3436;
-        margin-bottom: 15px;
-    }
-    
-    .section-title i {
-        margin-right: 8px;
-        color: #036a77;
-    }
+    .unit-lookup-item:hover { background: #e7f1ff; }
+    .unit-lookup-item .u-id { font-family: 'Courier New', monospace; font-weight: 700; }
+    .unit-lookup-item .u-meta { color: #666; font-size: 11px; }
+    .help-inline { font-size: 11px; color: #6c757d; margin-top: 3px; }
 </style>
 {% endblock %}
 
@@ -182,12 +96,12 @@
                 </h6>
             </div>
             <div class="card-body">
-                <!-- Product/Sale Info -->
+
+                <!-- ======================= SALE / PRODUCT SUMMARY ======================= -->
                 <div class="product-info-box">
                     {% if sale %}
-                        <!-- Edit Mode: Show Sale Info -->
                         <div class="info-row">
-                            <span class="info-label">Sale ID</span>
+                            <span class="info-label">Sale ID (locked)</span>
                             <span class="info-value">#{{ sale.company_sale_id }}</span>
                         </div>
                         <div class="info-row">
@@ -210,10 +124,9 @@
                             <span class="info-label">Items</span>
                             <span class="info-value">{{ sale_items|length }} item(s)</span>
                         </div>
-                        
-                        <!-- Sale Items -->
+
                         {% if sale_items %}
-                        <div class="info-row" style="font-weight: 600; border-top: 2px solid #000000; margin-top: 6px; padding-top: 6px; border-bottom: 2px solid #000000;">
+                        <div class="info-row" style="font-weight: 600; border-top: 2px solid #000; margin-top: 6px; padding-top: 6px; border-bottom: 2px solid #000;">
                             <span>Item</span>
                             <span>Unit Identifier</span>
                             <span>Price</span>
@@ -223,9 +136,7 @@
                             <span>{{ item.item_name }}</span>
                             <span>
                                 {% if item.unit %}
-                                    <span style="font-family: 'Courier New', monospace; font-size: 13px;">
-                                        {{ item.unit.identifier }}
-                                    </span>
+                                    <span style="font-family: 'Courier New', monospace; font-size: 13px;">{{ item.unit.identifier }}</span>
                                 {% else %}
                                     -
                                 {% endif %}
@@ -235,7 +146,6 @@
                         {% endfor %}
                         {% endif %}
                     {% else %}
-                        <!-- Create Mode: Show Product Info -->
                         <div class="info-row">
                             <span class="info-label">Product</span>
                             <span class="info-value">{{ product.display_name }}</span>
@@ -256,120 +166,142 @@
                         <div class="info-row">
                             <span class="info-label">Unit Status</span>
                             <span class="info-value">
-                                <span class="unit-status-badge {{ unit.status }}">
-                                    {{ unit.status|title }}
-                                </span>
+                                <span class="unit-status-badge {{ unit.status }}">{{ unit.status|title }}</span>
                             </span>
                         </div>
                         {% endif %}
                     {% endif %}
                 </div>
 
-                <!-- Sale Form -->
-                <form method="post">
+                <form method="post" id="saleForm">
                     {% csrf_token %}
                     <input type="hidden" name="unit_id" value="{{ unit.id|default:'' }}">
                     <input type="hidden" name="sale_id" value="{{ sale.id|default:'' }}">
-                    
-                    <!-- Branch Selection -->
+
+                    <!-- ======================= BRANCH ======================= -->
                     <div class="mb-3">
                         <label class="form-label required">Branch</label>
-                        <select class="form-select" name="branch_id" required>
+                        <select class="form-select" name="branch_id" id="branchSelect" required>
                             <option value="">Select Branch</option>
                             {% for branch in branches %}
-                            <option value="{{ branch.id }}" 
-                                    {% if sale and sale.branch_id == branch.id %}
-                                        selected
-                                    {% elif not sale and request.user.branch and request.user.branch.id == branch.id %}
-                                        selected
-                                    {% endif %}>
+                            <option value="{{ branch.id }}"
+                                    {% if sale and sale.branch_id == branch.id %}selected
+                                    {% elif not sale and request.user.branch and request.user.branch.id == branch.id %}selected{% endif %}>
                                 {{ branch.name }} ({{ branch.code }})
                             </option>
                             {% endfor %}
                         </select>
                         {% if request.user.branch %}
                         <div class="branch-info">
-                            <i class="fas fa-check-circle"></i> 
+                            <i class="fas fa-check-circle"></i>
                             Your assigned branch: <strong>{{ request.user.branch.name }}</strong>
-                            {% if not sale %}
-                                <span class="text-muted">(auto-selected)</span>
-                            {% endif %}
+                            {% if not sale %}<span class="text-muted">(auto-selected)</span>{% endif %}
                         </div>
                         {% endif %}
                     </div>
-                    
-                    <!-- Customer Details Section -->
+
+                    <!-- ======================= PRODUCT + UNIT (EDIT MODE ONLY) ======================= -->
+                    {% if sale %}
+                    <div class="section-divider">
+                        <div class="section-title"><i class="fas fa-barcode"></i> Product &amp; Unit (editable)</div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Product Code</label>
+                            <input type="text" class="form-control" name="product_code"
+                                   id="productCodeInput"
+                                   value="{{ edit_product_code|default:'' }}"
+                                   placeholder="e.g. F000001"
+                                   autocomplete="off">
+                            <div class="help-inline">
+                                Leave blank to keep the existing product. Change to another product code to move this sale to a different product.
+                            </div>
+                        </div>
+
+                        <div class="col-md-6 mb-3 unit-lookup-wrap">
+                            <label class="form-label">Unit Identifier (IMEI / Serial)</label>
+                            <input type="text" class="form-control" name="unit_identifier"
+                                   id="unitIdentifierInput"
+                                   value="{{ edit_unit_identifier|default:'' }}"
+                                   placeholder="Scan or type IMEI / Serial..."
+                                   autocomplete="off">
+                            <div class="unit-lookup-results" id="unitLookupResults"></div>
+                            <div class="help-inline">
+                                Type to search available units for the selected product code. Leave blank if this sale has no unit-tracked line.
+                            </div>
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <!-- ======================= CUSTOMER ======================= -->
                     <div class="section-divider">
                         <div class="section-title"><i class="fas fa-user"></i> Customer Details</div>
                     </div>
-                    
+
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label required">Full Name</label>
-                            <input type="text" class="form-control" name="customer_name" 
-                                   value="{% if sale %}{{ sale.customer_name }}{% else %}{% endif %}" 
+                            <input type="text" class="form-control" name="customer_name"
+                                   value="{% if sale %}{{ sale.customer_name }}{% endif %}"
                                    placeholder="Enter customer full name" required>
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="form-label required">Phone Number</label>
-                            <input type="text" class="form-control" name="customer_phone" 
-                                   value="{% if sale %}{{ sale.customer_phone }}{% endif %}" 
+                            <input type="text" class="form-control" name="customer_phone"
+                                   value="{% if sale %}{{ sale.customer_phone }}{% endif %}"
                                    placeholder="Enter phone number" required>
                         </div>
                     </div>
-                    
+
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label required">ID Number</label>
-                            <input type="text" class="form-control" name="customer_id_number" 
-                                   value="{% if sale and sale.customer %}{{ sale.customer.id_number }}{% endif %}" 
+                            <input type="text" class="form-control" name="customer_id_number"
+                                   value="{% if sale and sale.customer %}{{ sale.customer.id_number }}{% endif %}"
                                    placeholder="Enter ID number" required>
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Email (Optional)</label>
-                            <input type="email" class="form-control" name="customer_email" 
-                                   value="{% if sale %}{{ sale.customer_email }}{% endif %}" 
+                            <input type="email" class="form-control" name="customer_email"
+                                   value="{% if sale %}{{ sale.customer_email }}{% endif %}"
                                    placeholder="Enter email (optional)">
                         </div>
                     </div>
-                    
-                    <!-- Next of Keen Section -->
+
+                    <!-- ======================= NEXT OF KIN ======================= -->
                     <div class="section-divider">
-                        <div class="section-title"><i class="fas fa-users"></i> Next of Keen</div>
+                        <div class="section-title"><i class="fas fa-users"></i> Next of Kin</div>
                     </div>
-                    
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Full Name</label>
-                            <input type="text" class="form-control" name="next_of_keen_name" 
-                                   value="{% if sale and sale.customer %}{{ sale.customer.next_of_keen_name }}{% endif %}" 
-                                   placeholder="Enter next of keen full name">
+                            <input type="text" class="form-control" name="next_of_keen_name"
+                                   value="{% if sale and sale.customer %}{{ sale.customer.next_of_keen_name }}{% endif %}"
+                                   placeholder="Enter next of kin full name">
                         </div>
                         <div class="col-md-6 mb-3">
                             <label class="form-label">Phone Number</label>
-                            <input type="text" class="form-control" name="next_of_keen_phone" 
-                                   value="{% if sale and sale.customer %}{{ sale.customer.next_of_keen_phone }}{% endif %}" 
-                                   placeholder="Enter next of keen phone number">
+                            <input type="text" class="form-control" name="next_of_keen_phone"
+                                   value="{% if sale and sale.customer %}{{ sale.customer.next_of_keen_phone }}{% endif %}"
+                                   placeholder="Enter next of kin phone number">
                         </div>
                     </div>
-                    
-                    <!-- Sale Information Section -->
+
+                    <!-- ======================= SALE INFO ======================= -->
                     <div class="section-divider">
                         <div class="section-title"><i class="fas fa-shopping-cart"></i> Sale Information</div>
                     </div>
-                    
+
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label required">Sale Price (KSh)</label>
-                            <input type="number" class="form-control" name="selling_price" 
-                                   value="{% if sale %}{{ sale.net_amount|floatformat:0 }}{% else %}{{ default_price|floatformat:0 }}{% endif %}" 
+                            <input type="number" class="form-control" name="selling_price"
+                                   value="{% if sale %}{{ sale.net_amount|floatformat:0 }}{% else %}{{ default_price|floatformat:0 }}{% endif %}"
                                    step="0.01" min="0.01" required>
                             <small class="text-muted">
-                                {% if sale %}
-                                    Current price: KSh {{ sale.net_amount|floatformat:0 }}
-                                {% else %}
-                                    Default price: KSh {{ default_price|floatformat:0 }}
-                                {% endif %}
+                                {% if sale %}Current price: KSh {{ sale.net_amount|floatformat:0 }}
+                                {% else %}Default price: KSh {{ default_price|floatformat:0 }}{% endif %}
                             </small>
                         </div>
                         <div class="col-md-6 mb-3">
@@ -383,8 +315,7 @@
                             </select>
                         </div>
                     </div>
-                    
-                    <!-- Payment Status - Only in Edit Mode -->
+
                     {% if sale %}
                     <div class="row">
                         <div class="col-md-12 mb-3">
@@ -397,11 +328,10 @@
                         </div>
                     </div>
                     {% endif %}
-                    
-                    <!-- Form Actions -->
+
                     <div class="d-flex gap-2 mt-3">
                         <button type="submit" class="btn {% if sale %}btn-primary{% else %}btn-success{% endif %}">
-                            <i class="fas fa-{% if sale %}save{% else %}check{% endif %}"></i> 
+                            <i class="fas fa-{% if sale %}save{% else %}check{% endif %}"></i>
                             {% if sale %}Update Sale{% else %}Complete Sale{% endif %}
                         </button>
                         <a href="{% if sale %}/epa_shop/sale/receipt/{{ sale.id }}/{% else %}/epa_shop/products/{% endif %}" class="btn btn-secondary">
@@ -413,4 +343,133 @@
         </div>
     </div>
 </div>
+
+
+
+{% if sale %}
+<script>
+// ============================================
+// UNIT IDENTIFIER LIVE LOOKUP (Edit Mode)
+// Strictly filtered by Product Code
+// ============================================
+(function () {
+    const unitInput    = document.getElementById('unitIdentifierInput');
+    const productInput = document.getElementById('productCodeInput');
+    const resultsBox   = document.getElementById('unitLookupResults');
+    if (!unitInput || !resultsBox) return;
+
+    let lookupTimer = null;
+
+    function hideResults() {
+        resultsBox.classList.remove('active');
+        resultsBox.innerHTML = '';
+    }
+
+    function getProductCode() {
+        return productInput ? productInput.value.trim().toUpperCase() : '';
+    }
+
+    async function fetchUnits(q) {
+        const prodCode = getProductCode();
+
+        // If a product code is entered and query is empty, still fetch all available units for that product
+        if (!q && !prodCode) {
+            hideResults();
+            return;
+        }
+
+        try {
+            const url = `/epa_shop/sale/search-units/?q=${encodeURIComponent(q || '')}`
+                      + (prodCode ? `&product_code=${encodeURIComponent(prodCode)}` : '');
+
+            const res = await fetch(url, { credentials: 'same-origin' });
+            if (!res.ok) { hideResults(); return; }
+            const data = await res.json();
+
+            // Strictly filter to the entered product code (extra safety)
+            let list = data.results || [];
+            if (prodCode) {
+                list = list.filter(u => {
+                    const code = (u.product && u.product.product_code ? u.product.product_code : '')
+                        .toUpperCase();
+                    return code === prodCode;
+                });
+            }
+
+            if (!list.length) {
+                resultsBox.innerHTML = `
+                    <div class="unit-lookup-item">
+                        <span class="u-meta">
+                            No available units found${prodCode ? ` for product <b>${prodCode}</b>` : ''}
+                        </span>
+                    </div>`;
+                resultsBox.classList.add('active');
+                return;
+            }
+
+            resultsBox.innerHTML = list.map(u => `
+                <div class="unit-lookup-item"
+                     data-identifier="${u.identifier}"
+                     data-code="${u.product.product_code}">
+                    <span class="u-id">${u.identifier}</span>
+                    <span class="u-meta">
+                        ${u.product.brand || ''} ${u.product.name || ''} ·
+                        <b>${u.product.product_code || ''}</b> ·
+                        ${u.branch_name || ''}
+                    </span>
+                </div>
+            `).join('');
+            resultsBox.classList.add('active');
+
+            resultsBox.querySelectorAll('.unit-lookup-item').forEach(item => {
+                item.addEventListener('click', () => {
+                    unitInput.value = item.dataset.identifier || '';
+                    // Do not overwrite product code if it was already typed
+                    if (productInput && !productInput.value.trim() && item.dataset.code) {
+                        productInput.value = item.dataset.code;
+                    }
+                    hideResults();
+                });
+            });
+        } catch (err) {
+            console.error('unit lookup error:', err);
+            hideResults();
+        }
+    }
+
+    // Typing in unit identifier
+    unitInput.addEventListener('input', () => {
+        const q = unitInput.value.trim();
+        if (lookupTimer) clearTimeout(lookupTimer);
+        lookupTimer = setTimeout(() => fetchUnits(q), 200);
+    });
+
+    // Focus: if product code exists, show its available units even before typing
+    unitInput.addEventListener('focus', () => {
+        fetchUnits(unitInput.value.trim());
+    });
+
+    // Changing product code re-filters immediately
+    if (productInput) {
+        productInput.addEventListener('input', () => {
+            if (document.activeElement === unitInput || unitInput.value.trim()) {
+                fetchUnits(unitInput.value.trim());
+            }
+        });
+        productInput.addEventListener('blur', () => {
+            // If user changed product code while unit is empty, show that product's units
+            if (!unitInput.value.trim() && productInput.value.trim()) {
+                fetchUnits('');
+            }
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (!resultsBox.contains(e.target) && e.target !== unitInput) hideResults();
+    });
+})();
+</script>
+{% endif %}
+
+
 {% endblock %}

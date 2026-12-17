@@ -533,14 +533,17 @@ def sale_create_single(request):
 
 @login_required
 def sale_search_units(request):
-    """Search for units by identifier (IMEI/Serial) OR product name/brand/code/model"""
+    """Search available units by identifier OR product fields.
+    If product_code is provided, restrict results to that exact product."""
     company, is_viewing_company = get_active_company(request)
-
     if not company:
         return JsonResponse({'error': 'No company assigned'}, status=400)
 
-    query = request.GET.get('q', '').strip()
-    if len(query) < 1:
+    query        = request.GET.get('q', '').strip()
+    product_code = request.GET.get('product_code', '').strip()
+
+    # Allow empty q ONLY when product_code is present
+    if not query and not product_code:
         return JsonResponse({'results': []})
 
     is_admin = (
@@ -552,28 +555,40 @@ def sale_search_units(request):
         request.user.is_staff
     )
 
-    q_filter = (
-        models.Q(identifier__icontains=query)
-        | models.Q(phone__name__icontains=query)
-        | models.Q(phone__brand__icontains=query)
-        | models.Q(phone__model__icontains=query)
-        | models.Q(phone__product_code__icontains=query)
-        | models.Q(electronic__name__icontains=query)
-        | models.Q(electronic__brand__icontains=query)
-        | models.Q(electronic__model_number__icontains=query)
-        | models.Q(electronic__product_code__icontains=query)
+    units_qs = Unit.objects.filter(status='available').select_related(
+        'phone', 'electronic', 'branch'
     )
 
-    if not is_admin and getattr(request.user, 'branch', None):
-        units = Unit.objects.filter(
-            q_filter, status='available', branch=request.user.branch
-        ).select_related('phone', 'electronic', 'branch')[:20]
-    else:
-        units = Unit.objects.filter(
-            q_filter, status='available'
-        ).filter(
+    if is_admin:
+        units_qs = units_qs.filter(
             models.Q(phone__company=company) | models.Q(electronic__company=company)
-        ).select_related('phone', 'electronic', 'branch')[:20]
+        )
+    else:
+        if getattr(request.user, 'branch', None):
+            units_qs = units_qs.filter(branch=request.user.branch)
+
+    # Product code filter — strict
+    if product_code:
+        units_qs = units_qs.filter(
+            models.Q(phone__product_code=product_code) |
+            models.Q(electronic__product_code=product_code)
+        )
+
+    # Text query filter — only if user typed something
+    if query:
+        units_qs = units_qs.filter(
+            models.Q(identifier__icontains=query)
+            | models.Q(phone__name__icontains=query)
+            | models.Q(phone__brand__icontains=query)
+            | models.Q(phone__model__icontains=query)
+            | models.Q(phone__product_code__icontains=query)
+            | models.Q(electronic__name__icontains=query)
+            | models.Q(electronic__brand__icontains=query)
+            | models.Q(electronic__model_number__icontains=query)
+            | models.Q(electronic__product_code__icontains=query)
+        )
+
+    units = units_qs[:30]
 
     results = []
     for unit in units:
@@ -613,10 +628,10 @@ def sale_search_units(request):
             'product': product_info,
             'display': f"{unit.identifier} - {product_info['brand']} {product_info['name']}",
             'status': unit.status,
+            'branch_name': branch_name,
         })
 
     return JsonResponse({'results': results})
-
 
 # ============================================
 # SINGLE ITEM SALE — Process
@@ -1676,7 +1691,9 @@ def sale_create(request):
 
 @login_required
 def sale_edit(request, pk):
-    """Edit sale details (Admin & Manager only)"""
+    """Edit sale details — supports changing product code, unit (IMEI/Serial),
+    branch, customer, next-of-kin, price, payment method, and status.
+    Sale ID (company_sale_id) is never editable."""
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -1699,13 +1716,36 @@ def sale_edit(request, pk):
         return redirect('/epa_shop/sales/')
 
     sale = get_object_or_404(Sale, pk=pk, company=company)
-
     branches = Branch.objects.filter(company=company, is_active=True)
 
     if not is_authorized and request.user.branch:
         branches = branches.filter(id=request.user.branch.id)
 
-    sale_items = sale.items.all()
+    sale_items = list(sale.items.select_related('unit').all())
+
+    # Pre-populate edit form with current values (used both for GET and for
+    # POST error re-renders so the user doesn't lose their typing).
+    first_item = sale_items[0] if sale_items else None
+    initial_product_code = (first_item.item_sku or '') if first_item else ''
+    initial_unit_identifier = ''
+    if first_item and first_item.unit:
+        initial_unit_identifier = first_item.unit.identifier
+
+    # Build base context once
+    def _ctx(extra=None):
+        ctx = {
+            'sale': sale,
+            'sale_items': sale_items,
+            'branches': branches,
+            'default_price': sale.net_amount,
+            'edit_product_code': initial_product_code,
+            'edit_unit_identifier': initial_unit_identifier,
+            'page_title': f'Edit Sale #{sale.company_sale_id}',
+            'page_subtitle': 'Update sale details',
+        }
+        if extra:
+            ctx.update(extra)
+        return ctx
 
     if request.method == 'POST':
         try:
@@ -1713,53 +1753,104 @@ def sale_edit(request, pk):
             customer_name = request.POST.get('customer_name', '').strip()
             customer_phone = request.POST.get('customer_phone', '').strip()
             customer_email = request.POST.get('customer_email', '').strip()
+            customer_id_number = request.POST.get('customer_id_number', '').strip()
+            next_of_keen_name = request.POST.get('next_of_keen_name', '').strip()
+            next_of_keen_phone = request.POST.get('next_of_keen_phone', '').strip()
             payment_method = request.POST.get('payment_method', 'cash')
             payment_status = request.POST.get('payment_status', 'pending')
-            selling_price = request.POST.get('selling_price', 0)
+            selling_price_raw = request.POST.get('selling_price', 0)
+            new_product_code = (request.POST.get('product_code') or '').strip()
+            new_unit_identifier = (request.POST.get('unit_identifier') or '').strip()
+
+            # Preserve user's typed values on any error re-render
+            def _keep():
+                return {
+                    'edit_product_code': new_product_code or initial_product_code,
+                    'edit_unit_identifier': new_unit_identifier or initial_unit_identifier,
+                }
 
             if not branch_id:
                 messages.error(request, 'Please select a branch.')
-                return render(request, 'epa_shop/sale_form.html', {
-                    'sale': sale,
-                    'sale_items': sale_items,
-                    'branches': branches,
-                    'page_title': f'Edit Sale #{sale.company_sale_id}',
-                    'page_subtitle': 'Update sale details',
-                })
+                return render(request, 'epa_shop/sale_form.html', _ctx(_keep()))
 
             try:
-                selling_price = float(selling_price)
+                selling_price = float(selling_price_raw)
                 if selling_price <= 0:
-                    messages.error(request, 'Please enter a valid selling price.')
-                    return render(request, 'epa_shop/sale_form.html', {
-                        'sale': sale,
-                        'sale_items': sale_items,
-                        'branches': branches,
-                        'page_title': f'Edit Sale #{sale.company_sale_id}',
-                        'page_subtitle': 'Update sale details',
-                    })
-            except ValueError:
-                messages.error(request, 'Invalid selling price.')
-                return render(request, 'epa_shop/sale_form.html', {
-                    'sale': sale,
-                    'sale_items': sale_items,
-                    'branches': branches,
-                    'page_title': f'Edit Sale #{sale.company_sale_id}',
-                    'page_subtitle': 'Update sale details',
-                })
+                    raise ValueError('non-positive')
+            except (ValueError, TypeError):
+                messages.error(request, 'Please enter a valid selling price.')
+                return render(request, 'epa_shop/sale_form.html', _ctx(_keep()))
 
             if not customer_name:
                 messages.error(request, 'Customer name is required.')
-                return render(request, 'epa_shop/sale_form.html', {
-                    'sale': sale,
-                    'sale_items': sale_items,
-                    'branches': branches,
-                    'page_title': f'Edit Sale #{sale.company_sale_id}',
-                    'page_subtitle': 'Update sale details',
-                })
+                return render(request, 'epa_shop/sale_form.html', _ctx(_keep()))
 
             branch = get_object_or_404(Branch, id=branch_id, company=company)
 
+            # ------------------------------------------------------------------
+            # 1. Resolve the target product (if provided)
+            # ------------------------------------------------------------------
+            from apps.epa_shop.services.sale_service import _resolve_product
+            target_product = None
+            target_kind = None
+            if new_product_code:
+                prod, kind, _ = _resolve_product(company, new_product_code)
+                if not prod:
+                    messages.error(
+                        request,
+                        f'Product code "{new_product_code}" was not found.'
+                    )
+                    return render(request, 'epa_shop/sale_form.html', _ctx(_keep()))
+                target_product = prod
+                target_kind = kind
+
+            # ------------------------------------------------------------------
+            # 2. Resolve the target unit (if provided)
+            # ------------------------------------------------------------------
+            target_unit = None
+            if new_unit_identifier:
+                target_unit = (
+                    Unit.objects.select_related('phone', 'electronic')
+                    .filter(identifier=new_unit_identifier, status='available')
+                    .first()
+                )
+                if not target_unit:
+                    # Could be the unit already attached to this sale (unchanged)
+                    existing = (
+                        Unit.objects.select_related('phone', 'electronic')
+                        .filter(identifier=new_unit_identifier)
+                        .first()
+                    )
+                    if existing and any(it.unit_id == existing.id for it in sale_items):
+                        target_unit = existing
+                    else:
+                        messages.error(
+                            request,
+                            f'Unit "{new_unit_identifier}" is not available.'
+                        )
+                        return render(request, 'epa_shop/sale_form.html', _ctx(_keep()))
+
+                # If a product_code was also provided, ensure the unit matches it
+                if target_product:
+                    unit_product_id = target_unit.phone_id or target_unit.electronic_id
+                    if unit_product_id != target_product.id:
+                        messages.error(
+                            request,
+                            f'Unit "{new_unit_identifier}" does not belong to '
+                            f'product "{new_product_code}".'
+                        )
+                        return render(request, 'epa_shop/sale_form.html', _ctx(_keep()))
+
+                # If no product_code given, derive it from the unit
+                if not target_product:
+                    unit_prod = target_unit.phone or target_unit.electronic
+                    if unit_prod:
+                        target_product = unit_prod
+                        target_kind = 'Phone' if target_unit.phone_id else 'Electronic'
+
+            # ------------------------------------------------------------------
+            # 3. Persist the Sale-level changes
+            # ------------------------------------------------------------------
             sale.branch = branch
             sale.customer_name = customer_name
             sale.customer_phone = customer_phone
@@ -1770,37 +1861,106 @@ def sale_edit(request, pk):
             sale.net_amount = Decimal(str(selling_price))
             sale.save()
 
-            # Fix: total_price = unit_price * quantity (was ignoring qty)
+            # ------------------------------------------------------------------
+            # 4. Apply unit / product changes to SaleItems
+            # ------------------------------------------------------------------
+            old_unit = sale_items[0].unit if sale_items and sale_items[0].unit else None
+
+            if target_unit and old_unit and target_unit.id != old_unit.id:
+                # Release the old unit back to available
+                _restore_unit_stock(old_unit)
+
+                # Claim the new unit
+                target_unit.status = 'sold'
+                target_unit.sold_date = timezone.now()
+                target_unit.owner_name = customer_name
+                target_unit.owner_phone = customer_phone
+                target_unit.save(update_fields=[
+                    'status', 'sold_date', 'owner_name', 'owner_phone',
+                ])
+
+                # Point the SaleItem to the new unit
+                for item in sale_items:
+                    if item.unit_id == old_unit.id:
+                        item.unit = target_unit
+                        item.save(update_fields=['unit'])
+
+                # Adjust BranchStock + total stock for both old and new products
+                if old_unit.phone_id:
+                    _bump_product_stock(old_unit.phone, +1, branch=sale.branch)
+                elif old_unit.electronic_id:
+                    _bump_product_stock(old_unit.electronic, +1, branch=sale.branch)
+
+                if target_unit.phone_id:
+                    _bump_product_stock(target_unit.phone, -1, branch=sale.branch)
+                elif target_unit.electronic_id:
+                    _bump_product_stock(target_unit.electronic, -1, branch=sale.branch)
+
+            elif target_unit and not old_unit:
+                # Sale had no unit before — attach a unit now
+                target_unit.status = 'sold'
+                target_unit.sold_date = timezone.now()
+                target_unit.owner_name = customer_name
+                target_unit.owner_phone = customer_phone
+                target_unit.save(update_fields=[
+                    'status', 'sold_date', 'owner_name', 'owner_phone',
+                ])
+
+                for item in sale_items:
+                    item.unit = target_unit
+                    item.save(update_fields=['unit'])
+
+                if target_unit.phone_id:
+                    _bump_product_stock(target_unit.phone, -1, branch=sale.branch)
+                elif target_unit.electronic_id:
+                    _bump_product_stock(target_unit.electronic, -1, branch=sale.branch)
+
+            # If the product changed, rewrite SaleItem content_type/object_id/name/sku
+            if target_product:
+                ct = ContentType.objects.get_for_model(target_product)
+                for item in sale_items:
+                    item.content_type = ct
+                    item.object_id = target_product.id
+                    item.item_name = target_product.display_name
+                    item.item_sku = target_product.product_code
+                    item.save(update_fields=[
+                        'content_type', 'object_id', 'item_name', 'item_sku',
+                    ])
+
+            # ------------------------------------------------------------------
+            # 5. Update SaleItem prices
+            # ------------------------------------------------------------------
             for item in sale_items:
                 item.unit_price = Decimal(str(selling_price))
                 item.total_price = Decimal(str(selling_price)) * item.quantity
-                item.save()
+                item.save(update_fields=['unit_price', 'total_price'])
 
-            # Fix: use model-safe field updates
+            # ------------------------------------------------------------------
+            # 6. Update the linked Customer
+            # ------------------------------------------------------------------
             if sale.customer:
                 _update_customer_fields(
-                    sale.customer, customer_name, customer_phone, customer_email,
+                    sale.customer,
+                    customer_name,
+                    customer_phone,
+                    customer_email,
+                    customer_id_number=customer_id_number or None,
+                    next_of_keen_name=next_of_keen_name or None,
+                    next_of_keen_phone=next_of_keen_phone or None,
                 )
 
             messages.success(request, f'Sale #{sale.company_sale_id} updated successfully!')
             return redirect(f'/epa_shop/sale/receipt/{sale.id}/')
 
         except Exception as e:
-            messages.error(request, f'Error updating sale: {str(e)}')
             import traceback
             traceback.print_exc()
+            messages.error(request, f'Error updating sale: {str(e)}')
 
-    default_price = sale.net_amount
+    # GET or POST-with-errors
+    return render(request, 'epa_shop/sale_form.html', _ctx())
 
-    context = {
-        'sale': sale,
-        'sale_items': sale_items,
-        'branches': branches,
-        'default_price': default_price,
-        'page_title': f'Edit Sale #{sale.company_sale_id}',
-        'page_subtitle': 'Update sale details',
-    }
-    return render(request, 'epa_shop/sale_form.html', context)
+
 
 
 # ============================================
