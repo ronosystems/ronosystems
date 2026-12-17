@@ -439,6 +439,13 @@ ACCOUNT_FORMS = {'login': 'apps.accounts.forms.CustomLoginForm'}
 SOCIALACCOUNT_LOGIN_ON_GET = True
 SOCIALACCOUNT_STORE_TOKENS = False
 
+
+
+WEBAUTHN_RP_ID  = 'localhost'          # production: 'fieldmax.localhost'
+WEBAUTHN_RP_NAME = 'RS AFRICA'
+WEBAUTHN_ORIGIN = 'http://localhost:8000'   # must match the origin the browser is on
+
+
 # ============================================
 # WHATSAPP TWILIO
 # ============================================

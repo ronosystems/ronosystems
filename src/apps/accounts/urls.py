@@ -9,7 +9,7 @@ from django.contrib.auth.forms import PasswordResetForm
 from django.utils.http import urlsafe_base64_encode
 from django.utils.encoding import force_bytes
 from django.contrib.auth.tokens import default_token_generator
-
+from . import webauthn_views
 from . import views
 from . import staff_views, users_views
 
@@ -72,6 +72,10 @@ class CustomPasswordResetForm(PasswordResetForm):
                 user.email,
                 html_email_template_name=html_email_template_name,
             )
+
+
+
+
 
 # ============================================================
 # API ROUTES  - all under /api/ to avoid collisions with HTML views
@@ -149,6 +153,17 @@ urlpatterns = [
         ),
         name='password_reset_complete',
     ),
+
+
+    # -----------   FINGERPRINT  SETTINGS ----------------------
+    path('webauthn/register/begin/',  webauthn_views.webauthn_register_begin,  name='webauthn-register-begin'),
+    path('webauthn/register/finish/', webauthn_views.webauthn_register_finish, name='webauthn-register-finish'),
+    path('webauthn/login/begin/',     webauthn_views.webauthn_login_begin,     name='webauthn-login-begin'),
+    path('webauthn/login/finish/',    webauthn_views.webauthn_login_finish,    name='webauthn-login-finish'),
+    path('webauthn/status/',          webauthn_views.webauthn_status,          name='webauthn-status'),
+
+
+
 
     # ---------- Company Admin - Staff (HTML) ----------
     path('staff/',                              staff_views.staff_list,          name='staff-list'),

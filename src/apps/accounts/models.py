@@ -5,6 +5,7 @@ from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.hashers import make_password, check_password
 from django.db import models
 from django.conf import settings as django_settings
+from django.conf import settings
 import random
 import string
 import hashlib
@@ -425,3 +426,31 @@ class Membership(models.Model):
                 role=self.role,
                 branch_id=self.branch_id,
             )
+
+
+
+class WebAuthnCredential(models.Model):
+    """One row per fingerprint/passkey a user has enrolled."""
+    user = models.ForeignKey(
+        'accounts.User',   # ← string form — Django resolves this lazily
+        on_delete=models.CASCADE,
+        related_name='webauthn_credentials',
+    )
+    credential_id   = models.CharField(max_length=500, unique=True)
+    public_key      = models.TextField()
+    sign_count      = models.PositiveBigIntegerField(default=0)
+    transports      = models.CharField(max_length=100, blank=True)
+    label           = models.CharField(max_length=100, blank=True, default='This device')
+    created_at      = models.DateTimeField(auto_now_add=True)
+    last_used_at    = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'accounts_webauthn_credentials'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.user.username} — {self.label} ({self.credential_id[:12]}…)"
+
+
+
+        
