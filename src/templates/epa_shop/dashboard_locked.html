@@ -42,7 +42,6 @@
             background: linear-gradient(135deg, rgba(240,244,247,0.2) 0%, rgba(240,244,247,0.4) 100%);
         }
 
-        /* Centering wrapper: margin:auto inside flex centers on both axes and allows scroll if needed */
         #lockCenter {
             position: relative;
             z-index: 2;
@@ -207,6 +206,22 @@
         }
         .pin-key:hover { background: #1e4e6d; color: #ffffff; }
 
+        /* --- SAME ROW: PIN + FINGERPRINT --- */
+        .unlock-row {
+            display: flex;
+            gap: 8px;
+            width: 100%;
+        }
+        .unlock-row #globalUnlockSubmitBtn,
+        .unlock-row #globalFingerprintBtn {
+            flex: 1;
+            width: auto;
+            margin-top: 0;
+            padding: 12px 8px;
+            font-size: 0.85rem;
+            white-space: nowrap;
+        }
+
         #globalUnlockSubmitBtn {
             width: 100%;
             padding: 12px;
@@ -253,11 +268,8 @@
             font-size: 0.78rem;
         }
 
-        /* ---------- MOBILE / TABLET ---------- */
         @media (max-width: 760px) {
-            #lockCenter {
-                padding: 10px;
-            }
+            #lockCenter { padding: 10px; }
             #lockCard {
                 flex-direction: column;
                 max-width: 420px;
@@ -279,63 +291,24 @@
                 border-radius: 12px;
             }
             #lockLogo i { font-size: 1.4rem !important; }
-            #lockLeft h1 {
-                font-size: 1.35rem;
-                margin-bottom: 2px;
-            }
-            #lockLeft p {
-                font-size: 0.8rem;
-                margin-bottom: 12px;
-            }
-            #lockLeft .pin-badge {
-                padding: 7px 24px;
-                font-size: 0.72rem;
-            }
-            #lockRight {
-                padding: 18px 16px 16px;
-                justify-content: flex-start;
-                flex: none;
-            }
-            #lockScreenTitle {
-                font-size: 1.25rem;
-                margin-bottom: 12px;
-            }
-            .pin-circles {
-                gap: 12px;
-                margin-bottom: 12px;
-            }
-            .pin-circle {
-                width: 14px;
-                height: 14px;
-            }
-            #lockScreenHint {
-                font-size: 0.75rem;
-                margin: -4px 0 12px 0;
-            }
-            .pin-grid {
-                gap: 6px;
-                margin-bottom: 10px;
-            }
-            .pin-key {
-                padding: 10px 6px;
-                font-size: 1.05rem;
-                min-height: 44px;
-                border-radius: 8px;
-            }
-            #globalUnlockSubmitBtn {
-                padding: 11px;
-                font-size: 0.9rem;
-                min-height: 44px;
-            }
+            #lockLeft h1 { font-size: 1.35rem; margin-bottom: 2px; }
+            #lockLeft p { font-size: 0.8rem; margin-bottom: 12px; }
+            #lockLeft .pin-badge { padding: 7px 24px; font-size: 0.72rem; }
+            #lockRight { padding: 18px 16px 16px; justify-content: flex-start; flex: none; }
+            #lockScreenTitle { font-size: 1.25rem; margin-bottom: 12px; }
+            .pin-circles { gap: 12px; margin-bottom: 12px; }
+            .pin-circle { width: 14px; height: 14px; }
+            #lockScreenHint { font-size: 0.75rem; margin: -4px 0 12px 0; }
+            .pin-grid { gap: 6px; margin-bottom: 10px; }
+            .pin-key { padding: 10px 6px; font-size: 1.05rem; min-height: 44px; border-radius: 8px; }
+            #globalUnlockSubmitBtn { padding: 11px; font-size: 0.9rem; min-height: 44px; }
+            .unlock-row #globalUnlockSubmitBtn,
+            .unlock-row #globalFingerprintBtn { padding: 11px 6px; font-size: 0.78rem; }
             #globalFingerprintBtn,
-            #globalEnrolFingerprintBtn {
-                padding: 9px;
-                font-size: 0.78rem;
-                margin-top: 6px;
-            }
+            #globalEnrolFingerprintBtn { padding: 9px; font-size: 0.78rem; margin-top: 6px; }
+            .unlock-row #globalFingerprintBtn { margin-top: 0; }
         }
 
-        /* Extra small phones */
         @media (max-width: 380px) {
             #lockCenter { padding: 6px; }
             #lockLeft { padding: 14px 12px 12px; }
@@ -344,6 +317,8 @@
             #lockScreenTitle { font-size: 1.15rem; margin-bottom: 10px; }
             .pin-key { min-height: 40px; font-size: 1rem; }
             .pin-grid { gap: 5px; }
+            .unlock-row #globalUnlockSubmitBtn,
+            .unlock-row #globalFingerprintBtn { font-size: 0.72rem; padding: 10px 4px; }
         }
     </style>
 </head>
@@ -370,7 +345,7 @@
                 <h2 id="lockScreenTitle">Unlock Dashboard</h2>
                 <div id="globalLockError"></div>
 
-                <form onsubmit="event.preventDefault(); submitGlobalUnlock();">
+                <form onsubmit="event.preventDefault(); submitGlobalUnlock();" autocomplete="off">
                     <div class="pin-circles">
                         <div id="pinCircle0" class="pin-circle"></div>
                         <div id="pinCircle1" class="pin-circle"></div>
@@ -394,13 +369,16 @@
                         <button type="button" onclick="globalPinBackspace()" class="pin-key">⌫</button>
                     </div>
 
-                    <button type="submit" id="globalUnlockSubmitBtn">
-                        <i class="fas fa-unlock"></i> UNLOCK
-                    </button>
+                    <!-- SAME ROW: LEFT = PIN, RIGHT = FINGERPRINT -->
+                    <div class="unlock-row">
+                        <button type="submit" id="globalUnlockSubmitBtn">
+                            <i class="fas fa-unlock"></i> UNLOCK PIN
+                        </button>
 
-                    <button type="button" id="globalFingerprintBtn">
-                        <i class="fas fa-fingerprint"></i> UNLOCK WITH FINGERPRINT
-                    </button>
+                        <button type="button" id="globalFingerprintBtn">
+                            <i class="fas fa-fingerprint"></i> FINGERPRINT
+                        </button>
+                    </div>
 
                     <button type="button" id="globalEnrolFingerprintBtn">
                         <i class="fas fa-plus-circle"></i> ENROL FINGERPRINT FOR THIS DEVICE
@@ -480,7 +458,7 @@ async function submitGlobalUnlock() {
             isSubmitting = false;
             submitBtn.disabled = false;
             submitBtn.style.opacity = '1';
-            submitBtn.innerHTML = '<i class="fas fa-unlock"></i> UNLOCK';
+            submitBtn.innerHTML = '<i class="fas fa-unlock"></i> UNLOCK PIN';
         }
     } catch (e) {
         err.textContent = 'Connection error. Try again.';
@@ -489,7 +467,7 @@ async function submitGlobalUnlock() {
         isSubmitting = false;
         submitBtn.disabled = false;
         submitBtn.style.opacity = '1';
-        submitBtn.innerHTML = '<i class="fas fa-unlock"></i> UNLOCK';
+        submitBtn.innerHTML = '<i class="fas fa-unlock"></i> UNLOCK PIN';
     }
 }
 
@@ -500,7 +478,6 @@ if (!hasPin) {
 
 updatePinCircles();
 </script>
-
 
 <script>
 (function () {
@@ -532,14 +509,13 @@ updatePinCircles();
     }
     function resetFpBtn() {
         fpBtn.disabled = false;
-        fpBtn.innerHTML = '<i class="fas fa-fingerprint"></i> UNLOCK WITH FINGERPRINT';
+        fpBtn.innerHTML = '<i class="fas fa-fingerprint"></i> FINGERPRINT';
     }
     function resetEnrolBtn() {
         enrolBtn.disabled = false;
         enrolBtn.innerHTML = '<i class="fas fa-plus-circle"></i> ENROL FINGERPRINT FOR THIS DEVICE';
     }
 
-    // --- Probe: show correct button ---
     (async () => {
         try {
             if (!PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) return;
@@ -559,7 +535,6 @@ updatePinCircles();
         } catch (e) { console.warn('[WebAuthn] probe failed:', e); }
     })();
 
-    // --- Enrol ---
     enrolBtn.addEventListener('click', async () => {
         enrolBtn.disabled = true;
         enrolBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Preparing…';
@@ -611,7 +586,6 @@ updatePinCircles();
         } catch (e) {
             console.error('[WebAuthn] enrol error:', e);
             resetEnrolBtn();
-            // User pressed Cancel / Back on the system popup
             if (e.name === 'NotAllowedError') {
                 showError('Fingerprint enrolment cancelled. Use your 4-digit PIN.');
             } else {
@@ -620,7 +594,6 @@ updatePinCircles();
         }
     });
 
-    // --- Unlock with fingerprint ---
     fpBtn.addEventListener('click', async () => {
         fpBtn.disabled = true;
         fpBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Verifying…';
@@ -642,7 +615,6 @@ updatePinCircles();
             }
 
             const assertion = await navigator.credentials.get({ publicKey: opts });
-            // If user cancels, assertion is null / throws NotAllowedError - handled below
             if (!assertion) throw new Error('Fingerprint cancelled');
 
             const payload = {
@@ -674,9 +646,7 @@ updatePinCircles();
             console.error('[WebAuthn] unlock error:', e);
             resetFpBtn();
             if (e.name === 'NotAllowedError') {
-                // THIS is your screenshot case
-                showError('No fingerprint found for fieldmax.shop on this device. Use PIN or tap ENROL FINGERPRINT again on this exact domain.');
-                // Show enrol so user can fix it in one tap
+                showError('No fingerprint found for this domain on this device. Use PIN or tap ENROL again on this exact domain.');
                 fpBtn.style.display = 'none';
                 enrolBtn.style.display = 'flex';
             } else if (e.name === 'AbortError') {
@@ -688,8 +658,5 @@ updatePinCircles();
     });
 })();
 </script>
-
-
-
 </body>
 </html>
