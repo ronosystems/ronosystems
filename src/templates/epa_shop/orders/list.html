@@ -287,6 +287,15 @@
         white-space: nowrap;
     }
 
+    /* Balance cell — highlight when customer owes money */
+    .balance-due {
+        font-weight: 700;
+        color: #b00020;
+    }
+    .balance-zero {
+        color: #6c757d;
+    }
+
     /* ============================================
        PAGINATION FOOTER
     ============================================ */
@@ -544,6 +553,9 @@
                                 <th class="sortable-header text-end" data-sort="total" onclick="sortTable('total')">
                                     Total <span class="sort-icon"></span>
                                 </th>
+                                <th class="sortable-header text-end" data-sort="balance" onclick="sortTable('balance')">
+                                    Balance <span class="sort-icon"></span>
+                                </th>
                                 <th class="sortable-header text-center" data-sort="status" onclick="sortTable('status')">
                                     Status <span class="sort-icon"></span>
                                 </th>
@@ -559,7 +571,9 @@
                                 data-requested-by="{% if s.sold_by %}{{ s.sold_by.get_full_name|default:s.sold_by.username }}{% else %}—{% endif %}"
                                 data-branch="{{ s.branch.name|default:'' }}"
                                 data-total="{{ s.net_amount }}"
+                                data-balance="{% if s.payment_status == 'paid' or s.payment_status == 'refunded' %}0{% else %}{{ s.balance_due|default:s.net_amount }}{% endif %}"
                                 data-status="{{ s.payment_status }}">
+
                                 <td>
                                     <a href="{% url 'epa_shop:epa-sale-receipt' s.id %}" class="company-sale-id text-decoration-none">
                                         #{{ s.company_sale_id }}
@@ -581,6 +595,18 @@
                                 </td>
                                 <td class="small">{{ s.branch.name|default:"—" }}</td>
                                 <td class="text-end fw-semibold">KSh {{ s.net_amount|floatformat:0 }}</td>
+
+                                {# ---------- BALANCE COLUMN ---------- #}
+                                <td class="text-end">
+                                    {% if s.payment_status == 'paid' or s.payment_status == 'refunded' %}
+                                        <span class="balance-zero">—</span>
+                                    {% else %}
+                                        <span class="balance-due">
+                                            KSh {{ s.balance_due|default:s.net_amount|floatformat:0 }}
+                                        </span>
+                                    {% endif %}
+                                </td>
+
                                 <td class="text-center">
                                     {% if s.payment_status == 'paid' %}
                                         <span class="badge bg-success">Paid</span>
@@ -611,7 +637,7 @@
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="8" class="text-center py-5">
+                                <td colspan="9" class="text-center py-5">
                                     <i class="fas fa-inbox fa-3x d-block mb-3" style="color: #000000;"></i>
                                     <h5 style="color: #000000;">No Orders Yet</h5>
                                     <p style="color: #000000;">Start by creating your first order.</p>
@@ -734,6 +760,10 @@ function sortTable(column) {
             case 'total':
                 va = parseFloat(a.dataset.total) || 0;
                 vb = parseFloat(b.dataset.total) || 0;
+                break;
+            case 'balance':
+                va = parseFloat(a.dataset.balance) || 0;
+                vb = parseFloat(b.dataset.balance) || 0;
                 break;
             case 'status':
                 va = a.dataset.status || '';
