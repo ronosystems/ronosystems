@@ -616,47 +616,91 @@ def pos_search_barcode(request):
 
 @require_GET
 def pos_search_imei(request):
-    """Search IMEI/Serial for POS — cashiers only see their branch."""
+    """Search IMEI/Serial for POS — scoped by branch and optionally product_code."""
     try:
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
             return err
+
         search_term = request.GET.get('q', '').strip()
-        if len(search_term) < 1:
+        product_code = request.GET.get('product_code', '').strip()
+
+        # Allow empty q ONLY when product_code is given (show all units for product)
+        if not search_term and not product_code:
             return JsonResponse({'units': []})
+
         cashier_branch = Branch.objects.filter(id=cashier_branch_id).first() if cashier_branch_id else None
         if cashier_branch_id and not cashier_branch:
             return JsonResponse({'units': []})
+
         results = []
-        phone_units = Unit.objects.filter(phone__company=company, identifier__icontains=search_term, status='available').select_related('phone')
+
+        # --- PHONES ---
+        phone_units = Unit.objects.filter(
+            phone__company=company,
+            status='available'
+        ).select_related('phone')
         if cashier_branch:
             phone_units = phone_units.filter(branch=cashier_branch)
+        if search_term:
+            phone_units = phone_units.filter(identifier__icontains=search_term)
+        if product_code:
+            phone_units = phone_units.filter(phone__product_code=product_code)
+
         for unit in phone_units:
             results.append({
-                'identifier': unit.identifier, 'product_code': unit.phone.product_code,
-                'product_name': unit.phone.display_name, 'brand': unit.phone.brand, 'model': unit.phone.model,
-                'category': 'Phone', 'price': float(unit.phone.selling_price),
+                'identifier': unit.identifier,
+                'product_code': unit.phone.product_code,
+                'product_name': unit.phone.display_name,
+                'brand': unit.phone.brand,
+                'model': unit.phone.model,
+                'category': 'Phone',
+                'price': float(unit.phone.selling_price),
                 'best_price': float(unit.phone.best_price) if unit.phone.best_price else 0,
                 'unit_type': 'IMEI',
-                'specs': f"RAM: {unit.phone.ram} | ROM: {unit.phone.storage_capacity}" if unit.phone.ram and unit.phone.storage_capacity else ''
+                'specs': (
+                    f"RAM: {unit.phone.ram} | ROM: {unit.phone.storage_capacity}"
+                    if unit.phone.ram and unit.phone.storage_capacity else ''
+                )
             })
-        electronic_units = Unit.objects.filter(electronic__company=company, identifier__icontains=search_term, status='available').select_related('electronic')
+
+        # --- ELECTRONICS ---
+        electronic_units = Unit.objects.filter(
+            electronic__company=company,
+            status='available'
+        ).select_related('electronic')
         if cashier_branch:
             electronic_units = electronic_units.filter(branch=cashier_branch)
+        if search_term:
+            electronic_units = electronic_units.filter(identifier__icontains=search_term)
+        if product_code:
+            electronic_units = electronic_units.filter(electronic__product_code=product_code)
+
         for unit in electronic_units:
             results.append({
-                'identifier': unit.identifier, 'product_code': unit.electronic.product_code,
-                'product_name': unit.electronic.display_name, 'brand': unit.electronic.brand, 'model': unit.electronic.model_number,
-                'category': 'Electronics', 'price': float(unit.electronic.selling_price),
+                'identifier': unit.identifier,
+                'product_code': unit.electronic.product_code,
+                'product_name': unit.electronic.display_name,
+                'brand': unit.electronic.brand,
+                'model': unit.electronic.model_number,
+                'category': 'Electronics',
+                'price': float(unit.electronic.selling_price),
                 'best_price': float(unit.electronic.best_price) if unit.electronic.best_price else 0,
                 'unit_type': 'Serial',
-                'specs': f"RAM: {unit.electronic.ram} | Storage: {unit.electronic.storage}" if unit.electronic.ram and unit.electronic.storage else ''
+                'specs': (
+                    f"RAM: {unit.electronic.ram} | Storage: {unit.electronic.storage}"
+                    if unit.electronic.ram and unit.electronic.storage else ''
+                )
             })
+
         return JsonResponse({'units': results})
     except Exception as e:
-        print(f"Error in pos_search_imei: {str(e)}")
+        import traceback
+        traceback.print_exc()
         return JsonResponse({'error': str(e), 'units': []}, status=500)
 
+
+        
 @require_GET
 def pos_get_branches(request):
     """Get branches for POS - filtered by user role"""

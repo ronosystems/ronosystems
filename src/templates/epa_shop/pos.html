@@ -1827,6 +1827,7 @@ let posPinValue = '';
 let _allCustomersCache = [];
 let _customerDetailCurrent = null;
 let _customerDetailCache = { orders: null, sales: null, points: null };
+let _previewUnitResults = []; // Holds current dropdown units for safe selection
 
 
 
@@ -1879,7 +1880,6 @@ const pcSuggestions = document.getElementById('pc_suggestions');
 
 
 
-
 const POS_RECEIPT_SETTINGS = {
     show_logo:             {{ receipt_settings.show_logo|yesno:"true,false" }},
     show_company_name:     {{ receipt_settings.show_company_name|yesno:"true,false" }},
@@ -1925,6 +1925,74 @@ const POS_RECEIPT_SETTINGS = {
     company_pin:           "{{ company.company_pin|default:''|escapejs }}",
     logo_url:              "{{ site_logo_url|escapejs }}",
 };
+
+
+
+
+// ============================================
+// LIVE STOCK REFRESH (no hard-reload needed)
+// ============================================
+
+async function refreshProductStockByCode(productCode) {
+    if (!productCode) return null;
+    try {
+        const res = await fetch(
+            `/epa_shop/pos/search/products/?q=${encodeURIComponent(productCode)}&category=all`,
+            { credentials: 'same-origin' }
+        );
+        if (!res.ok) return null;
+        const data = await res.json();
+        const list = data.products || [];
+        const fresh = list.find(p => p.product_code === productCode) || list[0] || null;
+        if (fresh) {
+            // Update in allProducts array so next render uses it
+            if (Array.isArray(allProducts)) {
+                const idx = allProducts.findIndex(p => p.product_code === productCode);
+                if (idx >= 0) allProducts[idx] = { ...allProducts[idx], ...fresh };
+                else allProducts.push(fresh);
+            }
+        }
+        return fresh;
+    } catch (err) {
+        console.error('refreshProductStockByCode error:', err);
+        return null;
+    }
+}
+
+async function refreshPreviewStockIfOpen() {
+    if (!currentProduct || !currentProduct.product_code) return;
+    const fresh = await refreshProductStockByCode(currentProduct.product_code);
+    if (!fresh) return;
+
+    currentProduct = { ...currentProduct, ...fresh };
+
+    const stockEl = document.getElementById('previewStock');
+    if (stockEl) stockEl.textContent = 'Stock: ' + (fresh.stock ?? 0);
+
+    if ((fresh.stock ?? 0) <= 0) {
+        const btn = document.getElementById('btnAddToTicket');
+        if (btn) btn.disabled = true;
+        showIndicator('Out of stock for this product — stock is 0', true);
+    }
+}
+
+async function refreshAllProductsCache() {
+    if (typeof loadProducts === 'function') {
+        try { await loadProducts(); return; } catch (e) { /* fall through */ }
+    }
+    try {
+        const res = await fetch(
+            '/epa_shop/pos/search/products/?q=&category=all',
+            { credentials: 'same-origin' }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        allProducts = data.products || [];
+    } catch (e) {
+        console.error('refreshAllProductsCache error:', e);
+    }
+}
+
 
 
 
@@ -4127,6 +4195,11 @@ async function submitCheckout() {
         if (!customerName) customerName = 'Named Customer';
     }
 
+    // --- Remember which products were in the cart so we can refresh stock after ---
+    const productCodesToRefresh = [
+        ...new Set(cart.map(i => i.product_code).filter(Boolean))
+    ];
+
     // --- Build payload ---
     let payload;
     if (checkoutMode === 'pending' && pendingSaleData && pendingSaleData.id) {
@@ -4147,7 +4220,7 @@ async function submitCheckout() {
             product_code: i.product_code,
             quantity:    i.qty || i.quantity || 1,
             price:       i.price,
-            unit_identifier: i.unit_identifier || null,
+            unit_identifier: i.unit_identifier || i.unit || null,
         }));
         if (!items.length) {
             _showCheckoutError('Cart is empty.');
@@ -4200,12 +4273,34 @@ async function submitCheckout() {
             showSuccessToast('Sale saved as pending.');
         }
 
-        // Close modal + refresh lists
+        // Close modal + clear cart
         closeCheckoutModal();
         checkoutMode = 'new';
         pendingSaleData = null;
         cart = [];
         renderTicket();
+
+        // --- AUTO-REFRESH STOCK (no hard refresh needed) ---
+        // 1) If the preview panel is still open for one of the sold products, update it live.
+        try {
+            if (typeof refreshPreviewStockIfOpen === 'function') {
+                await refreshPreviewStockIfOpen();
+            }
+        } catch (e) { console.warn('Preview stock refresh failed:', e); }
+
+        // 2) Refresh the search results cache so re-opening the same product shows fresh stock.
+        try {
+            if (typeof refreshAllProductsCache === 'function') {
+                await refreshAllProductsCache();
+            }
+        } catch (e) { console.warn('Products cache refresh failed:', e); }
+
+        // 3) Optionally refresh each sold product individually in case it's still in the preview.
+        if (productCodesToRefresh.length && typeof refreshProductStockByCode === 'function') {
+            for (const code of productCodesToRefresh) {
+                try { await refreshProductStockByCode(code); } catch (_) {}
+            }
+        }
 
         // Refresh visible lists
         if (typeof loadPendingOrdersList === 'function') loadPendingOrdersList();
@@ -6733,13 +6828,17 @@ function viewSaleReceipt(saleId) {
 }
 
 
+
 // ============================================
 // PRODUCT PREVIEW & ADD TO CART LOGIC
 // ============================================
+
 function selectProduct(p) {
     if (!p) return;
     currentProduct = p;
     selectedUnit = null;
+    _previewUnitResults = [];
+
     const panel = document.getElementById('previewPanel');
     if (panel) panel.classList.add('active');
 
@@ -6753,72 +6852,161 @@ function selectProduct(p) {
 
     const idContainer = document.getElementById('identifierFieldContainer');
     const idInput = document.getElementById('previewIdentifier');
+    const resultsBox = document.getElementById('identifierResults');
+    const btnAdd = document.getElementById('btnAddToTicket');
     const category = String(p.category || '').toLowerCase();
-    
-    if (category.includes('phone') || category.includes('electronic')) {
+    const isUnitTracked = category.includes('phone') || category.includes('electronic');
+
+    // Quantity is always 1 for unit-tracked items; accessories allow custom qty
+    const qtyContainer = document.getElementById('qtyFieldContainer');
+    if (qtyContainer) {
+        qtyContainer.style.opacity = isUnitTracked ? '0.6' : '1';
+        const qtyInput = document.getElementById('previewQty');
+        if (qtyInput) {
+            qtyInput.value = 1;
+            qtyInput.disabled = isUnitTracked;
+        }
+    }
+
+    if (isUnitTracked) {
         idContainer.style.display = '';
         idInput.value = '';
-        idInput.placeholder = category.includes('phone') ? 'Scan IMEI...' : 'Scan Serial...';
-        
-        // --- START OF IMEI/SERIAL SEARCH FIX ---
-        idInput.oninput = function() {
+        idInput.placeholder = category.includes('phone') ? 'Scan or type IMEI...' : 'Scan or type Serial...';
+        if (btnAdd) btnAdd.disabled = true;
+
+        // Helper to fetch & render available units for THIS product
+        const fetchUnitsForProduct = async (query) => {
+            const q = (query || '').trim();
+            const cartUnits = (cart || []).concat(orderCart || [])
+                .map(i => i.unit || i.identifier)
+                .filter(Boolean);
+
+            try {
+                const url = `/epa_shop/pos/search-imei/?q=${encodeURIComponent(q)}&product_code=${encodeURIComponent(p.product_code || '')}`;
+                const res = await fetch(url);
+                if (!res.ok) throw new Error('Network error');
+                const data = await res.json();
+
+                // Only show units belonging to the selected product and not already in cart/order
+                const available = (data.units || []).filter(u =>
+                    u.product_code === p.product_code &&
+                    !cartUnits.includes(u.identifier)
+                );
+
+                _previewUnitResults = available;
+
+                if (available.length > 0) {
+                    resultsBox.innerHTML = available.map((u, idx) => `
+                        <div class="unit-result-item" onclick="selectAvailableUnitByIndex(${idx})">
+                            <span class="unit-id">${escapeHtml(u.identifier)}</span>
+                            <span style="font-size: 10px; color: #666;">${escapeHtml(u.product_name || '')}</span>
+                            <span class="unit-status available">✅ ${escapeHtml(u.unit_type || 'IMEI')}</span>
+                        </div>
+                    `).join('');
+                    resultsBox.classList.add('active');
+
+                    // Auto-select on exact match
+                    const exactMatch = available.find(m => m.identifier.toLowerCase() === q.toLowerCase());
+                    if (exactMatch) {
+                        selectAvailableUnit(exactMatch.identifier);
+                    } else {
+                        if (btnAdd) btnAdd.disabled = true;
+                    }
+                } else {
+                    resultsBox.innerHTML = `
+                        <div class="unit-result-item text-danger">
+                            No available ${category.includes('phone') ? 'IMEI' : 'Serial'} found for "${escapeHtml(q)}"
+                        </div>
+                    `;
+                    resultsBox.classList.add('active');
+                    if (btnAdd) btnAdd.disabled = true;
+                }
+            } catch (err) {
+                console.error('IMEI suggestion error:', err);
+                resultsBox.innerHTML = `<div class="unit-result-item text-danger">Error loading units</div>`;
+                resultsBox.classList.add('active');
+                if (btnAdd) btnAdd.disabled = true;
+            }
+        };
+
+        // Trigger on typing
+        idInput.oninput = function () {
             const q = this.value.trim();
-            const resultsBox = document.getElementById('identifierResults');
-            
+            if (barcodeDebounce) clearTimeout(barcodeDebounce);
+
             if (q.length < 1) {
-                resultsBox.classList.remove('active');
-                resultsBox.innerHTML = '';
-                document.getElementById('btnAddToTicket').disabled = true;
+                selectedUnit = null;
+                if (btnAdd) btnAdd.disabled = true;
+                // Show all available units for this product instead of hiding
+                fetchUnitsForProduct('');
                 return;
             }
 
-            if (barcodeDebounce) clearTimeout(barcodeDebounce);
-            barcodeDebounce = setTimeout(async () => {
-                try {
-                    // Fetch IMEIs/Serials from your Django backend
-                    const res = await fetch(`/epa_shop/pos/search-imei/?q=${encodeURIComponent(q)}`);
-                    const data = await res.json();
-                    
-                    // Filter out IMEIs that are already in the cart
-                    const cartUnits = cart.filter(i => i.unit).map(i => i.unit);
-                    const available = (data.units || []).filter(u => !cartUnits.includes(u.identifier));
-                    
-                    if (available.length > 0) {
-                        resultsBox.innerHTML = available.map(u => `
-                            <div class="unit-result-item" onclick="selectAvailableUnit('${u.identifier}')">
-                                <span class="unit-id">${u.identifier}</span>
-                                <span style="font-size: 10px; color: #666;">${u.product_name}</span>
-                                <span class="unit-status available">✅ ${u.unit_type}</span>
-                            </div>
-                        `).join('');
-                        resultsBox.classList.add('active');
-                        
-                        // Auto-select if exact match
-                        const exactMatch = available.find(m => m.identifier === q);
-                        if (exactMatch) selectAvailableUnit(exactMatch.identifier);
-                        
-                    } else {
-                        resultsBox.innerHTML = `<div class="unit-result-item text-danger">No available ${category.includes('phone') ? 'IMEI' : 'Serial'} found for "${q}"</div>`;
-                        resultsBox.classList.add('active');
-                        document.getElementById('btnAddToTicket').disabled = true;
-                    }
-                } catch (err) { 
-                    console.error('IMEI suggestion error:', err); 
-                }
-            }, 300);
+            barcodeDebounce = setTimeout(() => fetchUnitsForProduct(q), 250);
         };
-        // --- END OF IMEI/SERIAL SEARCH FIX ---
-        
+
+        // Trigger on focus/click so user sees available units immediately
+        idInput.onfocus = function () {
+            if (!idInput.value.trim()) {
+                fetchUnitsForProduct('');
+            } else {
+                resultsBox.classList.add('active');
+            }
+        };
+
+        // Close dropdown when clicking outside
+        idInput.onkeydown = function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const q = this.value.trim();
+                // If exact match in loaded results, select it; otherwise fetch
+                const exact = _previewUnitResults.find(m => m.identifier.toLowerCase() === q.toLowerCase());
+                if (exact) {
+                    selectAvailableUnit(exact.identifier);
+                    resultsBox.classList.remove('active');
+                }
+            } else if (e.key === 'Escape') {
+                resultsBox.classList.remove('active');
+            }
+        };
+
     } else {
+        // Accessory — no unit tracking
         idContainer.style.display = 'none';
+        idInput.value = '';
+        selectedUnit = null;
+        resultsBox.classList.remove('active');
+        resultsBox.innerHTML = '';
+        if (btnAdd) btnAdd.disabled = false;
     }
+
+    const priceInput = document.getElementById('previewPrice');
+    if (priceInput) {
+        priceInput.value = (p.price || 0).toFixed(2);
+        priceInput.oninput = updatePreviewSubtotal;
+    }
+    updatePreviewSubtotal();
+}
+
+function selectAvailableUnitByIndex(idx) {
+    const u = _previewUnitResults[idx];
+    if (!u) return;
+    selectAvailableUnit(u.identifier);
 }
 
 function selectAvailableUnit(identifier) {
     selectedUnit = identifier;
-    document.getElementById('previewIdentifier').value = identifier;
-    document.getElementById('identifierResults').classList.remove('active');
-    document.getElementById('btnAddToTicket').disabled = false;
+    const idInput = document.getElementById('previewIdentifier');
+    const resultsBox = document.getElementById('identifierResults');
+    const btnAdd = document.getElementById('btnAddToTicket');
+    if (idInput) idInput.value = identifier;
+    if (resultsBox) {
+        resultsBox.classList.remove('active');
+        resultsBox.innerHTML = '';
+    }
+    if (btnAdd) btnAdd.disabled = false;
+    const priceInput = document.getElementById('previewPrice');
+    if (priceInput) priceInput.focus();
 }
 
 function updatePreviewSubtotal() {
@@ -6835,59 +7023,83 @@ function confirmAddToTicket() {
     }
 
     const price = parseFloat(document.getElementById('previewPrice').value) || 0;
-    const qty = parseInt(document.getElementById('previewQty').value) || 1;
+    const isAccessory = currentProduct.category === 'Accessories';
+    const qty = isAccessory ? (parseInt(document.getElementById('previewQty').value, 10) || 1) : 1;
     const unitVal = document.getElementById('previewIdentifier').value.trim();
-    
+
     if (['Phone', 'Electronics'].includes(currentProduct.category) && !unitVal) {
-        showIndicator('Please scan an IMEI or Serial number.', true);
+        showIndicator('Please scan or select an IMEI / Serial number.', true);
         return;
     }
 
-    // Build the item object exactly as your POS expects it
+    if (price <= 0) {
+        showIndicator('Please enter a valid sale price.', true);
+        return;
+    }
+
+    // Check which tab is active to route correctly
+    const activeTab = document.querySelector('.tab-btn.active')?.dataset.tab;
+    const targetCart = (activeTab === 'orders') ? orderCart : cart;
+
+    // Prevent duplicate unit in the same cart
+    if (unitVal) {
+        const alreadyInCart = targetCart.some(i => (i.unit || i.identifier) === unitVal);
+        if (alreadyInCart) {
+            showIndicator(`Unit ${unitVal} is already in this ${activeTab === 'orders' ? 'order' : 'ticket'}.`, true);
+            return;
+        }
+    }
+
     const itemToAdd = {
         id: currentProduct.product_code,
         product_code: currentProduct.product_code,
         name: currentProduct.name,
+        brand: currentProduct.brand || '',
+        model: currentProduct.model || '',
         price: price,
         qty: qty,
-        total: (price * qty),
+        total: round2(price * qty),
         category: currentProduct.category,
         unit: unitVal || null,
         identifier: unitVal || null,
-        image: currentProduct.image
+        image: currentProduct.image || null,
+        product: currentProduct
     };
 
-    // Check which tab is active to route correctly
-    const activeTab = document.querySelector('.tab-btn.active')?.dataset.tab;
-    
     if (activeTab === 'orders') {
-        // --- ADD TO PENDING ORDER CART ---
         orderCart.push(itemToAdd);
-        if (typeof renderOrderPreview === 'function') {
-            renderOrderPreview();
-        }
+        if (typeof renderOrderPreview === 'function') renderOrderPreview();
         showIndicator('✅ Item added to Order (Pay Later)');
     } else {
-        // --- ADD TO STANDARD PAID TICKET CART ---
         cart.push(itemToAdd);
-        if (typeof renderTicket === 'function') {
-            renderTicket();
-        }
+        if (typeof renderTicket === 'function') renderTicket();
         showIndicator('✅ Item added to Ticket');
     }
 
-    // Reset scanner
-    document.getElementById('searchProducts').value = '';
-    document.getElementById('searchProducts').focus();
-    
+    // Reset scanner & preview
+    const searchEl = document.getElementById('searchProducts');
+    if (searchEl) {
+        searchEl.value = '';
+        searchEl.focus();
+    }
+
     currentProduct = null;
     selectedUnit = null;
-    
-    if (previewPanel) previewPanel.classList.remove('active');
+    _previewUnitResults = [];
+
+    const panel = document.getElementById('previewPanel');
+    if (panel) panel.classList.remove('active');
+
     document.getElementById('previewQty').value = 1;
     document.getElementById('previewPrice').value = '';
     document.getElementById('previewIdentifier').value = '';
+    const resultsBox = document.getElementById('identifierResults');
+    if (resultsBox) {
+        resultsBox.classList.remove('active');
+        resultsBox.innerHTML = '';
+    }
 }
+
 
 
 
@@ -7024,6 +7236,13 @@ window.addEventListener('online', () => {
         });
     }
 });
+
+
+
+setInterval(() => {
+    if (document.hidden) return;
+    refreshAllProductsCache();
+}, 30000);
 
 
 </script>

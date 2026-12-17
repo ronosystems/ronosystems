@@ -19,6 +19,7 @@ from typing import List, Optional
 
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from apps.companies.models import Branch
@@ -52,7 +53,7 @@ class SaleInput:
     customer_phone: str
     customer_email: str
     payment_method: str
-    payment_status: str            # 'paid' | 'pending'
+    payment_status: str            # 'paid' | 'pending' | 'partially_paid'
     lines: List[SaleLineInput]
     payment_reference: Optional[str] = None
     client_uuid: Optional[str] = None
@@ -73,7 +74,7 @@ class SaleCreationError(Exception):
 
 
 # ============================================================
-# Helpers (moved from sale_views.py)
+# Helpers
 # ============================================================
 
 def _resolve_product(company, product_code):
@@ -188,7 +189,14 @@ def create_sale(data: SaleInput) -> Sale:
                     filter_kwargs['phone'] = product
                 else:
                     filter_kwargs['electronic'] = product
-                unit = Unit.objects.filter(**filter_kwargs).first()
+                # Lock the unit row so two concurrent terminals can't both
+                # claim it. select_for_update() is a no-op on SQLite but
+                # prevents double-sell on Postgres/MySQL.
+                unit = (
+                    Unit.objects.select_for_update()
+                    .filter(**filter_kwargs)
+                    .first()
+                )
                 if not unit:
                     label = 'IMEI' if kind == 'Phone' else 'Serial'
                     raise SaleCreationError(
@@ -205,6 +213,22 @@ def create_sale(data: SaleInput) -> Sale:
                 raise SaleCreationError(
                     f'Insufficient stock for "{product.name}". '
                     f'Available: {product.total_quantity_in_stock}'
+                )
+
+            # Also check the branch has enough — the POS only sees this
+            # branch's stock, so a cashier shouldn't be able to sell
+            # another branch's units by accident.
+            ct = _content_type_for(product)
+            bs = BranchStock.objects.filter(
+                company=data.company,
+                branch=data.branch,
+                content_type=ct,
+                object_id=product.id,
+            ).select_for_update().first()
+            if bs and bs.quantity_in_stock < line.quantity:
+                raise SaleCreationError(
+                    f'Branch "{data.branch.name}" has only '
+                    f'{bs.quantity_in_stock} of "{product.name}" in stock.'
                 )
 
         resolved.append({
@@ -268,37 +292,78 @@ def create_sale(data: SaleInput) -> Sale:
         line = entry['line']
         unit = entry['unit']
 
+        # Snapshot the pre-sale quantity for the StockMovement log.
         if kind in ('Phone', 'Electronic'):
             previous_quantity = product.units.filter(status='available').count()
         else:
             previous_quantity = product.total_quantity_in_stock
 
+        # --- 6a. Unit-tracked products: mark the specific unit sold ---
         if unit is not None:
             unit.status = 'sold'
             unit.sold_date = data.sale_date or timezone.now()
             unit.owner_name = data.customer_name
             unit.owner_phone = data.customer_phone
-            unit.save()
+            unit.save(update_fields=[
+                'status', 'sold_date', 'owner_name', 'owner_phone',
+            ])
 
+        # --- 6b. Decrement product-level total_quantity_in_stock ---
         if kind in ('Phone', 'Electronic'):
-            product.total_quantity_in_stock = product.units.filter(status='available').count()
+            # Recompute from the actual available-unit count (authoritative).
+            product.total_quantity_in_stock = (
+                product.units.filter(status='available').count()
+            )
+            product.save(update_fields=['total_quantity_in_stock'])
         else:
-            product.total_quantity_in_stock -= line.quantity
-        product.save()
+            # Accessories: use F() for an atomic, race-free decrement.
+            Accessory.objects.filter(pk=product.pk).update(
+                total_quantity_in_stock=F('total_quantity_in_stock') - line.quantity
+            )
+            product.refresh_from_db(fields=['total_quantity_in_stock'])
 
+        # --- 6c. Decrement BranchStock for THIS branch ---
         ct = _content_type_for(product)
-        branch_stock, _ = BranchStock.objects.get_or_create(
-            company=data.company,
-            branch=data.branch,
-            content_type=ct,
-            object_id=product.id,
-            defaults={'quantity_in_stock': 0},
+        branch_stock = (
+            BranchStock.objects.select_for_update()
+            .filter(
+                company=data.company,
+                branch=data.branch,
+                content_type=ct,
+                object_id=product.id,
+            )
+            .first()
         )
-        branch_stock.quantity_in_stock = max(0, branch_stock.quantity_in_stock - line.quantity)
-        branch_stock.save()
+        if not branch_stock:
+            # First sale for this product in this branch — create the row
+            # with a quantity of 0 (then the check below will catch
+            # underflow if the caller didn't give us branch stock to sell).
+            branch_stock = BranchStock.objects.create(
+                company=data.company,
+                branch=data.branch,
+                content_type=ct,
+                object_id=product.id,
+                quantity_in_stock=0,
+            )
+            if line.quantity > 0:
+                raise SaleCreationError(
+                    f'No BranchStock row for "{product.name}" at '
+                    f'"{data.branch.name}". Create the stock record first.'
+                )
 
+        if branch_stock.quantity_in_stock < line.quantity:
+            raise SaleCreationError(
+                f'Branch "{data.branch.name}" has only '
+                f'{branch_stock.quantity_in_stock} of "{product.name}" '
+                f'(needed {line.quantity}).'
+            )
+        branch_stock.quantity_in_stock -= line.quantity
+        branch_stock.save(update_fields=['quantity_in_stock'])
+
+        # --- 6d. COGS snapshot ---
         unit_cost, line_cogs = _snapshot_cogs(product, line.unit_price, line.quantity)
 
+        # --- 6e. SaleItem ---
         SaleItem.objects.create(
             sale=sale,
             content_type=ct,
@@ -315,6 +380,7 @@ def create_sale(data: SaleInput) -> Sale:
         )
         running_cogs += line_cogs
 
+        # --- 6f. StockMovement audit row ---
         record_stock_movement(
             product=product,
             movement_type='sale',
@@ -329,6 +395,27 @@ def create_sale(data: SaleInput) -> Sale:
             performed_by=data.user,
         )
 
+    # --- 7. Write cogs_amount WITHOUT triggering post_save ---
+    # `sale.save(update_fields=['cogs_amount'])` would fire
+    # sale_post_save_handler → update_cogs_from_sale → which can
+    # overwrite stock values we just decremented above. Use
+    # QuerySet.update() instead: it writes the column directly,
+    # bypassing model.save() and therefore bypassing the signal.
     sale.cogs_amount = running_cogs
-    sale.save(update_fields=['cogs_amount'])
+    Sale.objects.filter(pk=sale.pk).update(cogs_amount=running_cogs)
+    sale.refresh_from_db(fields=['cogs_amount'])
+
+    # --- 8. Credit COGS exactly once, now that items exist ---
+    # The Sale post_save signal fires BEFORE SaleItems are created,
+    # so it can't do this. Do it explicitly here, after everything
+    # else is committed.
+    if sale.payment_status == 'paid' and not sale.cogs_transactions.exists():
+        try:
+            from apps.epa_shop.finance_views import update_cogs_from_sale
+            update_cogs_from_sale(sale)
+        except Exception:
+            # COGS accounting should not fail an otherwise-complete sale.
+            import traceback
+            traceback.print_exc()
+
     return sale
