@@ -441,9 +441,9 @@ SOCIALACCOUNT_STORE_TOKENS = False
 
 
 
-WEBAUTHN_RP_ID  = 'localhost'          # production: 'fieldmax.localhost'
+WEBAUTHN_RP_ID = None 
 WEBAUTHN_RP_NAME = 'RS AFRICA'
-WEBAUTHN_ORIGIN = 'http://localhost:8000'   # must match the origin the browser is on
+WEBAUTHN_ORIGIN = None
 
 
 # ============================================
@@ -557,15 +557,18 @@ LOGOUT_REDIRECT_URL = '/accounts/login/'
 # ============================================
 # SECURITY (Production)
 # ============================================
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
 if not DEBUG and (ON_RENDER or ON_VERCEL):
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SECURE_HSTS_SECONDS = 31536000
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
 
+
+    
 # ============================================
 # EMAIL
 # ============================================

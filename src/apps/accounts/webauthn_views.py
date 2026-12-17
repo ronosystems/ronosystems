@@ -7,13 +7,11 @@ Uses the `webauthn` Python package:
     pip install webauthn
 """
 import json
-import secrets
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_POST
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_POST, require_GET
 from webauthn import (
     generate_registration_options,
     verify_registration_response,
@@ -32,9 +30,29 @@ from webauthn.helpers.structs import (
 from .models import WebAuthnCredential
 
 
-RP_ID   = getattr(settings, 'WEBAUTHN_RP_ID', 'localhost')
-RP_NAME = getattr(settings, 'WEBAUTHN_RP_NAME', 'RA AFRICA')
-ORIGIN  = getattr(settings, 'WEBAUTHN_ORIGIN', 'http://localhost:8000')
+def _get_rp_id(request):
+    """Resolve the WebAuthn Relying Party ID from the current tenant host."""
+    host = request.get_host().split(':')[0].lower()
+    return host
+
+
+def _get_rp_name(request):
+    """Resolve the display name (company name if present, else default)."""
+    try:
+        company = getattr(request, 'company', None)
+        if company and getattr(company, 'display_name', None):
+            return company.display_name
+        if company and getattr(company, 'name', None):
+            return company.name
+    except Exception:
+        pass
+    return getattr(settings, 'WEBAUTHN_RP_NAME', 'RS AFRICA')
+
+
+def _get_origin(request):
+    """Resolve the exact browser origin (protocol + host + port)."""
+    scheme = 'https' if request.is_secure() else 'http'
+    return f"{scheme}://{request.get_host()}"
 
 
 # ---------------------------------------------------------------------------
@@ -46,18 +64,18 @@ ORIGIN  = getattr(settings, 'WEBAUTHN_ORIGIN', 'http://localhost:8000')
 def webauthn_register_begin(request):
     """Returns creation options for the browser's navigator.credentials.create()."""
     user = request.user
-    # Stable opaque user handle — never send the raw DB id.
-    user_handle = bytes_to_base64url(str(user.id).encode())
+    rp_id = _get_rp_id(request)
+    rp_name = _get_rp_name(request)
 
     existing = WebAuthnCredential.objects.filter(user=user)
-    exclude   = [
+    exclude = [
         PublicKeyCredentialDescriptor(id=base64url_to_bytes(c.credential_id))
         for c in existing
     ]
 
     options = generate_registration_options(
-        rp_id=RP_ID,
-        rp_name=RP_NAME,
+        rp_id=rp_id,
+        rp_name=rp_name,
         user_id=str(user.id).encode(),
         user_name=user.username or user.email or f'user-{user.id}',
         user_display_name=user.get_full_name() or user.username,
@@ -69,6 +87,8 @@ def webauthn_register_begin(request):
     )
 
     request.session['webauthn_reg_challenge'] = bytes_to_base64url(options.challenge)
+    request.session['webauthn_reg_rp_id'] = rp_id
+    request.session['webauthn_reg_origin'] = _get_origin(request)
     return JsonResponse({'options': json.loads(options_to_json(options))})
 
 
@@ -86,11 +106,14 @@ def webauthn_register_finish(request):
         if not challenge_b64:
             return JsonResponse({'success': False, 'error': 'No challenge in session'}, status=400)
 
+        expected_rp_id = request.session.pop('webauthn_reg_rp_id', None) or _get_rp_id(request)
+        expected_origin = request.session.pop('webauthn_reg_origin', None) or _get_origin(request)
+
         verification = verify_registration_response(
             credential=cred,
             expected_challenge=base64url_to_bytes(challenge_b64),
-            expected_rp_id=RP_ID,
-            expected_origin=ORIGIN,
+            expected_rp_id=expected_rp_id,
+            expected_origin=expected_origin,
         )
 
         WebAuthnCredential.objects.update_or_create(
@@ -107,7 +130,8 @@ def webauthn_register_finish(request):
         )
         return JsonResponse({'success': True})
     except Exception as e:
-        import traceback; traceback.print_exc()
+        import traceback
+        traceback.print_exc()
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
 
 
@@ -124,8 +148,6 @@ def webauthn_login_begin(request):
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
 
-    # The lock screen is shown to a logged-in Django user (session exists),
-    # so we can use request.user. If not, ask the caller to send user_id.
     user = request.user if request.user.is_authenticated else None
     if not user:
         user_id = payload.get('user_id')
@@ -148,13 +170,16 @@ def webauthn_login_begin(request):
         for c in creds
     ]
 
+    rp_id = _get_rp_id(request)
     options = generate_authentication_options(
-        rp_id=RP_ID,
+        rp_id=rp_id,
         allow_credentials=allow,
         user_verification=UserVerificationRequirement.REQUIRED,
     )
 
     request.session['webauthn_login_challenge'] = bytes_to_base64url(options.challenge)
+    request.session['webauthn_login_rp_id'] = rp_id
+    request.session['webauthn_login_origin'] = _get_origin(request)
     return JsonResponse({'options': json.loads(options_to_json(options))})
 
 
@@ -172,32 +197,34 @@ def webauthn_login_finish(request):
         if not challenge_b64:
             return JsonResponse({'success': False, 'error': 'No challenge in session'}, status=400)
 
+        expected_rp_id = request.session.pop('webauthn_login_rp_id', None) or _get_rp_id(request)
+        expected_origin = request.session.pop('webauthn_login_origin', None) or _get_origin(request)
+
         cred_id = cred.get('id')
-        stored  = WebAuthnCredential.objects.filter(credential_id=cred_id).first()
+        stored = WebAuthnCredential.objects.filter(credential_id=cred_id).first()
         if not stored:
             return JsonResponse({'success': False, 'error': 'Unknown credential'}, status=404)
 
         verification = verify_authentication_response(
             credential=cred,
             expected_challenge=base64url_to_bytes(challenge_b64),
-            expected_rp_id=RP_ID,
-            expected_origin=ORIGIN,
+            expected_rp_id=expected_rp_id,
+            expected_origin=expected_origin,
             credential_public_key=base64url_to_bytes(stored.public_key),
             credential_current_sign_count=stored.sign_count,
         )
 
-        # Update the counter (protects against cloned authenticators)
         stored.sign_count = verification.new_sign_count
         stored.save(update_fields=['sign_count'])
 
-        # Mark the dashboard session as unlocked — same flag the PIN flow uses.
         request.session['dashboard_unlocked'] = True
         request.session.modified = True
         request.session.save()
 
         return JsonResponse({'success': True})
     except Exception as e:
-        import traceback; traceback.print_exc()
+        import traceback
+        traceback.print_exc()
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
 
 
