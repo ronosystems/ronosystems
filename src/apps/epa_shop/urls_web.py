@@ -32,6 +32,8 @@ urlpatterns = [
     # ✅ The PIN API routes for the inline lock screen
     path('dashboard/set-pin/action/', dashboard_views.set_dashboard_pin_action, name='set_dashboard_pin_action'),
     path('dashboard/unlock/action/', dashboard_views.dashboard_unlock_action, name='dashboard_unlock_action'),
+    path('dashboard/clear-pin/action/', dashboard_views.dashboard_clear_pin_action, name='dashboard_clear_pin_action'),
+    
 
     path('inventory/', inventory_views.inventory_list, name='epa-inventory'),
     path('inventory/low-stock/', inventory_views.low_stock, name='epa-low-stock'),

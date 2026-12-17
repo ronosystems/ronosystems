@@ -238,3 +238,12 @@ def webauthn_status(request):
         'has_credentials': has_creds,
         'is_unlocked': is_unlocked,
     })
+
+
+
+@login_required
+@require_POST
+def webauthn_remove(request):
+    from .models import WebAuthnCredential
+    WebAuthnCredential.objects.filter(user=request.user).delete()
+    return JsonResponse({'success': True})

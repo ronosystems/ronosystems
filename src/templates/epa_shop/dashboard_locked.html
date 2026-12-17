@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Dashboard Locked</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        html, body {
+            margin: 0;
+            padding: 0;
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        #lockWrap {
+            position: fixed;
+            inset: 0;
+            background: transparent;
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            display: flex;
+        }
+
+        #lockBg {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            {% if login_background_url %}
+                background: url('{{ login_background_url }}') center center / cover no-repeat;
+            {% else %}
+                background: linear-gradient(135deg, #e8f2f7 0%, #d5e6ef 100%);
+            {% endif %}
+        }
+        #lockTint {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            background: linear-gradient(135deg, rgba(240,244,247,0.2) 0%, rgba(240,244,247,0.4) 100%);
+        }
+
+        /* Centering wrapper: margin:auto inside flex centers on both axes and allows scroll if needed */
+        #lockCenter {
+            position: relative;
+            z-index: 2;
+            margin: auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            width: 100%;
+        }
+
+        #lockCard {
+            display: flex;
+            width: 100%;
+            max-width: 860px;
+            background: rgba(255,255,255,0.96);
+            border: 1px solid rgba(255,255,255,0.5);
+            box-shadow: 0 16px 40px rgba(0,0,0,0.18), 0 4px 12px rgba(0,0,0,0.08);
+            overflow: hidden;
+            border-radius: 14px;
+        }
+
+        #lockLeft {
+            flex: 1;
+            background: linear-gradient(160deg, #2d5f7c 0%, #1e4e6d 100%);
+            color: #ffffff;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 36px 24px;
+            text-align: center;
+            position: relative;
+            z-index: 1;
+            border-top-right-radius: 55% 100%;
+            border-bottom-right-radius: 55% 100%;
+        }
+        #lockLogo {
+            width: 76px;
+            height: 76px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 16px;
+            background: #ffffff;
+            border-radius: 14px;
+            padding: 8px;
+            box-shadow: 0 6px 18px rgba(0,0,0,0.15);
+        }
+        #lockLogo img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+        #lockLeft h1 {
+            font-size: clamp(1.5rem, 3vw, 2rem);
+            font-weight: 800;
+            margin: 0 0 6px 0;
+            line-height: 1.15;
+        }
+        #lockLeft p {
+            font-size: clamp(0.8rem, 1.8vw, 0.95rem);
+            font-weight: 400;
+            opacity: 0.95;
+            margin: 0 0 20px 0;
+        }
+        #lockLeft .pin-badge {
+            display: inline-block;
+            padding: 10px 34px;
+            border: 2px solid #ffffff;
+            border-radius: 50px;
+            color: #ffffff;
+            font-weight: 700;
+            font-size: 0.85rem;
+            background: transparent;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        #lockRight {
+            flex: 1;
+            padding: 34px 34px 22px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            background: #ffffff;
+            position: relative;
+            min-width: 0;
+        }
+        #lockScreenTitle {
+            font-size: clamp(1.3rem, 2.6vw, 1.85rem);
+            font-weight: 800;
+            color: #1e4e6d;
+            text-align: center;
+            margin: 0 0 18px 0;
+            line-height: 1.2;
+        }
+
+        #globalLockError {
+            display: none;
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+            padding: 8px 12px;
+            border-radius: 10px;
+            margin-bottom: 12px;
+            font-size: 0.8rem;
+            text-align: center;
+        }
+
+        .pin-circles {
+            display: flex;
+            justify-content: center;
+            gap: 14px;
+            margin-bottom: 16px;
+        }
+        .pin-circle {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            border: 2px solid #1e4e6d;
+            background: transparent;
+            transition: background 0.15s ease;
+        }
+        .pin-circle.filled { background: #1e4e6d; }
+
+        #lockScreenHint {
+            text-align: center;
+            color: #6b7280;
+            font-size: 0.8rem;
+            margin: -6px 0 16px 0;
+            font-weight: 600;
+            letter-spacing: 0.4px;
+        }
+
+        .pin-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            margin-bottom: 14px;
+        }
+        .pin-key {
+            padding: 12px 8px;
+            border: 2px solid #1e4e6d;
+            border-radius: 10px;
+            background: #ffffff;
+            color: #1e4e6d;
+            font-weight: 700;
+            font-size: 1.1rem;
+            cursor: pointer;
+            transition: all 0.12s ease;
+            min-height: 46px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            user-select: none;
+        }
+        .pin-key:active {
+            background: #1e4e6d;
+            color: #ffffff;
+            transform: scale(0.97);
+        }
+        .pin-key:hover { background: #1e4e6d; color: #ffffff; }
+
+        #globalUnlockSubmitBtn {
+            width: 100%;
+            padding: 12px;
+            border: none;
+            border-radius: 50px;
+            background: linear-gradient(90deg, #1e4e6d 0%, #2d5f7c 100%);
+            color: #ffffff;
+            font-weight: 700;
+            font-size: 0.95rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            min-height: 46px;
+        }
+        #globalUnlockSubmitBtn:disabled { opacity: 0.7; cursor: not-allowed; }
+
+        #globalFingerprintBtn,
+        #globalEnrolFingerprintBtn {
+            width: 100%;
+            padding: 10px;
+            margin-top: 8px;
+            border-radius: 50px;
+            font-weight: 700;
+            font-size: 0.85rem;
+            cursor: pointer;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        #globalFingerprintBtn {
+            border: 2px solid #1e4e6d;
+            background: #ffffff;
+            color: #1e4e6d;
+        }
+        #globalEnrolFingerprintBtn {
+            padding: 9px;
+            border: 2px dashed #6c757d;
+            background: transparent;
+            color: #6c757d;
+            font-weight: 600;
+            font-size: 0.78rem;
+        }
+
+        /* ---------- MOBILE / TABLET ---------- */
+        @media (max-width: 760px) {
+            #lockCenter {
+                padding: 10px;
+            }
+            #lockCard {
+                flex-direction: column;
+                max-width: 420px;
+                width: 100%;
+                border-radius: 12px;
+            }
+            #lockLeft {
+                border-top-right-radius: 0;
+                border-bottom-right-radius: 0;
+                border-bottom-left-radius: 40px 100%;
+                border-bottom-right-radius: 40px 100%;
+                padding: 18px 16px 16px;
+                flex: none;
+            }
+            #lockLogo {
+                width: 56px;
+                height: 56px;
+                margin-bottom: 10px;
+                border-radius: 12px;
+            }
+            #lockLogo i { font-size: 1.4rem !important; }
+            #lockLeft h1 {
+                font-size: 1.35rem;
+                margin-bottom: 2px;
+            }
+            #lockLeft p {
+                font-size: 0.8rem;
+                margin-bottom: 12px;
+            }
+            #lockLeft .pin-badge {
+                padding: 7px 24px;
+                font-size: 0.72rem;
+            }
+            #lockRight {
+                padding: 18px 16px 16px;
+                justify-content: flex-start;
+                flex: none;
+            }
+            #lockScreenTitle {
+                font-size: 1.25rem;
+                margin-bottom: 12px;
+            }
+            .pin-circles {
+                gap: 12px;
+                margin-bottom: 12px;
+            }
+            .pin-circle {
+                width: 14px;
+                height: 14px;
+            }
+            #lockScreenHint {
+                font-size: 0.75rem;
+                margin: -4px 0 12px 0;
+            }
+            .pin-grid {
+                gap: 6px;
+                margin-bottom: 10px;
+            }
+            .pin-key {
+                padding: 10px 6px;
+                font-size: 1.05rem;
+                min-height: 44px;
+                border-radius: 8px;
+            }
+            #globalUnlockSubmitBtn {
+                padding: 11px;
+                font-size: 0.9rem;
+                min-height: 44px;
+            }
+            #globalFingerprintBtn,
+            #globalEnrolFingerprintBtn {
+                padding: 9px;
+                font-size: 0.78rem;
+                margin-top: 6px;
+            }
+        }
+
+        /* Extra small phones */
+        @media (max-width: 380px) {
+            #lockCenter { padding: 6px; }
+            #lockLeft { padding: 14px 12px 12px; }
+            #lockLeft h1 { font-size: 1.2rem; }
+            #lockRight { padding: 14px 12px 12px; }
+            #lockScreenTitle { font-size: 1.15rem; margin-bottom: 10px; }
+            .pin-key { min-height: 40px; font-size: 1rem; }
+            .pin-grid { gap: 5px; }
+        }
+    </style>
+</head>
+<body>
+<div id="lockWrap">
+    <div id="lockBg"></div>
+    <div id="lockTint"></div>
+    <div id="lockCenter">
+        <div id="lockCard">
+            <div id="lockLeft">
+                <div id="lockLogo">
+                    {% if site_logo_url %}
+                        <img src="{{ site_logo_url }}" alt="Logo">
+                    {% else %}
+                        <i class="fas fa-shield-alt" style="font-size: 2.2rem; color: #1e4e6d;"></i>
+                    {% endif %}
+                </div>
+                <h1>Secure Access</h1>
+                <p>{{ current_company.name|default:"Manager Access" }}</p>
+                <div class="pin-badge">PIN REQUIRED</div>
+            </div>
+
+            <div id="lockRight">
+                <h2 id="lockScreenTitle">Unlock Dashboard</h2>
+                <div id="globalLockError"></div>
+
+                <form onsubmit="event.preventDefault(); submitGlobalUnlock();">
+                    <div class="pin-circles">
+                        <div id="pinCircle0" class="pin-circle"></div>
+                        <div id="pinCircle1" class="pin-circle"></div>
+                        <div id="pinCircle2" class="pin-circle"></div>
+                        <div id="pinCircle3" class="pin-circle"></div>
+                    </div>
+                    <p id="lockScreenHint">Enter Manager PIN</p>
+
+                    <div class="pin-grid">
+                        <button type="button" onclick="globalPinKey('1')" class="pin-key">1</button>
+                        <button type="button" onclick="globalPinKey('2')" class="pin-key">2</button>
+                        <button type="button" onclick="globalPinKey('3')" class="pin-key">3</button>
+                        <button type="button" onclick="globalPinKey('4')" class="pin-key">4</button>
+                        <button type="button" onclick="globalPinKey('5')" class="pin-key">5</button>
+                        <button type="button" onclick="globalPinKey('6')" class="pin-key">6</button>
+                        <button type="button" onclick="globalPinKey('7')" class="pin-key">7</button>
+                        <button type="button" onclick="globalPinKey('8')" class="pin-key">8</button>
+                        <button type="button" onclick="globalPinKey('9')" class="pin-key">9</button>
+                        <button type="button" onclick="globalPinClear()" class="pin-key">C</button>
+                        <button type="button" onclick="globalPinKey('0')" class="pin-key">0</button>
+                        <button type="button" onclick="globalPinBackspace()" class="pin-key">⌫</button>
+                    </div>
+
+                    <button type="submit" id="globalUnlockSubmitBtn">
+                        <i class="fas fa-unlock"></i> UNLOCK
+                    </button>
+
+                    <button type="button" id="globalFingerprintBtn">
+                        <i class="fas fa-fingerprint"></i> UNLOCK WITH FINGERPRINT
+                    </button>
+
+                    <button type="button" id="globalEnrolFingerprintBtn">
+                        <i class="fas fa-plus-circle"></i> ENROL FINGERPRINT FOR THIS DEVICE
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let globalPin = '';
+const PIN_LENGTH = 4;
+const hasPin = {% if has_pin %}true{% else %}false{% endif %};
+
+function updatePinCircles() {
+    for (let i = 0; i < PIN_LENGTH; i++) {
+        const c = document.getElementById('pinCircle' + i);
+        if (!c) continue;
+        if (i < globalPin.length) c.classList.add('filled');
+        else c.classList.remove('filled');
+    }
+}
+function globalPinKey(num) {
+    if (globalPin.length < PIN_LENGTH) {
+        globalPin += num;
+        updatePinCircles();
+        if (globalPin.length === PIN_LENGTH) {
+            setTimeout(() => submitGlobalUnlock(), 250);
+        }
+    }
+}
+function globalPinClear() { globalPin = ''; updatePinCircles(); }
+function globalPinBackspace() { globalPin = globalPin.slice(0, -1); updatePinCircles(); }
+
+let isSubmitting = false;
+
+async function submitGlobalUnlock() {
+    if (isSubmitting) return;
+    const err = document.getElementById('globalLockError');
+    const submitBtn = document.getElementById('globalUnlockSubmitBtn');
+
+    if (globalPin.length !== PIN_LENGTH) {
+        err.textContent = 'Please enter your 4-digit PIN.';
+        err.style.display = 'block';
+        return;
+    }
+
+    err.style.display = 'none';
+    isSubmitting = true;
+    submitBtn.disabled = true;
+    submitBtn.style.opacity = '0.7';
+    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> UNLOCKING...';
+
+    const url = hasPin
+        ? "{% url 'epa_shop:dashboard_unlock_action' %}"
+        : "{% url 'epa_shop:set_dashboard_pin_action' %}";
+
+    try {
+        const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRFToken': document.cookie.match(/csrftoken=([^;]+)/)?.[1] || '',
+            },
+            body: JSON.stringify({ pin: globalPin }),
+            credentials: 'same-origin',
+        });
+        const data = await res.json();
+
+        if (data.success) {
+            window.location.reload();
+        } else {
+            err.textContent = data.error || 'Invalid PIN. Try again.';
+            err.style.display = 'block';
+            globalPinClear();
+            isSubmitting = false;
+            submitBtn.disabled = false;
+            submitBtn.style.opacity = '1';
+            submitBtn.innerHTML = '<i class="fas fa-unlock"></i> UNLOCK';
+        }
+    } catch (e) {
+        err.textContent = 'Connection error. Try again.';
+        err.style.display = 'block';
+        globalPinClear();
+        isSubmitting = false;
+        submitBtn.disabled = false;
+        submitBtn.style.opacity = '1';
+        submitBtn.innerHTML = '<i class="fas fa-unlock"></i> UNLOCK';
+    }
+}
+
+if (!hasPin) {
+    document.getElementById('lockScreenTitle').textContent = 'Set Your PIN';
+    document.getElementById('lockScreenHint').textContent = 'Choose a secure 4-digit PIN';
+}
+
+updatePinCircles();
+</script>
+
+<script>
+(function () {
+    const fpBtn    = document.getElementById('globalFingerprintBtn');
+    const enrolBtn = document.getElementById('globalEnrolFingerprintBtn');
+    const errEl    = document.getElementById('globalLockError');
+
+    if (!fpBtn || !enrolBtn) return;
+    if (!window.PublicKeyCredential || !navigator.credentials) return;
+
+    const csrf = () => document.cookie.match(/csrftoken=([^;]+)/)?.[1] || '';
+    function b64urlToBuf(str) {
+        str = str.replace(/-/g, '+').replace(/_/g, '/');
+        const pad = str.length % 4;
+        if (pad) str += '===='.slice(0, 4 - pad);
+        const bin = atob(str);
+        const buf = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+        return buf.buffer;
+    }
+    function bufToB64url(buf) {
+        const bytes = new Uint8Array(buf);
+        let bin = '';
+        for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    }
+
+    (async () => {
+        try {
+            if (!PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) return;
+            const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+            if (!available) return;
+
+            const res = await fetch('/accounts/webauthn/status/', { credentials: 'same-origin' });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data.has_credentials) {
+                fpBtn.style.display = 'flex';
+            } else {
+                enrolBtn.style.display = 'flex';
+            }
+        } catch (e) { console.warn('[WebAuthn] probe failed:', e); }
+    })();
+
+    enrolBtn.addEventListener('click', async () => {
+        enrolBtn.disabled = true;
+        enrolBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Preparing…';
+        try {
+            const r1 = await fetch('/accounts/webauthn/register/begin/', {
+                method: 'POST', headers: { 'X-CSRFToken': csrf() }, credentials: 'same-origin',
+            });
+            const d1 = await r1.json();
+            if (!r1.ok) throw new Error(d1.error || 'Could not start enrolment');
+
+            const opts = d1.options;
+            opts.challenge = b64urlToBuf(opts.challenge);
+            if (opts.user && opts.user.id) opts.user.id = b64urlToBuf(opts.user.id);
+            if (opts.excludeCredentials) {
+                opts.excludeCredentials = opts.excludeCredentials.map(c => ({ ...c, id: b64urlToBuf(c.id) }));
+            }
+
+            const credential = await navigator.credentials.create({ publicKey: opts });
+            const payload = {
+                credential: {
+                    id: credential.id,
+                    rawId: bufToB64url(credential.rawId),
+                    type: credential.type,
+                    response: {
+                        attestationObject: bufToB64url(credential.response.attestationObject),
+                        clientDataJSON:   bufToB64url(credential.response.clientDataJSON),
+                        transports: credential.response.getTransports ? credential.response.getTransports() : [],
+                    },
+                },
+                label: 'This device',
+            };
+
+            const r2 = await fetch('/accounts/webauthn/register/finish/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+                credentials: 'same-origin',
+                body: JSON.stringify(payload),
+            });
+            const d2 = await r2.json();
+            if (!d2.success) throw new Error(d2.error || 'Enrolment failed');
+
+            enrolBtn.innerHTML = '<i class="fas fa-check"></i> Fingerprint enrolled';
+            enrolBtn.style.color = '#155724';
+            enrolBtn.style.borderColor = '#155724';
+            setTimeout(() => {
+                enrolBtn.style.display = 'none';
+                fpBtn.style.display = 'flex';
+            }, 1500);
+        } catch (e) {
+            console.error('[WebAuthn] enrol error:', e);
+            enrolBtn.disabled = false;
+            enrolBtn.innerHTML = '<i class="fas fa-plus-circle"></i> ENROL FINGERPRINT FOR THIS DEVICE';
+            if (errEl) { errEl.textContent = e.message || 'Fingerprint enrolment failed.'; errEl.style.display = 'block'; }
+        }
+    });
+
+    fpBtn.addEventListener('click', async () => {
+        fpBtn.disabled = true;
+        fpBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Verifying…';
+        if (errEl) errEl.style.display = 'none';
+        try {
+            const r1 = await fetch('/accounts/webauthn/login/begin/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+                credentials: 'same-origin',
+                body: '{}',
+            });
+            const d1 = await r1.json();
+            if (!r1.ok) throw new Error(d1.error || 'Could not start fingerprint unlock');
+
+            const opts = d1.options;
+            opts.challenge = b64urlToBuf(opts.challenge);
+            if (opts.allowCredentials) {
+                opts.allowCredentials = opts.allowCredentials.map(c => ({ ...c, id: b64urlToBuf(c.id) }));
+            }
+
+            const assertion = await navigator.credentials.get({ publicKey: opts });
+            const payload = {
+                credential: {
+                    id: assertion.id,
+                    rawId: bufToB64url(assertion.rawId),
+                    type: assertion.type,
+                    response: {
+                        authenticatorData: bufToB64url(assertion.response.authenticatorData),
+                        clientDataJSON:   bufToB64url(assertion.response.clientDataJSON),
+                        signature:         bufToB64url(assertion.response.signature),
+                        userHandle: assertion.response.userHandle
+                            ? bufToB64url(assertion.response.userHandle) : null,
+                    },
+                },
+            };
+
+            const r2 = await fetch('/accounts/webauthn/login/finish/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+                credentials: 'same-origin',
+                body: JSON.stringify(payload),
+            });
+            const d2 = await r2.json();
+            if (!d2.success) throw new Error(d2.error || 'Fingerprint rejected');
+
+            window.location.reload();
+        } catch (e) {
+            console.error('[WebAuthn] unlock error:', e);
+            fpBtn.disabled = false;
+            fpBtn.innerHTML = '<i class="fas fa-fingerprint"></i> UNLOCK WITH FINGERPRINT';
+            if (errEl) { errEl.textContent = e.message || 'Fingerprint unlock failed. Use PIN.'; errEl.style.display = 'block'; }
+        }
+    });
+})();
+</script>
+</body>
+</html>

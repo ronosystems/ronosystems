@@ -1,23 +1,21 @@
-from django.shortcuts import redirect
+# apps/epa_shop/middleware.py
 from django.http import JsonResponse
 
 
 class EpaShopPinGuardMiddleware:
     """
-    Guards /epa_shop/dashboard/ so admin roles must have a dashboard PIN
-    and an unlocked session to read dashboard data.
+    Guards the EPA dashboard with a 4-digit PIN.
 
-    - Static/media/API/PIN endpoints/POS are exempt.
-    - HTML page requests are allowed through while locked so the
-      Dashboard Lock Screen overlay can render.
-    - JSON/AJAX requests are blocked with 401/403 until unlocked.
-    - Does NOT bounce users back to POS lock screen; the Dashboard
-      Lock Screen handles the PIN prompt.
+    - Locks the dashboard session when navigating to /epa_shop/dashboard/
+      (or /dashboard/ if it routes to EPA).
+    - Skips the entry-lock once after a successful unlock (just_unlocked).
+    - Blocks JSON/AJAX calls to the EPA dashboard while locked.
+    - Lets HTML through so dashboard_locked.html can render.
+    - Exempts PIN endpoints, static/media/API, and POS.
     """
 
-    DASHBOARD_PREFIXES = (
-        '/epa_shop/dashboard/',
-    )
+    DASHBOARD_PREFIXES = ('/epa_shop/dashboard/',)
+    ENTRY_LOCK_PATHS = ('/dashboard/', '/epa_shop/dashboard/')
 
     EXEMPT_PREFIXES = (
         '/static/',
@@ -25,6 +23,7 @@ class EpaShopPinGuardMiddleware:
         '/api/',
         '/epa_shop/dashboard/set-pin/action/',
         '/epa_shop/dashboard/unlock/action/',
+        '/epa_shop/dashboard/lock/action/',
         '/epa_shop/pos/',
     )
 
@@ -39,34 +38,22 @@ class EpaShopPinGuardMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
-    def _is_dashboard(self, path: str) -> bool:
+    def _is_dashboard(self, path):
         return any(path.startswith(p) for p in self.DASHBOARD_PREFIXES)
 
-    def _is_exempt(self, path: str) -> bool:
+    def _is_exempt(self, path):
         return any(path.startswith(p) for p in self.EXEMPT_PREFIXES)
 
-    def _wants_json(self, request) -> bool:
+    def _is_entry_path(self, path):
+        return any(path.startswith(p) for p in self.ENTRY_LOCK_PATHS)
+
+    def _wants_json(self, request):
         if request.headers.get('x-requested-with') == 'XMLHttpRequest':
             return True
         accept = request.headers.get('accept', '') or ''
         return 'application/json' in accept
 
-    def __call__(self, request):
-        path = request.path_info or ''
-
-        # Only guard EPA dashboard
-        if not self._is_dashboard(path):
-            return self.get_response(request)
-
-        # Always allow static/media/API/PIN endpoints/POS
-        if self._is_exempt(path):
-            return self.get_response(request)
-
-        # Unauthenticated: let Django's login flow handle it
-        if not request.user.is_authenticated:
-            return self.get_response(request)
-
-        # Resolve effective role (membership overrides stale user.role)
+    def _effective_role(self, request):
         role = getattr(request.user, 'role', '') or ''
         try:
             from apps.companies.context_processors import _get_effective_company
@@ -79,18 +66,36 @@ class EpaShopPinGuardMiddleware:
                     role = m.role
         except Exception:
             pass
+        return role
 
-        # If user is in POS mode (pos_company_id) and has NOT unlocked POS cashier,
-        # do NOT send them back to POS lock screen. Let the Dashboard Lock Screen
-        # handle it instead.
-        # (The dashboard view itself will check dashboard PIN and show the lock screen.)
+    def __call__(self, request):
+        path = request.path_info or ''
 
-        if role in self.ADMIN_ROLES:
+        # 1. Exempt paths (PIN endpoints, static, media, API, POS)
+        if self._is_exempt(path):
+            return self.get_response(request)
+
+        # 2. Unauthenticated — let login flow handle it
+        if not request.user.is_authenticated:
+            return self.get_response(request)
+
+        role = self._effective_role(request)
+
+        # 3. Entry-lock on /dashboard/ or /epa_shop/dashboard/
+        if role in self.ADMIN_ROLES and self._is_entry_path(path):
+            if request.session.pop('just_unlocked', False):
+                # First load right after unlock — skip entry-lock
+                request.session.modified = True
+            else:
+                request.session['dashboard_unlocked'] = False
+                request.session.modified = True
+
+        # 4. Block JSON/AJAX to EPA dashboard while locked
+        if self._is_dashboard(path) and role in self.ADMIN_ROLES:
             has_pin = bool(getattr(request.user, 'dashboard_pin', None))
             unlocked = bool(request.session.get('dashboard_unlocked', False))
 
             if not has_pin or not unlocked:
-                # Block data/AJAX calls
                 if self._wants_json(request):
                     return JsonResponse(
                         {
@@ -101,7 +106,7 @@ class EpaShopPinGuardMiddleware:
                         },
                         status=403 if not has_pin else 401,
                     )
-                # Allow HTML page so the Dashboard Lock Screen shows
+                # HTML falls through to the view gate
                 return self.get_response(request)
 
         return self.get_response(request)

@@ -161,6 +161,7 @@ urlpatterns = [
     path('webauthn/login/begin/',     webauthn_views.webauthn_login_begin,     name='webauthn-login-begin'),
     path('webauthn/login/finish/',    webauthn_views.webauthn_login_finish,    name='webauthn-login-finish'),
     path('webauthn/status/',          webauthn_views.webauthn_status,          name='webauthn-status'),
+    path('webauthn/remove/',          webauthn_views.webauthn_remove,          name='webauthn_remove'),
 
 
 

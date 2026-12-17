@@ -1,5 +1,6 @@
+# apps/epa_shop/dashboard_views.py
 import json
-import time
+import logging
 from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
@@ -14,9 +15,17 @@ from django.views.decorators.http import require_POST, require_GET
 from .models import Electronic, Phone, Accessory, Sale, Unit, SaleItem, Owner
 from apps.companies.models import Company
 
-# ============================================
-# SUPPORT MODE HELPER
-# ============================================
+logger = logging.getLogger(__name__)
+
+DASHBOARD_LOCK_ROLES = {
+    'company_admin',
+    'super_admin',
+    'company_manager',
+    'stock_controller',
+    'company_owner',
+}
+
+
 def get_active_company(request):
     user = request.user
     membership = getattr(request, 'membership', None)
@@ -56,14 +65,13 @@ def get_active_company(request):
 
     return None, False
 
-# ============================================
-# CASH / M-PESA HELPER
-# ============================================
+
 def _payment_totals(qs):
     total_cash = 0
     total_mpesa = 0
     total_net = 0
-    if not qs.exists(): return 0, 0, 0
+    if not qs.exists():
+        return 0, 0, 0
     field_names = {f.name for f in Sale._meta.get_fields()}
     try:
         if 'cash_amount' in field_names and 'mpesa_amount' in field_names:
@@ -73,7 +81,10 @@ def _payment_totals(qs):
             total_net = agg['net'] or 0
         elif 'payment_method' in field_names:
             agg_cash = qs.filter(Q(payment_method__iexact='cash') | Q(payment_method__iexact='CASH')).aggregate(total=Sum('net_amount'))['total'] or 0
-            agg_mpesa = qs.filter(Q(payment_method__iexact='mpesa') | Q(payment_method__iexact='M-PESA') | Q(payment_method__iexact='m-pesa') | Q(payment_method__iexact='M-Pesa')).aggregate(total=Sum('net_amount'))['total'] or 0
+            agg_mpesa = qs.filter(
+                Q(payment_method__iexact='mpesa') | Q(payment_method__iexact='M-PESA') |
+                Q(payment_method__iexact='m-pesa') | Q(payment_method__iexact='M-Pesa')
+            ).aggregate(total=Sum('net_amount'))['total'] or 0
             agg_net = qs.aggregate(total=Sum('net_amount'))['total'] or 0
             total_cash = agg_cash
             total_mpesa = agg_mpesa
@@ -89,16 +100,8 @@ def _payment_totals(qs):
     return total_cash, total_mpesa, total_net
 
 
-
-
-# ============================================
-# EPA DASHBOARD (Main View)
-# ============================================
 @login_required
 def epa_dashboard(request):
-    # ------------------------------------------------------------
-    # 1. RESOLVE EFFECTIVE ROLE (membership overrides stale user.role)
-    # ------------------------------------------------------------
     effective_role = getattr(request.user, 'role', '')
 
     try:
@@ -113,18 +116,12 @@ def epa_dashboard(request):
     except Exception:
         pass
 
-    # ------------------------------------------------------------
-    # 2. ROLE GATES — cashiers & customers never see this dashboard
-    # ------------------------------------------------------------
     if effective_role == 'company_cashier':
         return redirect('epa_shop:epa-pos')
 
     if effective_role == 'customer':
         return redirect('customers:dashboard')
 
-    # ------------------------------------------------------------
-    # 3. RESOLVE ACTIVE COMPANY
-    # ------------------------------------------------------------
     company, is_viewing_company = get_active_company(request)
 
     if not is_viewing_company and request.user.is_authenticated and company:
@@ -135,7 +132,6 @@ def epa_dashboard(request):
             effective_role = m.role
             request.user.role = m.role
 
-    # Re-check cashier gate in case membership resolution just changed the role
     if effective_role == 'company_cashier' and not is_viewing_company:
         return redirect('epa_shop:epa-pos')
 
@@ -151,13 +147,27 @@ def epa_dashboard(request):
     if not is_viewing_company:
         if not company.business_type or 'epa' not in company.business_type.name.lower():
             messages.warning(request, 'Your company is not an EPA Shop.')
-            return redirect('/dashboard/')
+            return redirect('companies:company-list')
 
     user = request.user
 
-    # ============================================
-    # DASHBOARD DATA
-    # ============================================
+    # ------------------------------------------------------------
+    # EPA DASHBOARD LOCK GATE (only for this dashboard)
+    # ------------------------------------------------------------
+    if effective_role in DASHBOARD_LOCK_ROLES and not is_viewing_company:
+        has_pin = bool(getattr(user, 'dashboard_pin', None))
+        unlocked = bool(request.session.get('dashboard_unlocked', False))
+
+        if not has_pin or not unlocked:
+            return render(request, 'epa_shop/dashboard_locked.html', {
+                'has_pin': has_pin,
+                'user': user,
+                'company': company,
+                'current_company': company,
+                'login_background_url': getattr(company, 'login_background_url', None),
+                'site_logo_url': getattr(company, 'logo_url', None),
+            })
+
     if is_viewing_company and effective_role == 'super_admin':
         is_admin = True
         user_branch = None
@@ -194,9 +204,6 @@ def epa_dashboard(request):
     total_stock_items = total_phone_stock + total_electronic_stock + total_accessory_stock
     accessories_unit_count = total_accessory_stock
 
-    # ------------------------------------------------------------
-    # SALES SCOPE (role-aware)
-    # ------------------------------------------------------------
     sales = Sale.objects.filter(company=company)
     if not is_viewing_company:
         if effective_role == 'company_agent':
@@ -210,9 +217,6 @@ def epa_dashboard(request):
     total_sales = sales.count()
     total_revenue = sales.aggregate(total=Sum('net_amount'))['total'] or 0
 
-    # ------------------------------------------------------------
-    # REVENUE BY CATEGORY
-    # ------------------------------------------------------------
     phone_ct = ContentType.objects.get_for_model(Phone)
     electronic_ct = ContentType.objects.get_for_model(Electronic)
     accessory_ct = ContentType.objects.get_for_model(Accessory)
@@ -229,9 +233,6 @@ def epa_dashboard(request):
         sale__in=sales, content_type=accessory_ct
     ).aggregate(total=Sum('total_price'))['total'] or 0
 
-    # ------------------------------------------------------------
-    # PAYMENT TOTALS
-    # ------------------------------------------------------------
     total_cash, total_mpesa, total_net = _payment_totals(sales)
 
     if effective_role == 'company_agent' and not is_viewing_company:
@@ -239,9 +240,6 @@ def epa_dashboard(request):
     else:
         agent_cash, agent_mpesa, agent_net = total_cash, total_mpesa, total_net
 
-    # ------------------------------------------------------------
-    # DATE WINDOWS
-    # ------------------------------------------------------------
     today = timezone.localtime(timezone.now()).date()
 
     today_qs = sales.filter(sale_date__date=today)
@@ -282,9 +280,6 @@ def epa_dashboard(request):
     month_revenue = month_sales.aggregate(total=Sum('net_amount'))['total'] or 0
     month_cash, month_mpesa, _ = _payment_totals(month_sales)
 
-    # ------------------------------------------------------------
-    # LOW STOCK
-    # ------------------------------------------------------------
     low_stock_products = []
     for item in electronics.filter(total_quantity_in_stock__lte=5)[:5]:
         low_stock_products.append({
@@ -310,9 +305,6 @@ def epa_dashboard(request):
 
     recent_sales = sales.select_related('branch', 'sold_by').order_by('-sale_date')[:10]
 
-    # ------------------------------------------------------------
-    # AGENT UNITS
-    # ------------------------------------------------------------
     if effective_role == 'company_agent' and not is_viewing_company:
         owner = Owner.objects.filter(company=company, phone=user.phone).first()
         if owner:
@@ -329,9 +321,6 @@ def epa_dashboard(request):
         agent_available_units = 0
         agent_sold_units = 0
 
-    # ------------------------------------------------------------
-    # TOP PRODUCTS
-    # ------------------------------------------------------------
     top_products = []
     try:
         top_products = SaleItem.objects.filter(
@@ -421,39 +410,35 @@ def epa_dashboard(request):
         'mpesa': total_mpesa,
     }
 
-    # ============================================
-    # CLEAR THE UNLOCK FLAG AFTER 5 SECONDS
-    # ============================================
-    unlocked_at = request.session.get('dashboard_unlocked_at')
-    if unlocked_at and (time.time() - unlocked_at) > 5:
-        request.session.pop('dashboard_unlocked', None)
-        request.session.pop('dashboard_unlocked_at', None)
-
     return render(request, 'epa_shop/dashboard.html', context)
 
 
-
-
 # ============================================
-# DASHBOARD PIN ACTION VIEWS (API ENDPOINTS)
+# DASHBOARD PIN / LOCK ACTION VIEWS
 # ============================================
 
 @login_required
 @require_POST
 @csrf_exempt
 def set_dashboard_pin_action(request):
-    """Saves the new PIN."""
+    """Saves the new PIN (first-time setup) and unlocks the session."""
     try:
         data = json.loads(request.body)
         pin = data.get('pin', '').strip()
         if len(pin) != 4 or not pin.isdigit():
-            return JsonResponse({'success': False, 'error': 'PIN must be exactly 4 digits.'}, status=400)
-        
+            return JsonResponse(
+                {'success': False, 'error': 'PIN must be exactly 4 digits.'},
+                status=400,
+            )
+
         request.user.set_dashboard_pin(pin)
         request.session['dashboard_unlocked'] = True
-        request.session['dashboard_unlocked_at'] = time.time()
+        request.session['just_unlocked'] = True
+        request.session.modified = True
+        request.session.save()
         return JsonResponse({'success': True})
     except Exception as e:
+        logger.exception("set_dashboard_pin_action failed")
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
 
 
@@ -461,16 +446,48 @@ def set_dashboard_pin_action(request):
 @require_POST
 @csrf_exempt
 def dashboard_unlock_action(request):
-    """Verifies the PIN. Sets the timestamp so we know when it was unlocked."""
+    """Verifies the PIN and marks the session unlocked."""
     try:
         data = json.loads(request.body)
         pin = data.get('pin', '').strip()
-        
+
         if request.user.check_dashboard_pin(pin):
             request.session['dashboard_unlocked'] = True
-            request.session['dashboard_unlocked_at'] = time.time()
+            request.session['just_unlocked'] = True
+            request.session.modified = True
+            request.session.save()
             return JsonResponse({'success': True})
         else:
             return JsonResponse({'success': False, 'error': 'Invalid PIN.'}, status=401)
     except Exception as e:
+        logger.exception("dashboard_unlock_action failed")
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
+
+
+@login_required
+@require_POST
+@csrf_exempt
+def dashboard_lock_action(request):
+    """Locks the dashboard. Called by the LOCK button and on navigation away."""
+    request.session['dashboard_unlocked'] = False
+    request.session.pop('just_unlocked', None)
+    request.session.modified = True
+    request.session.save()
+    logger.info("Dashboard locked for user %s", request.user.username)
+    return JsonResponse({'success': True})
+
+
+
+
+@login_required
+@require_POST
+@csrf_exempt
+def dashboard_clear_pin_action(request):
+    """Clears the user's dashboard PIN so they can set a new one."""
+    request.user.dashboard_pin = None
+    request.user.save(update_fields=['dashboard_pin'])
+    request.session['dashboard_unlocked'] = False
+    request.session.pop('just_unlocked', None)
+    request.session.modified = True
+    request.session.save()
+    return JsonResponse({'success': True})
