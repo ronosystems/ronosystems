@@ -501,6 +501,7 @@ if (!hasPin) {
 updatePinCircles();
 </script>
 
+
 <script>
 (function () {
     const fpBtn    = document.getElementById('globalFingerprintBtn');
@@ -526,7 +527,19 @@ updatePinCircles();
         for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
         return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
     }
+    function showError(msg) {
+        if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+    }
+    function resetFpBtn() {
+        fpBtn.disabled = false;
+        fpBtn.innerHTML = '<i class="fas fa-fingerprint"></i> UNLOCK WITH FINGERPRINT';
+    }
+    function resetEnrolBtn() {
+        enrolBtn.disabled = false;
+        enrolBtn.innerHTML = '<i class="fas fa-plus-circle"></i> ENROL FINGERPRINT FOR THIS DEVICE';
+    }
 
+    // --- Probe: show correct button ---
     (async () => {
         try {
             if (!PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) return;
@@ -538,15 +551,19 @@ updatePinCircles();
             const data = await res.json();
             if (data.has_credentials) {
                 fpBtn.style.display = 'flex';
+                enrolBtn.style.display = 'none';
             } else {
                 enrolBtn.style.display = 'flex';
+                fpBtn.style.display = 'none';
             }
         } catch (e) { console.warn('[WebAuthn] probe failed:', e); }
     })();
 
+    // --- Enrol ---
     enrolBtn.addEventListener('click', async () => {
         enrolBtn.disabled = true;
         enrolBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Preparing…';
+        if (errEl) errEl.style.display = 'none';
         try {
             const r1 = await fetch('/accounts/webauthn/register/begin/', {
                 method: 'POST', headers: { 'X-CSRFToken': csrf() }, credentials: 'same-origin',
@@ -586,20 +603,24 @@ updatePinCircles();
             if (!d2.success) throw new Error(d2.error || 'Enrolment failed');
 
             enrolBtn.innerHTML = '<i class="fas fa-check"></i> Fingerprint enrolled';
-            enrolBtn.style.color = '#155724';
-            enrolBtn.style.borderColor = '#155724';
             setTimeout(() => {
                 enrolBtn.style.display = 'none';
                 fpBtn.style.display = 'flex';
+                resetEnrolBtn();
             }, 1500);
         } catch (e) {
             console.error('[WebAuthn] enrol error:', e);
-            enrolBtn.disabled = false;
-            enrolBtn.innerHTML = '<i class="fas fa-plus-circle"></i> ENROL FINGERPRINT FOR THIS DEVICE';
-            if (errEl) { errEl.textContent = e.message || 'Fingerprint enrolment failed.'; errEl.style.display = 'block'; }
+            resetEnrolBtn();
+            // User pressed Cancel / Back on the system popup
+            if (e.name === 'NotAllowedError') {
+                showError('Fingerprint enrolment cancelled. Use your 4-digit PIN.');
+            } else {
+                showError(e.message || 'Fingerprint enrolment failed.');
+            }
         }
     });
 
+    // --- Unlock with fingerprint ---
     fpBtn.addEventListener('click', async () => {
         fpBtn.disabled = true;
         fpBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Verifying…';
@@ -621,6 +642,9 @@ updatePinCircles();
             }
 
             const assertion = await navigator.credentials.get({ publicKey: opts });
+            // If user cancels, assertion is null / throws NotAllowedError - handled below
+            if (!assertion) throw new Error('Fingerprint cancelled');
+
             const payload = {
                 credential: {
                     id: assertion.id,
@@ -648,12 +672,24 @@ updatePinCircles();
             window.location.reload();
         } catch (e) {
             console.error('[WebAuthn] unlock error:', e);
-            fpBtn.disabled = false;
-            fpBtn.innerHTML = '<i class="fas fa-fingerprint"></i> UNLOCK WITH FINGERPRINT';
-            if (errEl) { errEl.textContent = e.message || 'Fingerprint unlock failed. Use PIN.'; errEl.style.display = 'block'; }
+            resetFpBtn();
+            if (e.name === 'NotAllowedError') {
+                // THIS is your screenshot case
+                showError('No fingerprint found for fieldmax.shop on this device. Use PIN or tap ENROL FINGERPRINT again on this exact domain.');
+                // Show enrol so user can fix it in one tap
+                fpBtn.style.display = 'none';
+                enrolBtn.style.display = 'flex';
+            } else if (e.name === 'AbortError') {
+                showError('Fingerprint cancelled. Use your PIN.');
+            } else {
+                showError(e.message || 'Fingerprint unlock failed. Use PIN.');
+            }
         }
     });
 })();
 </script>
+
+
+
 </body>
 </html>

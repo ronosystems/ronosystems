@@ -429,6 +429,8 @@ class Membership(models.Model):
 
 
 
+
+
 class WebAuthnCredential(models.Model):
     """One row per fingerprint/passkey a user has enrolled."""
     user = models.ForeignKey(
@@ -441,6 +443,7 @@ class WebAuthnCredential(models.Model):
     sign_count      = models.PositiveBigIntegerField(default=0)
     transports      = models.CharField(max_length=100, blank=True)
     label           = models.CharField(max_length=100, blank=True, default='This device')
+    rp_id           = models.CharField(max_length=255, blank=True, default='', db_index=True) 
     created_at      = models.DateTimeField(auto_now_add=True)
     last_used_at    = models.DateTimeField(null=True, blank=True)
 
@@ -449,8 +452,7 @@ class WebAuthnCredential(models.Model):
         ordering = ['-created_at']
 
     def __str__(self):
-        return f"{self.user.username} — {self.label} ({self.credential_id[:12]}…)"
-
+        return f"{self.user.username} — {self.label} ({self.rp_id or 'old'}) ({self.credential_id[:12]}…)"
 
 
         

@@ -1,11 +1,3 @@
-# apps/accounts/webauthn_views.py
-"""
-WebAuthn (Fingerprint / Touch ID / Windows Hello / Passkey) unlock for the
-dashboard lock screen.
-
-Uses the `webauthn` Python package:
-    pip install webauthn
-"""
 import json
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -26,18 +18,20 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
     PublicKeyCredentialDescriptor,
 )
-
 from .models import WebAuthnCredential
 
-
 def _get_rp_id(request):
-    """Resolve the WebAuthn Relying Party ID from the current tenant host."""
-    host = request.get_host().split(':')[0].lower()
+    """Normalize RP ID so www. and apex share the same credential."""
+    host = request.get_host().split(':')[0].lower().strip()
+    # localhost / IP: keep as-is
+    if host in ('localhost', '127.0.0.1') or host.replace('.', '').isdigit():
+        return host
+    # www.fieldmax.shop -> fieldmax.shop (same credential works on both)
+    if host.startswith('www.'):
+        host = host[4:]
     return host
 
-
 def _get_rp_name(request):
-    """Resolve the display name (company name if present, else default)."""
     try:
         company = getattr(request, 'company', None)
         if company and getattr(company, 'display_name', None):
@@ -48,26 +42,21 @@ def _get_rp_name(request):
         pass
     return getattr(settings, 'WEBAUTHN_RP_NAME', 'RS AFRICA')
 
-
 def _get_origin(request):
-    """Resolve the exact browser origin (protocol + host + port)."""
-    scheme = 'https' if request.is_secure() else 'http'
+    # Behind Render / Nginx, is_secure() is False without X-Forwarded-Proto
+    proto = request.headers.get('X-Forwarded-Proto', '')
+    scheme = 'https' if (proto == 'https' or request.is_secure()) else 'http'
     return f"{scheme}://{request.get_host()}"
-
-
-# ---------------------------------------------------------------------------
-# Registration — bind a fingerprint/passkey to the logged-in user
-# ---------------------------------------------------------------------------
 
 @login_required
 @require_POST
 def webauthn_register_begin(request):
-    """Returns creation options for the browser's navigator.credentials.create()."""
     user = request.user
     rp_id = _get_rp_id(request)
     rp_name = _get_rp_name(request)
 
-    existing = WebAuthnCredential.objects.filter(user=user)
+    # Only exclude credentials for THIS rp_id, not all domains
+    existing = WebAuthnCredential.objects.filter(user=user, rp_id=rp_id)
     exclude = [
         PublicKeyCredentialDescriptor(id=base64url_to_bytes(c.credential_id))
         for c in existing
@@ -85,17 +74,14 @@ def webauthn_register_begin(request):
             user_verification=UserVerificationRequirement.REQUIRED,
         ),
     )
-
     request.session['webauthn_reg_challenge'] = bytes_to_base64url(options.challenge)
     request.session['webauthn_reg_rp_id'] = rp_id
     request.session['webauthn_reg_origin'] = _get_origin(request)
     return JsonResponse({'options': json.loads(options_to_json(options))})
 
-
 @login_required
 @require_POST
 def webauthn_register_finish(request):
-    """Verifies the browser's attestation response and stores the credential."""
     try:
         payload = json.loads(request.body)
         cred = payload.get('credential')
@@ -122,27 +108,19 @@ def webauthn_register_finish(request):
             defaults={
                 'public_key': bytes_to_base64url(verification.credential_public_key),
                 'sign_count': verification.sign_count,
-                'transports': ','.join(
-                    cred.get('response', {}).get('transports', []) or []
-                ),
+                'transports': ','.join(cred.get('response', {}).get('transports', []) or []),
                 'label': payload.get('label', 'This device'),
+                'rp_id': expected_rp_id,  # <-- STORE IT
             },
         )
         return JsonResponse({'success': True})
     except Exception as e:
-        import traceback
-        traceback.print_exc()
+        import traceback; traceback.print_exc()
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
-
-
-# ---------------------------------------------------------------------------
-# Authentication — fingerprint unlock on the lock screen
-# ---------------------------------------------------------------------------
 
 @csrf_exempt
 @require_POST
 def webauthn_login_begin(request):
-    """Public — returns authentication options for the current user's credentials."""
     try:
         payload = json.loads(request.body or '{}')
     except json.JSONDecodeError:
@@ -158,10 +136,12 @@ def webauthn_login_begin(request):
         if not user:
             return JsonResponse({'success': False, 'error': 'User not found'}, status=404)
 
-    creds = WebAuthnCredential.objects.filter(user=user)
+    rp_id = _get_rp_id(request)
+    # FIX: only credentials enrolled on THIS domain
+    creds = WebAuthnCredential.objects.filter(user=user, rp_id=rp_id)
     if not creds.exists():
         return JsonResponse(
-            {'success': False, 'error': 'No fingerprint enrolled yet. Unlock with PIN first, then enrol.'},
+            {'success': False, 'error': 'No fingerprint enrolled for this domain. Unlock with PIN first, then enrol.'},
             status=404,
         )
 
@@ -170,7 +150,6 @@ def webauthn_login_begin(request):
         for c in creds
     ]
 
-    rp_id = _get_rp_id(request)
     options = generate_authentication_options(
         rp_id=rp_id,
         allow_credentials=allow,
@@ -182,11 +161,9 @@ def webauthn_login_begin(request):
     request.session['webauthn_login_origin'] = _get_origin(request)
     return JsonResponse({'options': json.loads(options_to_json(options))})
 
-
 @csrf_exempt
 @require_POST
 def webauthn_login_finish(request):
-    """Verifies the browser's assertion and unlocks the dashboard session."""
     try:
         payload = json.loads(request.body or '{}')
         cred = payload.get('credential')
@@ -218,28 +195,26 @@ def webauthn_login_finish(request):
         stored.save(update_fields=['sign_count'])
 
         request.session['dashboard_unlocked'] = True
-        request.session['just_unlocked'] = True          # ← ensure entry-lock is skipped on reload
+        request.session['just_unlocked'] = True
         request.session.modified = True
         request.session.save()
-
         return JsonResponse({'success': True})
     except Exception as e:
-        import traceback
-        traceback.print_exc()
+        import traceback; traceback.print_exc()
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
-
 
 @login_required
 @require_GET
 def webauthn_status(request):
-    """Tells the lock screen whether to show 'Unlock' or 'Enrol'."""
-    has_creds = WebAuthnCredential.objects.filter(user=request.user).exists()
+    # FIX: only count credentials for THIS domain
+    rp_id = _get_rp_id(request)
+    has_creds = WebAuthnCredential.objects.filter(user=request.user, rp_id=rp_id).exists()
     is_unlocked = bool(request.session.get('dashboard_unlocked'))
     return JsonResponse({
         'has_credentials': has_creds,
         'is_unlocked': is_unlocked,
+        'rp_id': rp_id,
     })
-
 
 @login_required
 @require_POST
