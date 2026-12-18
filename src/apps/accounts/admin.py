@@ -1,3 +1,5 @@
+# apps/accounts/admin.py
+
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.models import LogEntry
@@ -8,7 +10,7 @@ from django.db.models import ProtectedError
 from django.shortcuts import redirect
 from django.utils.html import format_html
 
-from .models import User, Membership
+from .models import User, Membership, WebAuthnCredential
 
 
 # ============================================================
@@ -18,9 +20,13 @@ class UserAdminForm(forms.ModelForm):
     dashboard_pin_raw = forms.CharField(
         required=False,
         widget=forms.PasswordInput(render_value=False),
-        label="Set Dashboard PIN (Web)",
-        help_text="Leave blank to keep the existing PIN. "
-                  "Enter a new PIN to set or change it.",
+        label="Set Dashboard PIN",
+        help_text="4-digit PIN. Leave blank to keep existing.",
+    )
+    clear_dashboard_pin = forms.BooleanField(
+        required=False,
+        label="Clear Dashboard PIN",
+        help_text="Removes the PIN so the user can set a new one.",
     )
 
     class Meta:
@@ -36,10 +42,16 @@ class UserAdminForm(forms.ModelForm):
     def save(self, commit=True):
         user = super().save(commit=False)
         raw_pin = (self.cleaned_data.get('dashboard_pin_raw') or '').strip()
-        if raw_pin:
+        clear = self.cleaned_data.get('clear_dashboard_pin')
+
+        if clear:
+            user.dashboard_pin = None
+            user.dashboard_pin_plain = None
+        elif raw_pin:
             digits = ''.join(ch for ch in raw_pin if ch.isdigit())
             user.dashboard_pin = make_password(digits)
             user.dashboard_pin_plain = digits
+
         if commit:
             user.save()
         return user
@@ -49,8 +61,13 @@ class MembershipAdminForm(forms.ModelForm):
     dashboard_pin_raw = forms.CharField(
         required=False,
         widget=forms.PasswordInput(render_value=False),
-        label="Set Dashboard PIN (Web) for this user",
-        help_text="Leave blank to keep existing PIN. Enter a new PIN to set/change it.",
+        label="Set Dashboard PIN",
+        help_text="4-digit PIN. Leave blank to keep existing.",
+    )
+    clear_dashboard_pin = forms.BooleanField(
+        required=False,
+        label="Clear Dashboard PIN",
+        help_text="Removes the PIN so the user can set a new one.",
     )
 
     class Meta:
@@ -60,9 +77,9 @@ class MembershipAdminForm(forms.ModelForm):
     def save(self, commit=True):
         membership = super().save(commit=False)
         raw_pin = (self.cleaned_data.get('dashboard_pin_raw') or '').strip()
+        clear = self.cleaned_data.get('clear_dashboard_pin')
 
         if commit:
-            # Self-heal POS PIN if pos_pin_plain was edited in admin
             if membership.pos_pin_plain:
                 digits = ''.join(ch for ch in str(membership.pos_pin_plain) if ch.isdigit())
                 membership.pos_pin_plain = digits
@@ -70,32 +87,38 @@ class MembershipAdminForm(forms.ModelForm):
 
             membership.save()
 
-            if raw_pin and membership.user:
-                digits = ''.join(ch for ch in raw_pin if ch.isdigit())
-                membership.user.dashboard_pin = make_password(digits)
-                membership.user.dashboard_pin_plain = digits
-                membership.user.save(update_fields=['dashboard_pin', 'dashboard_pin_plain'])
+            if membership.user and (raw_pin or clear):
+                u = membership.user
+                if clear:
+                    u.dashboard_pin = None
+                    u.dashboard_pin_plain = None
+                elif raw_pin:
+                    digits = ''.join(ch for ch in raw_pin if ch.isdigit())
+                    u.dashboard_pin = make_password(digits)
+                    u.dashboard_pin_plain = digits
+                u.save(update_fields=['dashboard_pin', 'dashboard_pin_plain'])
         return membership
 
 
 # ============================================================
-# MEMBERSHIP INLINE
+# MEMBERSHIP INLINE — DEFAULT TABULAR TABLE
 # ============================================================
-class MembershipInline(admin.StackedInline):
+class MembershipInline(admin.TabularInline):
     model = Membership
     fk_name = 'user'
     extra = 0
     can_delete = False
     show_change_link = True
-    readonly_fields = (
-        'pos_pin', 'pos_pin_lookup',
-        'company_username', 'created_at', 'updated_at',
-    )
+
     fields = (
         'company', 'company_username', 'branch', 'role',
         'is_active', 'is_primary',
         'pos_pin_plain', 'pos_pin', 'pos_pin_lookup',
         'invited_by', 'created_at', 'updated_at',
+    )
+    readonly_fields = (
+        'pos_pin', 'pos_pin_lookup',
+        'company_username', 'created_at', 'updated_at',
     )
 
 
@@ -132,40 +155,54 @@ class CustomUserAdmin(UserAdmin):
     )
 
     fieldsets = (
-        ('Login', {'fields': ('email', 'username', 'password')}),
+        ('Login & Identity', {
+            'fields': (
+                ('email', 'username'),
+                'password',
+            ),
+        }),
         ('Personal Info', {
-            'fields': ('first_name', 'last_name', 'phone',
-                       'profile_picture', 'address'),
+            'fields': (
+                ('first_name', 'last_name'),
+                ('phone', 'profile_picture'),
+                'address',
+            ),
         }),
         ('Role & Assignment', {
-            'fields': ('role', 'company', 'branch',
-                       'is_active', 'is_staff', 'is_superuser'),
+            'fields': (
+                ('role', 'company'),
+                ('branch', 'is_active'),
+                ('is_staff', 'is_superuser'),
+            ),
             'description': (
                 "Superusers / super_admins are platform owners and "
                 "bypass all POS/Dashboard PIN locks."
             ),
         }),
-        ('Security', {
+        ('Security & Dashboard PIN', {
             'fields': (
-                'dashboard_pin_raw',
-                'dashboard_pin_plain',
-                'dashboard_pin',
-                'is_verified',
-                'two_factor_enabled',
-                'groups',
-                'user_permissions',
-            ),
-            'description': (
-                "Enter a new Dashboard PIN below to set or change it. "
-                "Leaving it blank keeps the existing PIN."
+                ('dashboard_pin_raw', 'dashboard_pin_plain'),
+                ('clear_dashboard_pin', 'dashboard_pin'),
+                ('is_verified', 'two_factor_enabled'),
             ),
         }),
         ('Employee Details', {
-            'fields': ('staff_id', 'department', 'position', 'hire_date'),
+            'fields': (
+                ('staff_id', 'department'),
+                ('position', 'hire_date'),
+            ),
+        }),
+        ('Permissions', {
+            'fields': (
+                'groups',
+                'user_permissions',
+            ),
         }),
         ('Timestamps', {
-            'fields': ('last_login', 'date_joined',
-                       'created_at', 'updated_at'),
+            'fields': (
+                ('last_login', 'date_joined'),
+                ('created_at', 'updated_at'),
+            ),
         }),
     )
 
@@ -173,9 +210,12 @@ class CustomUserAdmin(UserAdmin):
         ('Create User', {
             'classes': ('wide',),
             'fields': (
-                'email', 'username', 'password1', 'password2',
-                'first_name', 'last_name', 'role', 'company',
-                'branch', 'phone', 'dashboard_pin_raw',
+                ('email', 'username'),
+                ('password1', 'password2'),
+                ('first_name', 'last_name'),
+                ('role', 'company'),
+                ('branch', 'phone'),
+                'dashboard_pin_raw',
             ),
         }),
     )
@@ -183,15 +223,14 @@ class CustomUserAdmin(UserAdmin):
     inlines = [MembershipInline]
     actions = ['delete_selected_users', 'reset_dashboard_pin']
 
-    # ── GROUPED COLUMNS ──
+    # ── GROUPED LIST COLUMNS ──
     @admin.display(description='User (Email / Name)', ordering='email')
     def user_identity(self, obj):
         full = obj.full_name or obj.username or ''
         return format_html(
             '<div><strong>{}</strong></div>'
             '<div style="font-size:11px;color:#666;">{}</div>',
-            obj.email or '—',
-            full,
+            obj.email or '—', full,
         )
 
     @admin.display(description='Role & Company', ordering='role')
@@ -232,7 +271,7 @@ class CustomUserAdmin(UserAdmin):
         if obj.dashboard_pin:
             return format_html('<span style="color:#198754;">✓ Set</span>')
         if obj.is_owner:
-            return format_html('<span style="color:#0d6efd;">BYPASS</span>')
+            return format_html('<span style="color:#0d6efd;font-weight:700;">BYPASS</span>')
         return format_html('<span style="color:#dc3545;">✗</span>')
 
     @admin.display(description='Owner', boolean=True)
@@ -328,39 +367,56 @@ class MembershipAdmin(admin.ModelAdmin):
         'user__dashboard_pin_plain',
     )
     list_select_related = ('user', 'company', 'branch')
-    readonly_fields = ('pos_pin', 'pos_pin_lookup', 'created_at', 'updated_at')
-
-    fieldsets = (
-        ('Identity', {'fields': ('user', 'company', 'company_username', 'branch')}),
-        ('Role & Status', {'fields': ('role', 'is_active', 'is_primary', 'invited_by')}),
-        ('POS PIN (Terminal Unlock)', {
-            'fields': ('pos_pin_plain', 'pos_pin', 'pos_pin_lookup'),
-            'description': (
-                'POS PIN is used by cashiers to unlock the terminal. '
-                'Editing the plain PIN automatically re-hashes and rebuilds the lookup.'
-            ),
-        }),
-        ('Dashboard PIN (Web Dashboard Unlock)', {
-            'fields': ('dashboard_pin_raw',),
-            'description': (
-                'Sets the linked User’s web Dashboard PIN. '
-                'Superusers/super_admins bypass this lock automatically.'
-            ),
-        }),
-        ('Timestamps', {'fields': ('created_at', 'updated_at')}),
+    readonly_fields = (
+        'pos_pin', 'pos_pin_lookup',
+        'user_dashboard_pin_display',
+        'created_at', 'updated_at',
     )
+
+    # POS PIN and Dashboard PIN are in their own separate fieldsets/rows
+    fieldsets = (
+        ('Identity & Role', {
+            'fields': (
+                ('user', 'company'),
+                ('company_username', 'branch'),
+                ('role', 'is_active'),
+                ('is_primary', 'invited_by'),
+            ),
+        }),
+        ('POS PIN (Terminal)', {
+            'fields': (
+                'pos_pin_plain',
+                'pos_pin',
+                'pos_pin_lookup',
+            ),
+            'description': 'POS PIN (Terminal unlock). Editing pos_pin_plain auto-rehashes and rebuilds lookup.',
+        }),
+        ('Dashboard PIN (Web)', {
+            'fields': (
+                'user_dashboard_pin_display',
+                'dashboard_pin_raw',
+                'clear_dashboard_pin',
+            ),
+            'description': 'Web Dashboard PIN. Leave Set blank to keep existing, or tick Clear.',
+        }),
+        ('Timestamps', {
+            'fields': (
+                ('created_at', 'updated_at'),
+            ),
+        }),
+    )
+
     ordering = ('-created_at',)
     list_per_page = 50
 
     def save_model(self, request, obj, form, change):
-        # Ensure POS PIN hash + lookup are always in sync with pos_pin_plain
         if obj.pos_pin_plain:
             digits = ''.join(ch for ch in str(obj.pos_pin_plain) if ch.isdigit())
             obj.pos_pin_plain = digits
             obj.set_pos_pin(digits)
         super().save_model(request, obj, form, change)
 
-    # ── GROUPED COLUMNS ──
+    # ── GROUPED LIST COLUMNS ──
     @admin.display(description='User / Company')
     def user_company(self, obj):
         uname = obj.company_username or '—'
@@ -403,7 +459,6 @@ class MembershipAdmin(admin.ModelAdmin):
     def dashboard_pin_status(self, obj):
         if not obj.user:
             return format_html('<span style="color:#dc3545;">✗</span>')
-
         if obj.user.dashboard_pin_plain:
             return format_html(
                 '<div style="font-size:11px;">PIN: <strong>{}</strong></div>',
@@ -419,6 +474,18 @@ class MembershipAdmin(admin.ModelAdmin):
     def owner_access(self, obj):
         return bool(obj.user and obj.user.is_owner)
 
+    @admin.display(description='Current Dashboard PIN')
+    def user_dashboard_pin_display(self, obj):
+        if not obj.user:
+            return '—'
+        if obj.user.dashboard_pin_plain:
+            return obj.user.dashboard_pin_plain
+        if obj.user.dashboard_pin:
+            return 'Set (hash only)'
+        if obj.user.is_owner:
+            return 'BYPASS (owner)'
+        return 'Not set'
+
     @admin.display(description='Created', ordering='created_at')
     def created_info(self, obj):
         created = obj.created_at.strftime('%d %b %Y') if obj.created_at else '—'
@@ -428,3 +495,15 @@ class MembershipAdmin(admin.ModelAdmin):
             '<div style="font-size:11px;color:#666;">Upd: {}</div>',
             created, updated,
         )
+
+
+# ============================================================
+# WEBAUTHN CREDENTIAL ADMIN
+# ============================================================
+@admin.register(WebAuthnCredential)
+class WebAuthnCredentialAdmin(admin.ModelAdmin):
+    list_display = ('user', 'label', 'rp_id', 'sign_count', 'created_at', 'last_used_at')
+    search_fields = ('user__email', 'user__username', 'label', 'credential_id', 'rp_id')
+    list_filter = ('rp_id',)
+    readonly_fields = ('created_at', 'last_used_at')
+    ordering = ('-created_at',)
