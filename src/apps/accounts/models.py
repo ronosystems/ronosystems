@@ -5,14 +5,15 @@ from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.hashers import make_password, check_password
 from django.db import models
 from django.conf import settings as django_settings
-from django.conf import settings
 import random
 import string
 import hashlib
 
+
 def _pin_lookup(company_id, pin):
     digits = ''.join(ch for ch in str(pin or '') if ch.isdigit())
     return hashlib.sha256(f"{company_id}:{digits}".encode()).hexdigest()
+
 
 class User(AbstractUser):
     ROLE_CHOICES = (
@@ -56,9 +57,12 @@ class User(AbstractUser):
         null=True, blank=True, related_name='staff',
     )
 
-    # ✅ ADD THIS FIELD:
+    # Dashboard PIN (Web Dashboard unlock)
     dashboard_pin = models.CharField(max_length=128, blank=True, null=True)
-
+    dashboard_pin_plain = models.CharField(
+        max_length=12, blank=True, null=True,
+        help_text="Plaintext Dashboard PIN for admin reveal."
+    )
 
     # Contact
     phone = models.CharField(max_length=20, blank=True)
@@ -89,10 +93,29 @@ class User(AbstractUser):
         if self.company_id and self.role == 'guest':
             self.role = 'company_staff'
 
+        # Self-heal dashboard_pin hash if plain was edited directly
+        if self.dashboard_pin_plain:
+            digits = ''.join(ch for ch in str(self.dashboard_pin_plain) if ch.isdigit())
+            self.dashboard_pin_plain = digits
+            if not self.dashboard_pin or not check_password(digits, self.dashboard_pin):
+                self.dashboard_pin = make_password(digits)
+
         super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.email} ({self.role})"
+
+    # ============================================================
+    # SUPERUSER / OWNER BYPASS HELPERS
+    # ============================================================
+    @property
+    def is_owner(self):
+        """Superusers and super_admins are treated as platform owners."""
+        return bool(self.is_superuser or self.role == 'super_admin')
+
+    def can_bypass_pin(self):
+        """Owners/superusers never need a PIN to unlock POS or Dashboard."""
+        return self.is_owner
 
     # ============================================================
     # MEMBERSHIP HELPERS
@@ -116,16 +139,23 @@ class User(AbstractUser):
     def has_membership_in(self, company):
         return self.memberships.filter(company=company, is_active=True).exists()
 
-
-    # ✅ ADD THESE METHODS:
+    # ============================================================
+    # DASHBOARD PIN HELPERS
+    # ============================================================
     def set_dashboard_pin(self, raw_pin):
-        self.dashboard_pin = make_password(raw_pin)
-        self.save()
+        digits = ''.join(ch for ch in str(raw_pin or '') if ch.isdigit())
+        self.dashboard_pin = make_password(digits)
+        self.dashboard_pin_plain = digits
+        self.save(update_fields=['dashboard_pin', 'dashboard_pin_plain'])
 
     def check_dashboard_pin(self, raw_pin):
+        # Superuser / owner bypass
+        if self.can_bypass_pin():
+            return True
         if not self.dashboard_pin:
             return False
-        return check_password(raw_pin, self.dashboard_pin)
+        digits = ''.join(ch for ch in str(raw_pin or '') if ch.isdigit())
+        return check_password(digits, self.dashboard_pin)
 
     # ============================================================
     # ROLE HELPERS
@@ -154,9 +184,10 @@ class User(AbstractUser):
     def is_customer_care(self): return self.role == 'customer_care'
     @property
     def is_company_staff(self): return self.role == 'company_staff'
+
     @property
     def is_admin_or_manager(self):
-        return self.role in ['super_admin', 'company_admin', 'company_manager']
+        return self.role in ['super_admin', 'company_admin', 'company_manager'] or self.is_superuser
 
     # Chama roles
     @property
@@ -175,6 +206,7 @@ class User(AbstractUser):
     def is_coopted_member(self): return self.role == 'coopted_member'
     @property
     def is_member(self): return self.role == 'member'
+
     @property
     def is_chama_role(self):
         return self.role in {
@@ -187,6 +219,7 @@ class User(AbstractUser):
     @property
     def role_flags(self):
         return {
+            'is_owner': self.is_owner,
             'is_super_admin': self.is_super_admin,
             'is_site_manager': self.is_site_manager,
             'is_company_admin': self.is_company_admin,
@@ -246,6 +279,7 @@ class User(AbstractUser):
     class Meta:
         db_table = 'rono_users'
         ordering = ['-created_at']
+
 
 # ============================================================
 # MEMBERSHIP
@@ -315,7 +349,6 @@ class Membership(models.Model):
                 fields=['user', 'company'],
                 name='unique_user_company_membership'
             ),
-            # Guarantee one PIN per company
             models.UniqueConstraint(
                 fields=['company', 'pos_pin_lookup'],
                 name='unique_pin_per_company',
@@ -323,13 +356,46 @@ class Membership(models.Model):
             ),
         ]
 
+    # ============================================================
+    # SUPERUSER / OWNER BYPASS
+    # ============================================================
+    @property
+    def is_owner(self):
+        return bool(self.user and self.user.is_owner)
+
+    def can_bypass_pin(self):
+        return self.is_owner
+
+    # ============================================================
+    # PIN LOOKUP
+    # ============================================================
     @classmethod
     def find_by_pin(cls, company, raw_pin):
         """O(1) lookup of the membership that owns this PIN."""
-        lookup = _pin_lookup(company.id, raw_pin)
+        digits = ''.join(ch for ch in str(raw_pin or '') if ch.isdigit())
+        lookup = _pin_lookup(company.id, digits)
         return cls.objects.select_related('user', 'company', 'branch').filter(
             company=company, pos_pin_lookup=lookup, is_active=True
         ).first()
+
+    @classmethod
+    def find_owner_membership(cls, company, raw_pin=None):
+        """
+        Return a superuser/super_admin membership for this company if one exists.
+        Used as backend fallback so the owner can always unlock POS.
+        """
+        qs = cls.objects.select_related('user', 'company', 'branch').filter(
+            company=company,
+            is_active=True,
+            user__is_superuser=True,
+        )
+        if not qs.exists():
+            qs = cls.objects.select_related('user', 'company', 'branch').filter(
+                company=company,
+                is_active=True,
+                user__role='super_admin',
+            )
+        return qs.first()
 
     def __str__(self):
         return f"{self.company_username} @ {self.company} ({self.role})"
@@ -357,9 +423,13 @@ class Membership(models.Model):
 
     def check_pos_pin(self, raw_pin):
         """Verify a raw PIN against the stored hash."""
+        # Superuser / owner bypass
+        if self.can_bypass_pin():
+            return True
         if not self.pos_pin:
             return False
-        return check_password(raw_pin, self.pos_pin)
+        digits = ''.join(ch for ch in str(raw_pin or '') if ch.isdigit())
+        return check_password(digits, self.pos_pin)
 
     def generate_unique_pos_pin(self):
         """Generate a unique 4-digit PIN for this company (via lookup)."""
@@ -397,19 +467,24 @@ class Membership(models.Model):
         if not self.company_username:
             self.company_username = self.generate_company_username()
 
-        # 2. Auto-generate POS PIN for cashiers AND company_staff (anyone who needs POS)
+        # 2. Auto-generate POS PIN for cashiers AND company_staff
         if self.role in ['company_cashier', 'company_staff'] and not self.pos_pin:
             raw_pin = self.generate_unique_pos_pin()
             self.set_pos_pin(raw_pin)
             self._raw_pin_for_display = raw_pin
 
-        # 2b. Self-heal: if plain PIN exists but lookup is missing, rebuild it.
-        # This fixes old rows (JANE, JOHN DOE) on next save.
-        if self.pos_pin_plain and not self.pos_pin_lookup:
-            self.pos_pin_lookup = _pin_lookup(self.company_id, self.pos_pin_plain)
-
-        # 2c. If lookup exists but plain is missing, keep lookup as-is.
-        # Do not clear lookup here.
+        # 2b. SELF-HEAL: if pos_pin_plain exists, always make sure hash + lookup match it.
+        # This fixes manual admin edits (e.g. changing 7600 -> 8800) and stale rows.
+        if self.pos_pin_plain:
+            digits = ''.join(ch for ch in str(self.pos_pin_plain) if ch.isdigit())
+            self.pos_pin_plain = digits
+            expected_lookup = _pin_lookup(self.company_id, digits)
+            needs_hash = (not self.pos_pin) or (not check_password(digits, self.pos_pin))
+            needs_lookup = (self.pos_pin_lookup != expected_lookup)
+            if needs_hash:
+                self.pos_pin = make_password(digits)
+            if needs_lookup:
+                self.pos_pin_lookup = expected_lookup
 
         # 3. Unset other primary memberships
         if self.is_primary and self.is_active:
@@ -428,13 +503,10 @@ class Membership(models.Model):
             )
 
 
-
-
-
 class WebAuthnCredential(models.Model):
     """One row per fingerprint/passkey a user has enrolled."""
     user = models.ForeignKey(
-        'accounts.User',   # ← string form — Django resolves this lazily
+        'accounts.User',
         on_delete=models.CASCADE,
         related_name='webauthn_credentials',
     )
@@ -443,7 +515,7 @@ class WebAuthnCredential(models.Model):
     sign_count      = models.PositiveBigIntegerField(default=0)
     transports      = models.CharField(max_length=100, blank=True)
     label           = models.CharField(max_length=100, blank=True, default='This device')
-    rp_id           = models.CharField(max_length=255, blank=True, default='', db_index=True) 
+    rp_id           = models.CharField(max_length=255, blank=True, default='', db_index=True)
     created_at      = models.DateTimeField(auto_now_add=True)
     last_used_at    = models.DateTimeField(null=True, blank=True)
 
@@ -453,6 +525,3 @@ class WebAuthnCredential(models.Model):
 
     def __str__(self):
         return f"{self.user.username} — {self.label} ({self.rp_id or 'old'}) ({self.credential_id[:12]}…)"
-
-
-        
