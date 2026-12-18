@@ -151,6 +151,24 @@ def epa_dashboard(request):
 
     user = request.user
 
+
+
+    # ------------------------------------------------------------
+    # RECENT STOCK MOVEMENTS (dashboard right column)
+    # ------------------------------------------------------------
+    recent_movements = []
+    try:
+        from .models import StockMovement
+        recent_movements = list(
+            StockMovement.objects.filter(company=company)
+            .select_related('performed_by', 'content_type')
+            .order_by('-created_at')[:10]
+        )
+    except Exception:
+        recent_movements = []
+
+
+
     # ------------------------------------------------------------
     # EPA DASHBOARD LOCK GATE (only for this dashboard)
     # ------------------------------------------------------------
@@ -377,6 +395,7 @@ def epa_dashboard(request):
         'business_type': company.business_type,
         'stats': stats,
         'recent_sales': recent_sales,
+        'recent_movements': recent_movements,
         'low_stock_products': low_stock_products[:5],
         'top_products': top_products,
         'is_admin': is_admin,

@@ -102,8 +102,6 @@ def _payment_totals(qs):
 
 
 
-
-
 @login_required
 def epa_overview(request):
     if request.user.role == 'company_cashier':
@@ -146,7 +144,7 @@ def epa_overview(request):
     user = request.user
 
     # ============================================
-    # DASHBOARD DATA (No lock check here — base.html handles it)
+    # DASHBOARD DATA
     # ============================================
     if is_viewing_company and user.role == 'super_admin':
         is_admin = True
@@ -242,6 +240,20 @@ def epa_overview(request):
 
     recent_sales = sales.select_related('branch', 'sold_by').order_by('-sale_date')[:10]
 
+    # ------------------------------------------------------------
+    # RECENT STOCK MOVEMENTS (for overview right column)
+    # ------------------------------------------------------------
+    recent_movements = []
+    try:
+        from .models import StockMovement
+        recent_movements = list(
+            StockMovement.objects.filter(company=company)
+            .select_related('performed_by', 'content_type')
+            .order_by('-created_at')[:10]
+        )
+    except Exception:
+        recent_movements = []
+
     if user.role == 'company_agent' and not is_viewing_company:
         owner = Owner.objects.filter(company=company, phone=user.phone).first()
         if owner:
@@ -279,6 +291,7 @@ def epa_overview(request):
 
     context = {
         'company': company, 'business_type': company.business_type, 'stats': stats, 'recent_sales': recent_sales,
+        'recent_movements': recent_movements,   # ← ADDED
         'low_stock_products': low_stock_products[:5], 'top_products': top_products, 'is_admin': is_admin,
         'is_viewing_company': is_viewing_company, 'support_mode': is_viewing_company, 'user_role': user.role, 'user_branch': user_branch,
         'is_super_admin': user.role == 'super_admin', 'today': today, 'week_start': week_start, 'week_end': week_end,
@@ -296,6 +309,5 @@ def epa_overview(request):
     if unlocked_at and (time.time() - unlocked_at) > 5:
         request.session.pop('dashboard_unlocked', None)
         request.session.pop('dashboard_unlocked_at', None)
-
 
     return render(request, 'epa_shop/overview.html', context)
