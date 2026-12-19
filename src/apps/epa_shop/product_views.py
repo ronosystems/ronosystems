@@ -654,51 +654,83 @@ def unit_reverse_sale(request, sale_id):
 
     if request.method == 'POST':
         try:
+            from apps.epa_shop.utils import record_stock_movement  # already imported at top
+            from django.contrib.contenttypes.models import ContentType
+            from .models import BranchStock
+
             with transaction.atomic():
-                # Lock the sale row so double-clicks can't double-restock
                 locked_sale = Sale.objects.select_for_update().get(pk=sale.pk)
 
                 if locked_sale.payment_status == 'refunded':
                     messages.error(request, 'This sale has already been reversed.')
                     return redirect(next_url)
 
-                # REMOVED 'item' FROM select_related
                 sale_items = SaleItem.objects.filter(sale=locked_sale).select_related('unit')
                 reversed_count = 0
 
                 for sale_item in sale_items:
-                    # Force qty to be an integer — default to 1 if None or 0
-                    qty = sale_item.quantity
-                    if not qty or qty <= 0:
+                    qty = sale_item.quantity or 1
+                    if qty <= 0:
                         qty = 1
 
-                    # --- A. Handle Units (Phones/Electronics) ---
+                    # --- A. Restore unit to available ---
                     if sale_item.unit:
                         unit = sale_item.unit
                         unit.status = 'available'
+                        unit.owner = None
                         unit.owner_name = ''
                         unit.owner_phone = ''
                         unit.sold_date = None
-                        unit.save()
+                        unit.save(update_fields=[
+                            'status', 'owner', 'owner_name', 'owner_phone', 'sold_date',
+                        ])
 
-                    # --- B. Restock Product (Phones, Electronics AND Accessories) ---
+                    # --- B. Restock product + BranchStock ---
                     product = sale_item.item
                     if product:
-                        previous_quantity = product.total_quantity_in_stock
-                        product.total_quantity_in_stock += qty
-                        product.save()
+                        previous_quantity = product.total_quantity_in_stock or 0
 
-                        # --- C. Record Stock Movement ---
+                        # Determine the branch: prefer the unit's branch, else sale.branch
+                        branch = locked_sale.branch
+                        if sale_item.unit and getattr(sale_item.unit, 'branch_id', None):
+                            branch = sale_item.unit.branch
+
+                        # Unit-tracked product (Phone / Electronic): recompute total from available units
+                        if hasattr(product, 'units'):
+                            new_total = product.units.filter(status='available').count()
+                            product.total_quantity_in_stock = new_total
+                        else:
+                            # Accessory — increment stored total by qty
+                            product.total_quantity_in_stock = previous_quantity + qty
+
+                        product.save(update_fields=['total_quantity_in_stock'])
+
+                        # Update BranchStock for this branch
+                        if branch is not None:
+                            ct = ContentType.objects.get_for_model(product)
+                            bs, _ = BranchStock.objects.get_or_create(
+                                company=product.company,
+                                branch=branch,
+                                content_type=ct,
+                                object_id=product.id,
+                                defaults={'quantity_in_stock': 0},
+                            )
+                            bs.quantity_in_stock = max(0, (bs.quantity_in_stock or 0) + qty)
+                            bs.save(update_fields=['quantity_in_stock'])
+
+                        # Log stock movement
                         record_stock_movement(
                             product=product,
                             movement_type='return',
                             quantity=qty,
                             previous_quantity=previous_quantity,
                             new_quantity=product.total_quantity_in_stock,
-                            branch=locked_sale.branch,
+                            branch=branch,
                             unit=sale_item.unit,
+                            reference_id=f'SALE-REVERSE-{locked_sale.id}',
+                            reference_model='Sale',
                             notes=f'Sale reversed - returned to inventory (Sale #{locked_sale.company_sale_id})',
-                            performed_by=request.user
+                            performed_by=request.user,
                         )
 
                     reversed_count += 1
@@ -707,7 +739,11 @@ def unit_reverse_sale(request, sale_id):
                 locked_sale.payment_status = 'refunded'
                 locked_sale.save(update_fields=['payment_status'])
 
-            messages.success(request, f'Sale #{sale.company_sale_id} reversed successfully! {reversed_count} item(s) returned to inventory.')
+            messages.success(
+                request,
+                f'Sale #{sale.company_sale_id} reversed successfully! '
+                f'{reversed_count} item(s) returned to inventory.'
+            )
             return redirect(next_url)
 
         except Exception as e:
@@ -715,6 +751,7 @@ def unit_reverse_sale(request, sale_id):
             traceback.print_exc()
             messages.error(request, f'ERROR: {str(e)}')
             return redirect(next_url)
+
 
     context = {
         'sale': sale,

@@ -496,6 +496,155 @@ def _update_customer_fields(customer, customer_name, customer_phone, customer_em
     customer.save()
 
 
+
+
+
+# ============================================
+# SALE LIST
+# ============================================
+
+@login_required
+def sale_list(request):
+    """List all sales with pagination + branch filter + live stats (paid-only revenue)."""
+    company, is_viewing_company = get_active_company(request)
+
+    if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
+        messages.warning(request, 'You are not assigned to any company.')
+        return redirect('/dashboard/')
+
+    can_view_all = (
+        is_viewing_company or
+        request.user.is_super_admin or
+        request.user.is_company_admin or
+        request.user.is_superuser or
+        request.user.is_staff
+    )
+
+    is_admin = (
+        is_viewing_company or
+        request.user.is_company_admin or
+        request.user.is_company_manager or
+        request.user.is_super_admin or
+        request.user.is_superuser or
+        request.user.is_staff
+    )
+
+    sales_queryset = Sale.objects.filter(company=company)
+
+    if not is_admin and request.user.branch:
+        sales_queryset = sales_queryset.filter(branch=request.user.branch)
+
+    if not can_view_all:
+        today = timezone.localdate()
+        sales_queryset = sales_queryset.filter(sale_date__date=today)
+
+    branch_id = request.GET.get('branch', '').strip()
+    selected_branch = None
+    if branch_id and branch_id.isdigit():
+        selected_branch = Branch.objects.filter(id=int(branch_id), company=company).first()
+        if selected_branch:
+            sales_queryset = sales_queryset.filter(branch=selected_branch)
+
+    date_from = request.GET.get('from', '').strip()
+    date_to   = request.GET.get('to', '').strip()
+    if date_from:
+        sales_queryset = sales_queryset.filter(sale_date__date__gte=date_from)
+    if date_to:
+        sales_queryset = sales_queryset.filter(sale_date__date__lte=date_to)
+
+    search_query = request.GET.get('search', '').strip()
+    if search_query:
+        sales_queryset = sales_queryset.filter(
+            Q(customer_name__icontains=search_query) |
+            Q(company_sale_id__icontains=search_query) |
+            Q(payment_method__icontains=search_query) |
+            Q(payment_status__icontains=search_query)
+        )
+
+    today = timezone.localdate()
+    week_start = today - timedelta(days=today.weekday())
+    month_start = today.replace(day=1)
+
+    # ------------------------------------------------------------------
+    # REVENUE STATS — EXCLUDE REFUNDED / PENDING / REVERTED
+    #   • paid            -> count full net_amount
+    #   • partially_paid  -> count only paid_amount
+    #   • pending         -> 0 (no money yet)
+    #   • refunded        -> 0 (money was returned)
+    # ------------------------------------------------------------------
+    def _revenue(qs):
+        paid_full = qs.filter(payment_status='paid').aggregate(
+            s=Sum('net_amount')
+        )['s'] or 0
+        partial_paid = qs.filter(payment_status='partially_paid').aggregate(
+            s=Sum('paid_amount')
+        )['s'] or 0
+        return paid_full + partial_paid
+
+    stats = {
+        'total_revenue': _revenue(sales_queryset),
+        'today_revenue': _revenue(sales_queryset.filter(sale_date__date=today)),
+        'week_revenue':  _revenue(sales_queryset.filter(sale_date__date__gte=week_start)),
+        'month_revenue': _revenue(sales_queryset.filter(sale_date__date__gte=month_start)),
+        # count only paid + partially_paid as real sales (not refunded/pending)
+        'total_sales_count': sales_queryset.filter(
+            payment_status__in=['paid', 'partially_paid']
+        ).count(),
+    }
+
+    sales_queryset = sales_queryset.order_by('-sale_date')
+    total_count = sales_queryset.count()
+
+    per_page = request.GET.get('per_page', '10')
+    if per_page == 'all':
+        per_page = total_count or 10
+    else:
+        try:
+            per_page = int(per_page)
+        except ValueError:
+            per_page = 10
+
+    paginator = Paginator(sales_queryset, per_page)
+    page = request.GET.get('page', 1)
+    try:
+        sales = paginator.page(page)
+    except PageNotAnInteger:
+        sales = paginator.page(1)
+    except EmptyPage:
+        sales = paginator.page(paginator.num_pages)
+
+    branches = Branch.objects.filter(company=company, is_active=True).order_by('name')
+
+    qs = request.GET.copy()
+    qs.pop('page', None)
+    querystring = qs.urlencode()
+
+    context = {
+        'sales': sales,
+        'page_obj': sales,
+        'total_count': total_count,
+        'per_page': per_page,
+        'search_query': search_query,
+        'is_admin_or_manager': is_admin,
+        'is_viewing_company': is_viewing_company,
+        'can_view_all_sales': can_view_all,
+        'stats': stats,
+        'branches': branches,
+        'selected_branch': selected_branch,
+        'branch_id': branch_id,
+        'date_from': date_from,
+        'date_to': date_to,
+        'querystring': querystring,
+        'page_title': 'Sales',
+        'page_subtitle': 'Sales history',
+    }
+    return render(request, 'epa_shop/sales.html', context)
+
+
+
+
 # ============================================
 # SINGLE ITEM SALE — Create page
 # ============================================
@@ -990,7 +1139,6 @@ def get_branches(request):
 
 @login_required
 def sale_history(request):
-    """View sale history"""
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -1001,146 +1149,22 @@ def sale_history(request):
 
     sales = Sale.objects.filter(company=company).order_by('-sale_date')
 
+    # Only count real revenue: paid + partially_paid (paid portion only)
+    paid_total = sales.filter(payment_status='paid').aggregate(
+        s=Sum('net_amount'))['s'] or 0
+    partial_total = sales.filter(payment_status='partially_paid').aggregate(
+        s=Sum('paid_amount'))['s'] or 0
+
     context = {
         'sales': sales,
         'total_count': sales.count(),
-        'total_revenue': sales.aggregate(total=models.Sum('net_amount'))['total'] or 0,
+        'total_revenue': paid_total + partial_total,
         'page_title': 'Sales History',
         'page_subtitle': 'All completed sales',
     }
     return render(request, 'epa_shop/sale_history.html', context)
 
-
-# ============================================
-# SALE LIST
-# ============================================
-
-@login_required
-def sale_list(request):
-    """List all sales with pagination + branch filter + live stats"""
-    company, is_viewing_company = get_active_company(request)
-
-    if not company:
-        if request.user.role == 'super_admin':
-            return redirect('/api/support/select/')
-        messages.warning(request, 'You are not assigned to any company.')
-        return redirect('/dashboard/')
-
-    can_view_all = (
-        is_viewing_company or
-        request.user.is_super_admin or
-        request.user.is_company_admin or
-        request.user.is_superuser or
-        request.user.is_staff
-    )
-
-    is_admin = (
-        is_viewing_company or
-        request.user.is_company_admin or
-        request.user.is_company_manager or
-        request.user.is_super_admin or
-        request.user.is_superuser or
-        request.user.is_staff
-    )
-
-    sales_queryset = Sale.objects.filter(company=company)
-
-    if not is_admin and request.user.branch:
-        sales_queryset = sales_queryset.filter(branch=request.user.branch)
-
-    if not can_view_all:
-        today = timezone.localdate()
-        sales_queryset = sales_queryset.filter(sale_date__date=today)
-
-    branch_id = request.GET.get('branch', '').strip()
-    selected_branch = None
-    if branch_id and branch_id.isdigit():
-        selected_branch = Branch.objects.filter(id=int(branch_id), company=company).first()
-        if selected_branch:
-            sales_queryset = sales_queryset.filter(branch=selected_branch)
-
-    date_from = request.GET.get('from', '').strip()
-    date_to   = request.GET.get('to', '').strip()
-    if date_from:
-        sales_queryset = sales_queryset.filter(sale_date__date__gte=date_from)
-    if date_to:
-        sales_queryset = sales_queryset.filter(sale_date__date__lte=date_to)
-
-    search_query = request.GET.get('search', '').strip()
-    if search_query:
-        sales_queryset = sales_queryset.filter(
-            Q(customer_name__icontains=search_query) |
-            Q(company_sale_id__icontains=search_query) |
-            Q(payment_method__icontains=search_query) |
-            Q(payment_status__icontains=search_query)
-        )
-
-    today = timezone.localdate()
-    week_start = today - timedelta(days=today.weekday())
-    month_start = today.replace(day=1)
-
-    stats = {
-        'total_revenue': sales_queryset.aggregate(s=Sum('net_amount'))['s'] or 0,
-        'today_revenue': sales_queryset.filter(
-            sale_date__date=today
-        ).aggregate(s=Sum('net_amount'))['s'] or 0,
-        'week_revenue': sales_queryset.filter(
-            sale_date__date__gte=week_start
-        ).aggregate(s=Sum('net_amount'))['s'] or 0,
-        'month_revenue': sales_queryset.filter(
-            sale_date__date__gte=month_start
-        ).aggregate(s=Sum('net_amount'))['s'] or 0,
-        'total_sales_count': sales_queryset.count(),
-    }
-
-    sales_queryset = sales_queryset.order_by('-sale_date')
-    total_count = sales_queryset.count()
-
-    per_page = request.GET.get('per_page', '10')
-    if per_page == 'all':
-        per_page = total_count or 10
-    else:
-        try:
-            per_page = int(per_page)
-        except ValueError:
-            per_page = 10
-
-    paginator = Paginator(sales_queryset, per_page)
-    page = request.GET.get('page', 1)
-    try:
-        sales = paginator.page(page)
-    except PageNotAnInteger:
-        sales = paginator.page(1)
-    except EmptyPage:
-        sales = paginator.page(paginator.num_pages)
-
-    branches = Branch.objects.filter(company=company, is_active=True).order_by('name')
-
-    qs = request.GET.copy()
-    qs.pop('page', None)
-    querystring = qs.urlencode()
-
-    context = {
-        'sales': sales,
-        'page_obj': sales,
-        'total_count': total_count,
-        'per_page': per_page,
-        'search_query': search_query,
-        'is_admin_or_manager': is_admin,
-        'is_viewing_company': is_viewing_company,
-        'can_view_all_sales': can_view_all,
-        'stats': stats,
-        'branches': branches,
-        'selected_branch': selected_branch,
-        'branch_id': branch_id,
-        'date_from': date_from,
-        'date_to': date_to,
-        'querystring': querystring,
-        'page_title': 'Sales',
-        'page_subtitle': 'Sales history',
-    }
-    return render(request, 'epa_shop/sales.html', context)
-
+    
 
 @login_required
 def sale_lookup_by_barcode(request):
@@ -2767,3 +2791,197 @@ def sale_process_return(request):
         import traceback
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
+
+
+
+# ============================================
+# SALE REVERSE — Restore stock + mark refunded
+# ============================================
+
+def _restore_sale_stock(sale, performed_by=None):
+    """
+    Restore stock for every line item on a reversed/refunded sale.
+
+    - Unit-tracked products (Phone / Electronic):
+        1. Mark the specific Unit back to 'available'
+        2. Clear owner fields
+        3. Recompute total_quantity_in_stock from available units
+        4. Increment BranchStock.quantity_in_stock by +1 for that branch
+    - Accessory (non-unit) products:
+        1. Increment product.total_quantity_in_stock by +qty
+        2. Increment BranchStock.quantity_in_stock by +qty
+
+    Also records a StockMovement of type 'return' for audit trail.
+    """
+    from apps.epa_shop.models import StockMovement
+    restored_units = 0
+    restored_accessory_qty = 0
+
+    for item in sale.items.select_related('unit', 'content_type').all():
+        product = item.item  # GenericForeignKey -> Phone / Electronic / Accessory
+        if product is None:
+            continue
+
+        # Determine branch — prefer the unit's branch, fall back to sale.branch
+        branch = sale.branch
+        if item.unit and getattr(item.unit, 'branch_id', None):
+            branch = item.unit.branch
+
+        # ------------------------------------------------------------
+        # 1. Unit-tracked product (Phone / Electronic)
+        # ------------------------------------------------------------
+        if item.unit:
+            unit = item.unit
+            if unit.status != 'available':
+                # Mark unit back to available and clear owner
+                unit.status = 'available'
+                unit.owner = None
+                unit.owner_name = ''
+                unit.owner_phone = ''
+                unit.sold_date = None
+                unit.save(update_fields=[
+                    'status', 'owner', 'owner_name', 'owner_phone', 'sold_date',
+                ])
+
+                # Recompute product total from available units
+                prev_total = product.total_quantity_in_stock or 0
+                new_total = _bump_product_stock(product, +1, branch=branch)
+
+                # Log stock movement
+                try:
+                    record_stock_movement(
+                        product=product,
+                        movement_type='return',
+                        quantity=+1,
+                        previous_quantity=prev_total,
+                        new_quantity=new_total,
+                        branch=branch,
+                        unit=unit,
+                        reference_id=f"SALE-REVERSE-{sale.id}",
+                        reference_model='Sale',
+                        notes=f"Sale reversed - {sale.customer_name}",
+                        performed_by=performed_by or sale.sold_by,
+                    )
+                except Exception:
+                    import traceback
+                    traceback.print_exc()
+
+                restored_units += 1
+        else:
+            # ------------------------------------------------------------
+            # 2. Accessory (non-unit tracked)
+            # ------------------------------------------------------------
+            qty = int(item.quantity or 0)
+            if qty > 0:
+                prev_total = product.total_quantity_in_stock or 0
+                new_total = _bump_product_stock(product, +qty, branch=branch)
+
+                try:
+                    record_stock_movement(
+                        product=product,
+                        movement_type='return',
+                        quantity=+qty,
+                        previous_quantity=prev_total,
+                        new_quantity=new_total,
+                        branch=branch,
+                        unit=None,
+                        reference_id=f"SALE-REVERSE-{sale.id}",
+                        reference_model='Sale',
+                        notes=f"Sale reversed - {sale.customer_name}",
+                        performed_by=performed_by or sale.sold_by,
+                    )
+                except Exception:
+                    import traceback
+                    traceback.print_exc()
+
+                restored_accessory_qty += qty
+
+    return restored_units, restored_accessory_qty
+
+
+@login_required
+def sale_reverse(request, pk):
+    """
+    Reverse a sale:
+      - Returns all units to available inventory
+      - Re-adds accessory quantities to stock
+      - Updates BranchStock + product total_quantity_in_stock
+      - Marks sale as REFUNDED
+    """
+    company, is_viewing_company = get_active_company(request)
+
+    if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
+        messages.warning(request, 'You are not assigned to any company.')
+        return redirect('/dashboard/')
+
+    sale = get_object_or_404(Sale, pk=pk, company=company)
+
+    # Only paid or partially_paid sales can be reversed
+    if sale.payment_status == 'refunded':
+        messages.info(request, f'Sale #{sale.company_sale_id} is already refunded.')
+        return redirect('/epa_shop/sales/')
+
+    is_authorized = (
+        is_viewing_company
+        or request.user.is_company_admin
+        or request.user.is_company_manager
+        or request.user.is_super_admin
+        or request.user.is_superuser
+        or request.user.is_staff
+    )
+    if not is_authorized:
+        messages.error(request, 'You do not have permission to reverse sales.')
+        return redirect('/epa_shop/sales/')
+
+    if request.method == 'POST':
+        try:
+            with transaction.atomic():
+                restored_units, restored_qty = _restore_sale_stock(
+                    sale, performed_by=request.user
+                )
+
+                # Mark the sale refunded
+                sale.payment_status = 'refunded'
+                sale.save(update_fields=['payment_status'])
+
+                # If linked to an owner, roll back owner stats (best-effort)
+                for item in sale.items.select_related('unit').all():
+                    if item.unit and item.unit.owner:
+                        owner = item.unit.owner
+                        try:
+                            owner.total_purchases = max(
+                                Decimal('0.00'),
+                                (owner.total_purchases or Decimal('0.00'))
+                                - (item.total_price or Decimal('0.00')),
+                            )
+                            owner.purchase_count = max(
+                                0, (owner.purchase_count or 0) - 1
+                            )
+                            owner.save(update_fields=[
+                                'total_purchases', 'purchase_count',
+                            ])
+                        except Exception:
+                            pass
+
+            msg = f'Sale #{sale.company_sale_id} reversed.'
+            if restored_units:
+                msg += f' {restored_units} unit(s) returned to inventory.'
+            if restored_qty:
+                msg += f' {restored_qty} accessory quantity restored.'
+            messages.success(request, msg)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            messages.error(request, f'Error reversing sale: {e}')
+
+        return redirect('/epa_shop/sales/')
+
+    # GET → show confirmation page
+    context = {
+        'sale': sale,
+        'page_title': 'Reverse Sale',
+        'page_subtitle': f'Reverse sale #{sale.company_sale_id}',
+    }
+    return render(request, 'epa_shop/sale_reverse.html', context)
