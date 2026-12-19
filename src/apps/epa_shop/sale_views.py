@@ -452,10 +452,10 @@ def _lookup_customer(company, phone):
 def _lookup_owner(company, phone):
     fields = _model_fields(Owner)
     if 'phone_number' in fields:
-        obj = Owner.objects.filter(company=company, phone_number=phone).first()
+        obj = Owner.objects.filter(company=company, phone=phone).first()
         if obj: return obj
     if 'phone' in fields:
-        return Owner.objects.filter(company=company, phone_number=phone).first()
+        return Owner.objects.filter(company=company, phone=phone).first()
     return None
 
 def _safe_order_customers(qs):
@@ -934,7 +934,7 @@ def sale_process_single(request):
                 if sale.payment_status == 'paid'
                 else f'Sale saved as PENDING. Ref #{sale.company_sale_id}'
             ),
-            'redirect_url': f'/epa_shop/sale/receipt/{sale.id}/',
+            'redirect_url': f'/epa_shop/sale/receipt-2/{sale.id}/',
         })
 
     except SaleCreationError as e:
@@ -943,6 +943,28 @@ def sale_process_single(request):
         import traceback
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
+
+
+@login_required
+def sale_receipt_2(request, pk):
+    company, is_viewing_company = get_active_company(request)
+    sale = get_object_or_404(
+        Sale.objects.select_related('company', 'branch', 'sold_by', 'customer'),
+        pk=pk, company=company,
+    )
+    sale_items = SaleItem.objects.filter(sale=sale).select_related('unit')
+    from apps.companies.settings_views import get_company_settings
+    receipt_settings = get_company_settings(company).get('receipt', {})
+
+    return render(request, 'epa_shop/sale_receipt_2.html', {
+        'sale': sale,
+        'sale_items': sale_items,
+        'company': company,
+        'receipt_settings': receipt_settings,
+        'is_viewing_company': is_viewing_company,
+    })
+
+
 
 
 # ============================================

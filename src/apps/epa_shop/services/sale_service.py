@@ -204,7 +204,7 @@ def create_sale(data: SaleInput) -> Sale:
                     )
 
             available = product.units.filter(status='available').count()
-            if available < line.quantity:
+            if not line.unit_identifier and available < line.quantity:
                 raise SaleCreationError(
                     f'Insufficient stock for "{product.name}". Available: {available}'
                 )
@@ -334,31 +334,38 @@ def create_sale(data: SaleInput) -> Sale:
             )
             .first()
         )
-        if not branch_stock:
-            # First sale for this product in this branch — create the row
-            # with a quantity of 0 (then the check below will catch
-            # underflow if the caller didn't give us branch stock to sell).
-            branch_stock = BranchStock.objects.create(
-                company=data.company,
-                branch=data.branch,
-                content_type=ct,
-                object_id=product.id,
-                quantity_in_stock=0,
-            )
-            if line.quantity > 0:
-                raise SaleCreationError(
-                    f'No BranchStock row for "{product.name}" at '
-                    f'"{data.branch.name}". Create the stock record first.'
+        if unit is not None:
+            # Single-unit sale — the unit was already validated as available
+            # in Step 1. BranchStock is a quantity cache; keep it in sync if
+            # the row exists, but don't raise on missing/stale cache.
+            if branch_stock and branch_stock.quantity_in_stock > 0:
+                branch_stock.quantity_in_stock -= 1
+                branch_stock.save(update_fields=['quantity_in_stock'])
+        else:
+            # Quantity-based sale (accessories, non-unit phone/electronic) —
+            # enforce the branch stock count.
+            if not branch_stock:
+                branch_stock = BranchStock.objects.create(
+                    company=data.company,
+                    branch=data.branch,
+                    content_type=ct,
+                    object_id=product.id,
+                    quantity_in_stock=0,
                 )
+                if line.quantity > 0:
+                    raise SaleCreationError(
+                        f'No BranchStock row for "{product.name}" at '
+                        f'"{data.branch.name}". Create the stock record first.'
+                    )
 
-        if branch_stock.quantity_in_stock < line.quantity:
-            raise SaleCreationError(
-                f'Branch "{data.branch.name}" has only '
-                f'{branch_stock.quantity_in_stock} of "{product.name}" '
-                f'(needed {line.quantity}).'
-            )
-        branch_stock.quantity_in_stock -= line.quantity
-        branch_stock.save(update_fields=['quantity_in_stock'])
+            if branch_stock.quantity_in_stock < line.quantity:
+                raise SaleCreationError(
+                    f'Branch "{data.branch.name}" has only '
+                    f'{branch_stock.quantity_in_stock} of "{product.name}" '
+                    f'(needed {line.quantity}).'
+                )
+            branch_stock.quantity_in_stock -= line.quantity
+            branch_stock.save(update_fields=['quantity_in_stock'])
 
         # --- 6d. COGS snapshot ---
         unit_cost, line_cogs = _snapshot_cogs(product, line.unit_price, line.quantity)
