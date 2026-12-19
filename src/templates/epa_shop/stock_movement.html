@@ -335,14 +335,13 @@
             overflow-x: auto !important;
         }
         .table-excel {
-            min-width: 1000px; /* Forces scroll for all columns */
+            min-width: 1000px;
         }
         .table-excel th, .table-excel td {
             padding: 6px 8px;
             font-size: 11px;
         }
         
-        /* Stack the filter bar */
         .filter-bar {
             grid-template-columns: 1fr;
             gap: 6px;
@@ -352,9 +351,8 @@
         .search-input, .filter-select { font-size: 11px; padding: 5px 8px; }
         .btn-filter { font-size: 11px; padding: 5px 8px; }
 
-        /* Pagination stays on one row */
         .pagination-container { padding: 8px 10px; gap: 6px; }
-        .pagination-label { display: none; } /* hide "Show" label */
+        .pagination-label { display: none; }
         .per-page-select { font-size: 10px; padding: 3px 5px; }
         .pagination .page-link { padding: 3px 7px; font-size: 10px; }
     }
@@ -365,13 +363,11 @@
 <div class="row">
     <div class="col-12">
 
-        <!-- ============================================ -->
-        <!-- FILTER BAR                                   -->
-        <!-- ============================================ -->
+        <!-- FILTER BAR -->
         <div class="filter-bar">
             <div class="filter-field">
                 <label>Search</label>
-                <input type="text" class="search-input" placeholder="Search product, ref, notes..." 
+                <input type="text" class="search-input" placeholder="Search movement ID, ref, notes..." 
                        id="searchInput" value="{{ search_query }}">
             </div>
 
@@ -403,9 +399,7 @@
             </div>
         </div>
 
-        <!-- ============================================ -->
-        <!-- MOVEMENTS TABLE                              -->
-        <!-- ============================================ -->
+        <!-- MOVEMENTS TABLE -->
         <div class="card">
             <div class="card-header">
                 <div class="card-header-flex">
@@ -427,7 +421,7 @@
                         <thead>
                             <tr>
                                 <th class="sortable-header" data-sort="id" onclick="sortTable('id')"># <span class="sort-icon"></span></th>
-                                <th class="sortable-header" data-sort="code" onclick="sortTable('code')">Product Code <span class="sort-icon"></span></th>
+                                <th class="sortable-header" data-sort="movement_id" onclick="sortTable('movement_id')">ID <span class="sort-icon"></span></th>
                                 <th class="sortable-header" data-sort="type" onclick="sortTable('type')">Type <span class="sort-icon"></span></th>
                                 <th class="sortable-header" data-sort="qty" onclick="sortTable('qty')">Qty <span class="sort-icon"></span></th>
                                 <th class="sortable-header" data-sort="prev" onclick="sortTable('prev')">Prev <span class="sort-icon"></span></th>
@@ -441,7 +435,7 @@
                         <tbody>
                             {% for movement in page_obj %}
                             <tr data-id="{{ forloop.counter|add:page_obj.start_index|add:-1 }}"
-                                data-code="{{ movement.product_code|default:'-' }}"
+                                data-movement-id="{{ movement.id }}"
                                 data-type="{{ movement.movement_type }}"
                                 data-qty="{{ movement.quantity }}"
                                 data-prev="{{ movement.previous_quantity }}"
@@ -453,7 +447,9 @@
                                 
                                 <td>{{ forloop.counter|add:page_obj.start_index|add:-1 }}</td>
                                 <td>
-                                    <span style="font-family: monospace; font-size: 12px; color: #555;">{{ movement.product_code }}</span>
+                                    <span class="badge" style="background: #e9ecef; color: #000; border: 1px solid #000; padding: 2px 10px; font-size: 12px; font-weight: 700; font-family: monospace;">
+                                        #{{ movement.id }}
+                                    </span>
                                 </td>
                                 <td>
                                     <span class="movement-type-badge movement-{{ movement.movement_type }}">
@@ -605,9 +601,9 @@ function sortTable(column) {
                 valueA = parseInt(a.dataset.id) || 0;
                 valueB = parseInt(b.dataset.id) || 0;
                 break;
-            case 'code':
-                valueA = a.dataset.code || '';
-                valueB = b.dataset.code || '';
+            case 'movement_id':
+                valueA = parseInt(a.dataset.movementId) || 0;
+                valueB = parseInt(b.dataset.movementId) || 0;
                 break;
             case 'type':
                 valueA = a.dataset.type || '';
@@ -691,7 +687,6 @@ function changePerPage(value) {
     window.location.href = currentUrl.toString();
 }
 
-// Auto-apply filter on input change with debounce
 document.addEventListener('DOMContentLoaded', function() {
     const searchInput = document.getElementById('searchInput');
     const typeFilter = document.getElementById('typeFilter');
@@ -725,7 +720,6 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 });
 
-// Keyboard shortcut: Enter to search
 document.addEventListener('keydown', function(e) {
     if (e.key === 'Enter') {
         const activeElement = document.activeElement;

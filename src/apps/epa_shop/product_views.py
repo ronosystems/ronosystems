@@ -729,7 +729,7 @@ def unit_reverse_sale(request, sale_id):
                             unit=sale_item.unit,
                             reference_id=f'SALE-REVERSE-{locked_sale.id}',
                             reference_model='Sale',
-                            notes=f'Sale reversed - returned to inventory (Sale #{locked_sale.company_sale_id})',
+                            notes=f'Sale #{locked_sale.company_sale_id} reversed',
                             performed_by=request.user,
                         )
 

@@ -373,9 +373,7 @@
 <div class="row">
     <div class="col-12">
 
-        {# ════════════════════════════════════════════════════════ #}
-        {# 1. COMPANY AGENT                                          #}
-        {# ════════════════════════════════════════════════════════ #}
+        {# 1. COMPANY AGENT #}
         {% if user.role == 'company_agent' %}
             <div class="agent-banner">
                 <div class="agent-banner-inner">
@@ -416,9 +414,7 @@
                 </div>
             </div>
 
-        {# ════════════════════════════════════════════════════════ #}
-        {# 2. MPESA AGENT                                            #}
-        {# ════════════════════════════════════════════════════════ #}
+        {# 2. MPESA AGENT #}
         {% elif user.role == 'mpesa_agent' %}
             <div class="mpesa-hero">
                 <div class="mpesa-hero-company">{{ user.company.name|default:"COMPANY" }}</div>
@@ -428,9 +424,7 @@
                 <div class="mpesa-hero-pill"><i class="fas fa-sim-card"></i> M-PESA AGENT</div>
             </div>
 
-        {# ════════════════════════════════════════════════════════ #}
-        {# 3. ADMIN / MANAGER — full dashboard                       #}
-        {# ════════════════════════════════════════════════════════ #}
+        {# 3. ADMIN / MANAGER #}
         {% elif user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'company_manager' %}
             <div class="admin-hero-wrap">
                 <div class="admin-hero {% if user.role == 'company_manager' %}manager-hero{% endif %}">
@@ -484,7 +478,7 @@
                 </div>
             </div>
 
-            <!-- 3-COLUMN GRID (Charts + Finance) -->
+            <!-- 3-COLUMN GRID -->
             <div class="dashboard-charts-row">
                 <div class="panel-card">
                     <div class="panel-title">
@@ -556,7 +550,7 @@
                 </div>
             </div>
 
-            <!-- Recent Sales & Stock Movements (Table Views) -->
+            <!-- Recent Sales & Stock Movements -->
             <div class="sales-stock-row">
                 <!-- Recent Sales -->
                 <div class="card">
@@ -589,7 +583,7 @@
                     </div>
                 </div>
 
-                <!-- Stock Movements (TABLE) -->
+                <!-- Stock Movements (TABLE — ID instead of Code) -->
                 <div class="card">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <h6 class="mb-0"><i class="fas fa-history"></i> Stock Movements</h6>
@@ -599,12 +593,16 @@
                         <div class="table-responsive" style="border-top: 2px solid #000000;">
                             <table class="table-excel table-hover mb-0">
                                 <thead>
-                                    <tr><th>Code</th><th>Type</th><th>Qty</th><th>Notes</th><th>Date</th></tr>
+                                    <tr><th>ID</th><th>Type</th><th>Qty</th><th>Notes</th><th>Date</th></tr>
                                 </thead>
                                 <tbody>
                                     {% for movement in recent_movements %}
                                     <tr>
-                                        <td class="movement-code-cell">{{ movement.product_code|default:"-" }}</td>
+                                        <td class="movement-code-cell">
+                                            <span class="badge" style="background: #e9ecef; color: #000; border: 1px solid #000; padding: 2px 10px; font-size: 11px; font-weight: 700; font-family: monospace;">
+                                                #{{ movement.id }}
+                                            </span>
+                                        </td>
                                         <td>
                                             <span class="movement-type-badge movement-{{ movement.movement_type }}">
                                                 {{ movement.movement_type|title }}
@@ -630,9 +628,7 @@
                 </div>
             </div>
 
-        {# ════════════════════════════════════════════════════════ #}
-        {# 4. STOCK CONTROLLER                                       #}
-        {# ════════════════════════════════════════════════════════ #}
+        {# 4. STOCK CONTROLLER #}
         {% elif user.role == 'stock_controller' %}
             <div class="admin-hero-wrap">
                 <div class="admin-hero staff-hero">
@@ -685,12 +681,16 @@
                     <div class="table-responsive" style="border-top: 2px solid #000000;">
                         <table class="table-excel table-hover mb-0">
                             <thead>
-                                <tr><th>Code</th><th>Type</th><th>Qty</th><th>Notes</th><th>Date</th></tr>
+                                <tr><th>ID</th><th>Type</th><th>Qty</th><th>Notes</th><th>Date</th></tr>
                             </thead>
                             <tbody>
                                 {% for movement in recent_movements %}
                                 <tr>
-                                    <td class="movement-code-cell">{{ movement.product_code|default:"-" }}</td>
+                                    <td class="movement-code-cell">
+                                        <span class="badge" style="background: #e9ecef; color: #000; border: 1px solid #000; padding: 2px 10px; font-size: 11px; font-weight: 700; font-family: monospace;">
+                                            #{{ movement.id }}
+                                        </span>
+                                    </td>
                                     <td>
                                         <span class="movement-type-badge movement-{{ movement.movement_type }}">
                                             {{ movement.movement_type|title }}
@@ -715,9 +715,7 @@
                 </div>
             </div>
 
-        {# ════════════════════════════════════════════════════════ #}
-        {# 5. TECHNICIAN                                             #}
-        {# ════════════════════════════════════════════════════════ #}
+        {# 5. TECHNICIAN #}
         {% elif user.role == 'company_technician' %}
             <div class="admin-hero-wrap">
                 <div class="admin-hero staff-hero">
@@ -756,9 +754,7 @@
                 </div>
             </div>
 
-        {# ════════════════════════════════════════════════════════ #}
-        {# 6. CUSTOMER CARE                                          #}
-        {# ════════════════════════════════════════════════════════ #}
+        {# 6. CUSTOMER CARE #}
         {% elif user.role == 'customer_care' %}
             <div class="admin-hero-wrap">
                 <div class="admin-hero staff-hero">
@@ -799,9 +795,7 @@
                 </div>
             </div>
 
-        {# ════════════════════════════════════════════════════════ #}
-        {# 7. COMPANY STAFF                                          #}
-        {# ════════════════════════════════════════════════════════ #}
+        {# 7. COMPANY STAFF #}
         {% elif user.role == 'company_staff' %}
             <div class="admin-hero-wrap">
                 <div class="admin-hero staff-hero">
@@ -839,9 +833,7 @@
                 </div>
             </div>
 
-        {# ════════════════════════════════════════════════════════ #}
-        {# 8. FALLBACK                                               #}
-        {# ════════════════════════════════════════════════════════ #}
+        {# 8. FALLBACK #}
         {% else %}
             <div class="card">
                 <div class="card-body text-center py-5">
