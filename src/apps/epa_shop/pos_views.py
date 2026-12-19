@@ -876,27 +876,50 @@ def pos_tax_preview(request):
 # ============================================
 @require_GET
 def pos_today_sales(request):
-    """Fetch today's sales for the active branch/company."""
     try:
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
             return err
         today = timezone.now().date()
-        sales_qs = Sale.objects.filter(company=company, sale_date__date=today).order_by('-sale_date')
+
+        sales_qs = Sale.objects.filter(company=company, sale_date__date=today)
+
+        # Exclude reversed/refunded/returned/reverted sales
+        field_names = {f.name for f in Sale._meta.get_fields()}
+        exclude_q = Q()
+        if 'payment_status' in field_names:
+            exclude_q |= Q(payment_status__in=[
+                'refunded', 'returned', 'reversed', 'reverted', 'void', 'voided', 'cancelled', 'canceled',
+            ])
+        if 'status' in field_names:
+            exclude_q |= Q(status__in=[
+                'refunded', 'returned', 'reversed', 'reverted', 'void', 'voided', 'cancelled', 'canceled',
+            ])
+        for flag in ('is_refunded', 'is_returned', 'is_reversed', 'is_reverted', 'is_void'):
+            if flag in field_names:
+                exclude_q |= Q(**{flag: True})
+        if exclude_q:
+            sales_qs = sales_qs.exclude(exclude_q)
+
+        sales_qs = sales_qs.order_by('-sale_date')
+
         if cashier_branch_id:
             sales_qs = sales_qs.filter(branch_id=cashier_branch_id)
         if cashier.get('role') == 'company_cashier' and not cashier.get('is_owner'):
             sales_qs = sales_qs.filter(sold_by_id=cashier['id'])
+
         sales_data = []
         for s in sales_qs:
             cashier_name = 'System'
             if s.sold_by:
-                if hasattr(s.sold_by, 'get_full_name'):
-                    cashier_name = s.sold_by.get_full_name() or s.sold_by.username
-                else:
-                    cashier_name = str(s.sold_by)
+                cashier_name = (
+                    s.sold_by.get_full_name() or s.sold_by.username
+                    if hasattr(s.sold_by, 'get_full_name')
+                    else str(s.sold_by)
+                )
             sales_data.append({
-                'id': s.id, 'receipt_number': s.company_sale_id,
+                'id': s.id,
+                'receipt_number': s.company_sale_id,
                 'sale_date': s.sale_date.isoformat(),
                 'customer_name': s.customer_name or 'Walk-in',
                 'customer_phone': s.customer_phone or '',

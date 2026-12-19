@@ -5044,43 +5044,81 @@ function payPendingOrder(sale) {
 
 async function loadTodaySales() {
     const tbody = document.getElementById('todaySalesBody');
-    const totalDisplay = document.getElementById('todaySalesTotal');
-    if (!tbody) return;
-    
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px;">Loading...</td></tr>';
-    if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
+    const totalEl = document.getElementById('todaySalesTotal');
+
+    if (tbody) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:20px;color:#888;">Loading today\'s sales...</td></tr>';
+    }
+    if (totalEl) totalEl.textContent = 'Total: KSh 0.00';
 
     try {
-        const response = await fetch('/epa_shop/pos/api/today-sales/');
-        if (!response.ok) throw new Error('Network response was not ok');
-        const data = await response.json();
-        renderTodaySales(data);
-    } catch (error) {
-        console.warn("Network failed, loading from local IndexedDB...", error);
-        try {
-            const localSales = await window.OfflineOutbox.getTodaySales();
-            if (localSales && localSales.length > 0) {
-                const formattedSales = localSales.map(s => ({
-                    id: s.receipt_number,
-                    receipt_number: s.receipt_number,
-                    sale_date: s.sale_date,
-                    total: parseFloat(s.total) || 0,
-                    customer_name: s.customer_name,
-                    customer_phone: s.customer_phone,
-                    cashier_name: s.cashier_name,
-                    payment_method: s.payment_method
-                }));
-                renderTodaySales(formattedSales);
-            } else {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: #888;">No sales recorded today (Offline).</td></tr>';
-                if (totalDisplay) totalDisplay.textContent = 'Total: KSh 0.00';
-            }
-        } catch (dbErr) {
-            console.error("Local DB read failed:", dbErr);
-            tbody.innerHTML = '<tr><td colspan="6" style="color:red; text-align:center; padding: 20px;">Failed to load sales.</td></tr>';
+        const res = await fetch('/epa_shop/pos/api/today-sales/', {
+            credentials: 'same-origin',
+            headers: { 'Accept': 'application/json' }
+        });
+
+        if (!res.ok) {
+            throw new Error('HTTP ' + res.status);
         }
+
+        const data = await res.json();
+        const sales = Array.isArray(data) ? data : (data.sales || []);
+
+        if (!tbody) return;
+
+        if (sales.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:20px;color:#888;">No sales recorded today.</td></tr>';
+            if (totalEl) totalEl.textContent = 'Total: KSh 0.00';
+            return;
+        }
+
+        let grandTotal = 0;
+        const rows = sales.map(s => {
+            const total = Number(s.total) || 0;
+            grandTotal += total;
+
+            const saleId = escapeHtml(s.receipt_number || s.id || '-');
+            const customer = escapeHtml(s.customer_name || 'Walk-in');
+            const cashier = escapeHtml(s.cashier_name || 'System');
+            const dateStr = s.sale_date ? new Date(s.sale_date).toLocaleString() : '-';
+            const totalStr = 'KSh ' + total.toLocaleString(undefined, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+
+            return `
+                <tr>
+                    <td style="padding:6px 8px;">${escapeHtml(dateStr)}</td>
+                    <td style="padding:6px 8px;">${saleId}</td>
+                    <td style="padding:6px 8px;">${customer}</td>
+                    <td style="padding:6px 8px;">${cashier}</td>
+                    <td style="padding:6px 8px; text-align:right; font-weight:700;">${totalStr}</td>
+                    <td style="padding:6px 8px; text-align:center;">
+                        <button type="button" class="btn-3d" style="height:26px; padding:0 8px; font-size:11px;" onclick="viewSaleReceipt(${s.id})">
+                            <i class="fas fa-receipt"></i> View
+                        </button>
+                    </td>
+                </tr>
+            `;
+        });
+
+        tbody.innerHTML = rows.join('');
+
+        if (totalEl) {
+            totalEl.textContent = 'Total: KSh ' + grandTotal.toLocaleString(undefined, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+    } catch (err) {
+        console.error('loadTodaySales error:', err);
+        if (tbody) {
+            tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:20px;color:#cc0000;">Failed to load today\'s sales.</td></tr>';
+        }
+        if (totalEl) totalEl.textContent = 'Total: KSh 0.00';
     }
 }
+
 
 function renderTodaySales(data) {
     const tbody = document.getElementById('todaySalesBody');
