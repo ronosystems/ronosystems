@@ -4,6 +4,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.models import LogEntry
 from django.contrib.auth.admin import UserAdmin
+from django.contrib.auth.forms import UserChangeForm
 from django.contrib.auth.hashers import make_password
 from django.db import connection
 from django.db.models import ProtectedError
@@ -16,7 +17,27 @@ from .models import User, Membership, WebAuthnCredential
 # ============================================================
 # FORMS
 # ============================================================
-class UserAdminForm(forms.ModelForm):
+class UserAdminForm(UserChangeForm):
+    """
+    Inherits from UserChangeForm so the `password` field uses Django's
+    readonly password hash widget with the 'this form' reset link.
+    Also exposes direct password reset inputs.
+    """
+    password = None  # hide raw hash input; UserChangeForm renders readonly hash + link
+
+    new_password1 = forms.CharField(
+        required=False,
+        widget=forms.PasswordInput(render_value=False),
+        label="New Password",
+        help_text="Leave blank to keep existing password.",
+    )
+    new_password2 = forms.CharField(
+        required=False,
+        widget=forms.PasswordInput(render_value=False),
+        label="Confirm New Password",
+        help_text="Enter the same password again to confirm.",
+    )
+
     dashboard_pin_raw = forms.CharField(
         required=False,
         widget=forms.PasswordInput(render_value=False),
@@ -39,8 +60,26 @@ class UserAdminForm(forms.ModelForm):
             self.fields['dashboard_pin'].widget = forms.HiddenInput()
             self.fields['dashboard_pin'].required = False
 
+    def clean(self):
+        cleaned = super().clean()
+        p1 = cleaned.get('new_password1')
+        p2 = cleaned.get('new_password2')
+        if p1 or p2:
+            if p1 != p2:
+                self.add_error('new_password2', "Passwords do not match.")
+            elif len(p1) < 8:
+                self.add_error('new_password1', "Password must be at least 8 characters.")
+        return cleaned
+
     def save(self, commit=True):
         user = super().save(commit=False)
+
+        # Password reset
+        new_pw = self.cleaned_data.get('new_password1')
+        if new_pw:
+            user.set_password(new_pw)
+
+        # Dashboard PIN
         raw_pin = (self.cleaned_data.get('dashboard_pin_raw') or '').strip()
         clear = self.cleaned_data.get('clear_dashboard_pin')
 
@@ -159,6 +198,7 @@ class CustomUserAdmin(UserAdmin):
             'fields': (
                 ('email', 'username'),
                 'password',
+                ('new_password1', 'new_password2'),
             ),
         }),
         ('Personal Info', {
@@ -373,7 +413,6 @@ class MembershipAdmin(admin.ModelAdmin):
         'created_at', 'updated_at',
     )
 
-    # POS PIN and Dashboard PIN are in their own separate fieldsets/rows
     fieldsets = (
         ('Identity & Role', {
             'fields': (
