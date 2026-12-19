@@ -919,14 +919,12 @@ class Sale(models.Model):
 
     sale_number = models.PositiveIntegerField(default=1, editable=False)
     company_sale_id = models.CharField(max_length=50, blank=True, editable=False)
-    barcode_number = models.CharField(max_length=50, unique=True, null=True, blank=True, db_index=True, editable=False)
+    barcode_number = models.CharField(
+        max_length=50, null=True, blank=True, db_index=True, editable=False
+    )
 
     customer = models.ForeignKey(
-        Customer, 
-        on_delete=models.SET_NULL, 
-        null=True, 
-        blank=True, 
-        related_name='epa_sales'
+        Customer, on_delete=models.SET_NULL, null=True, blank=True, related_name='epa_sales'
     )
 
     customer_name = models.CharField(max_length=200)
@@ -939,12 +937,8 @@ class Sale(models.Model):
     net_amount = models.DecimalField(max_digits=10, decimal_places=2)
     cogs_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
 
-    # NEW: Order assignment tracking
     assigned_to = models.ForeignKey(
-        User, 
-        on_delete=models.SET_NULL, 
-        null=True, 
-        blank=True, 
+        User, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='assigned_orders',
         help_text="Staff member who picked this order for follow-up"
     )
@@ -967,12 +961,9 @@ class Sale(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-
-    # For offline sales, we can store a UUID to match with the client-side record
     client_uuid = models.UUIDField(null=True, blank=True, unique=True, db_index=True)
     local_receipt_number = models.CharField(max_length=50, blank=True)
     created_offline = models.BooleanField(default=False)
-
 
     class Meta:
         db_table = 'epa_sales'
@@ -987,7 +978,7 @@ class Sale(models.Model):
         ]
         unique_together = [
             ['company', 'sale_number'],
-            ['company', 'company_sale_id'], 
+            ['company', 'company_sale_id'],
             ['company', 'barcode_number'],
         ]
 
@@ -995,31 +986,37 @@ class Sale(models.Model):
         return f"Sale #{self.company_sale_id} - {self.customer_name}"
 
     def save(self, *args, **kwargs):
-        # 1. If we're creating a new sale, auto-generate the sale_number
+        from django.db import IntegrityError, transaction
+        from django.db.models import Max
+
         if self._state.adding:
-            last_sale = Sale.objects.filter(company=self.company).order_by('-sale_number').first()
-            self.sale_number = (last_sale.sale_number + 1) if last_sale else 1
+            with transaction.atomic():
+                # Lock the company row to serialize sale number generation
+                # per company, avoiding race conditions.
+                last_sale = (
+                    Sale.objects.select_for_update()
+                    .filter(company=self.company)
+                    .aggregate(max_num=Max('sale_number'))
+                )
+                self.sale_number = (last_sale['max_num'] or 0) + 1
 
-        # 2. Always generate company_sale_id from the actual sale_number
-        self.company_sale_id = f"SALE-{str(self.sale_number).zfill(5)}"
-
-        # 3. Auto-generate the scannable barcode (BAR-000001 matching the sale_number)
-        if not self.barcode_number:
-            self.barcode_number = f"BAR-{str(self.sale_number).zfill(6)}"
-
-        # 4. Retry loop to handle race conditions
-        from django.db import IntegrityError
-        for attempt in range(5):
-            try:
-                super().save(*args, **kwargs)
-                return  # ✅ Success
-            except IntegrityError:
-                # Number collision — bump and retry
-                self.sale_number += 1
+                # Per-company sale id + barcode derived from sale_number
                 self.company_sale_id = f"SALE-{str(self.sale_number).zfill(5)}"
-                self.barcode_number = f"BAR-{str(self.sale_number).zfill(6)}"
-                if attempt == 4:
-                    raise  # Give up after 5 tries
+                if not self.barcode_number:
+                    self.barcode_number = f"BAR-{str(self.sale_number).zfill(6)}"
+
+                for attempt in range(5):
+                    try:
+                        super().save(*args, **kwargs)
+                        return
+                    except IntegrityError:
+                        self.sale_number += 1
+                        self.company_sale_id = f"SALE-{str(self.sale_number).zfill(5)}"
+                        self.barcode_number = f"BAR-{str(self.sale_number).zfill(6)}"
+                        if attempt == 4:
+                            raise
+        else:
+            super().save(*args, **kwargs)
 
     @property
     def item_count(self):
@@ -1072,13 +1069,29 @@ class ReturnItem(models.Model):
 # ============================================
 
 class StockMovement(models.Model):
-    MOVEMENT_TYPES = (('purchase', 'Purchase Order'), ('sale', 'Sale'), ('return', 'Return'), ('adjustment', 'Adjustment'), ('transfer', 'Branch Transfer'), ('damage', 'Damaged/Write-off'))
-    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='stock_movements')
-    branch = models.ForeignKey('companies.Branch', on_delete=models.CASCADE, related_name='stock_movements', null=True, blank=True)
+    MOVEMENT_TYPES = (
+        ('purchase', 'Purchase Order'),
+        ('sale', 'Sale'),
+        ('return', 'Return'),
+        ('adjustment', 'Adjustment'),
+        ('transfer', 'Branch Transfer'),
+        ('damage', 'Damaged/Write-off'),
+    )
+
+    company = models.ForeignKey(
+        Company, on_delete=models.CASCADE, related_name='stock_movements'
+    )
+    branch = models.ForeignKey(
+        'companies.Branch', on_delete=models.CASCADE,
+        related_name='stock_movements', null=True, blank=True
+    )
     content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
     object_id = models.PositiveIntegerField(db_index=True)
     product = GenericForeignKey('content_type', 'object_id')
-    unit = models.ForeignKey(Unit, on_delete=models.SET_NULL, null=True, blank=True, related_name='stock_movements')
+    unit = models.ForeignKey(
+        Unit, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='stock_movements'
+    )
 
     movement_type = models.CharField(max_length=20, choices=MOVEMENT_TYPES)
     quantity = models.IntegerField()
@@ -1087,33 +1100,41 @@ class StockMovement(models.Model):
     reference_id = models.CharField(max_length=100, blank=True)
     reference_model = models.CharField(max_length=50, blank=True)
     notes = models.TextField(blank=True)
-    performed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name='stock_movements')
+    performed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, related_name='stock_movements'
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = 'epa_stock_movements'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['company', 'reference_id']),
+            models.Index(fields=['company', 'reference_model', 'reference_id']),
+            models.Index(fields=['company', 'movement_type', 'created_at']),
+            models.Index(fields=['content_type', 'object_id']),
+        ]
+        # Prevent double-posting the same movement for the same reference
+        # within the same company (e.g. stock being decremented twice for one sale).
+        unique_together = [
+            ['company', 'reference_model', 'reference_id', 'movement_type', 'content_type', 'object_id'],
+        ]
 
     @property
     def product_name(self):
         if self.product:
-            # Try 'name' (Phones/Electronics/Accessories)
             if hasattr(self.product, 'name'):
                 return self.product.name
-            # Try 'display_name' (some apps use this)
             if hasattr(self.product, 'display_name'):
                 return self.product.display_name
-            # Fallback to string representation
             return str(self.product)
         return "Unknown Product"
 
     @property
     def product_code(self):
         if self.product:
-            # Try 'product_code' (Phones/Electronics/Accessories)
             if hasattr(self.product, 'product_code'):
                 return self.product.product_code or f"ID: {self.object_id}"
-            # Fallback to the object's PK
             return f"ID: {self.object_id}"
         return "-"
 
