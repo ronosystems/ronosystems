@@ -189,7 +189,6 @@ class Owner(models.Model):
 # ============================================
 # BASE PRODUCT
 # ============================================
-
 class BaseProduct(models.Model):
     company = models.ForeignKey(Company, on_delete=models.CASCADE)
     product_code = models.CharField(max_length=20, db_index=True, unique=False, null=True, blank=True)
@@ -232,8 +231,13 @@ class BaseProduct(models.Model):
         return f"{prefix}{str(next_number).zfill(6)}"
 
     def save(self, *args, **kwargs):
+        # Normalize empty barcode to None so unique_together
+        # (company, barcode) does not collide for products without a barcode.
+        if self.barcode == '':
+            self.barcode = None
+
         skip_auto_generate = kwargs.pop('skip_auto_generate', False)
-        
+
         # 1. If skipping, just save normally
         if skip_auto_generate:
             super().save(*args, **kwargs)
@@ -245,36 +249,36 @@ class BaseProduct(models.Model):
             return
 
         from .models import Phone, Electronic, Accessory
-        
+
         # 3. Retry loop to handle concurrent saves (race conditions)
         for attempt in range(20):
             # Generate the next sequential code
             new_code = self.generate_unique_product_code()
-            
+
             # Quick check to prevent obvious duplicates
             code_exists = False
             for model in [Phone, Electronic, Accessory]:
                 if model.objects.filter(company=self.company, product_code=new_code).exclude(pk=self.pk).exists():
                     code_exists = True
                     break
-            
+
             if code_exists:
                 continue
-                
+
             self.product_code = new_code
-            
+
             try:
                 # Try to save. The DB will throw IntegrityError if another thread grabbed it.
                 super().save(*args, **kwargs)
-                return # Success!
+                return  # Success!
             except IntegrityError:
-                # Race condition caught! 
+                # Race condition caught!
                 # Clear the code and loop again to get the new highest number.
                 self.product_code = None
                 if attempt == 19:
                     # If we failed 20 times, throw the error up.
-                    raise 
-        
+                    raise
+
         # 4. Fallback (Extreme edge case)
         import time
         timestamp = int(time.time() * 1000) % 1000000
@@ -293,7 +297,6 @@ class BaseProduct(models.Model):
         return s.quantity_in_stock if s else 0
 
     def total_stock(self):
-        # Cleaned up the weird __import__ hack
         from django.db.models import Sum
         return self.branch_stocks.aggregate(t=Sum('quantity_in_stock'))['t'] or 0
 
@@ -302,7 +305,7 @@ class BaseProduct(models.Model):
         # Ensure we don't have "None" or empty strings
         b = (self.brand or '').strip()
         m = (self.model or self.model_number or '').strip()
-        
+
         # If both exist, combine them. If only one exists, use that.
         if b and m:
             return f"{b} {m}"
@@ -564,7 +567,10 @@ class Phone(BaseProduct):
     class Meta:
         db_table = 'epa_phones'
         ordering = ['-created_at']
-        unique_together = ['company', 'product_code']
+        unique_together = [
+            ['company', 'product_code'],
+            ['company', 'barcode'],
+        ]
         indexes = [
             models.Index(fields=['company', 'is_active']),
             models.Index(fields=['imei']),
@@ -636,7 +642,10 @@ class Electronic(BaseProduct):
     class Meta:
         db_table = 'epa_electronics'
         ordering = ['-created_at']
-        unique_together = ['company', 'product_code']
+        unique_together = [
+            ['company', 'product_code'],
+            ['company', 'barcode'],
+        ]
         indexes = [
             models.Index(fields=['company', 'is_active']),
             models.Index(fields=['serial_number']),
@@ -706,7 +715,10 @@ class Accessory(BaseProduct):
     class Meta:
         db_table = 'epa_accessories'
         ordering = ['-created_at']
-        unique_together = ['company', 'product_code']
+        unique_together = [
+            ['company', 'product_code'],
+            ['company', 'barcode'],
+        ]
         indexes = [
             models.Index(fields=['company', 'is_active']),
             models.Index(fields=['owner']),
