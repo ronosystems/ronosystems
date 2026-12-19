@@ -35,12 +35,15 @@ def env_bool(key: str, default: bool = False) -> bool:
     return val.strip().lower() in ('1', 'true', 'yes', 'on')
 
 
-
 def get_git_commit_hash():
     try:
-        return subprocess.check_output(['git', 'rev-parse', '--short', 'HEAD'], stderr=subprocess.DEVNULL).decode('utf-8').strip()
+        return subprocess.check_output(
+            ['git', 'rev-parse', '--short', 'HEAD'],
+            stderr=subprocess.DEVNULL,
+        ).decode('utf-8').strip()
     except Exception:
         return "dev"
+
 
 APP_VERSION = get_git_commit_hash()
 
@@ -82,10 +85,8 @@ if ON_RENDER:
     ALLOWED_HOSTS.append('ronosystems.onrender.com')
 
 if ON_VERCEL:
-    # Vercel assigns *.vercel.app hostnames; allow wildcard so previews work.
     ALLOWED_HOSTS.append('.vercel.app')
 
-# Custom domains (kalyet.co.ke). TenantMiddleware rejects unknown hosts with 404.
 if '*' not in ALLOWED_HOSTS:
     ALLOWED_HOSTS.append('*')
 
@@ -103,7 +104,7 @@ else:
         'http://*.localhost:8000',
     ])
 
-# FIX: extra dev safety net so subdomain POSTs (fieldmax.localhost:8000) are accepted
+# extra dev safety net so subdomain POSTs (fieldmax.localhost:8000) are accepted
 if DEBUG:
     CSRF_TRUSTED_ORIGINS.extend([
         'http://localhost:8000',
@@ -207,7 +208,6 @@ MIDDLEWARE = [
     'apps.epa_shop.middleware.EpaShopPinGuardMiddleware',
 
     # 5. Housekeeping: Inactivity Check (MUST run BEFORE LoginRequired)
-    #    This logs out inactive admins (30m) or cashiers (30d) before they hit the login gate.
     'apps.accounts.middleware.InactivityLogoutMiddleware',
 
     # 6. Login gate + message framework
@@ -216,8 +216,6 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'allauth.account.middleware.AccountMiddleware',
 ]
-
-
 
 ROOT_URLCONF = 'core.urls'
 
@@ -245,12 +243,11 @@ TEMPLATES = [
                 'apps.ai_chatbot.context_processors.chatbot_available',
                 'apps.cart_orders.context_processors.cart_count',
 
-                # EPA Shop (kept user_context, moved the others to companies)
+                # EPA Shop
                 'apps.epa_shop.context_processors.user_context',
-                'apps.epa_shop.context_processors.sidebar_badges', 
+                'apps.epa_shop.context_processors.sidebar_badges',
 
                 # ===== COMPANIES — SOURCE OF TRUTH FOR TENANT =====
-                # (Includes the moved low_stock and pending_orders processors)
                 'apps.companies.context_processors.storefront_urls',
                 'apps.companies.context_processors.system_website_url',
                 'apps.companies.context_processors.active_company_role',
@@ -265,7 +262,7 @@ TEMPLATES = [
                 'apps.companies.context_processors.pending_applications_count',
                 'apps.companies.context_processors.company_features_context',
 
-                # These were moved from epa_shop:
+                # Moved from epa_shop:
                 'apps.companies.context_processors.sidebar_low_stock_count',
                 'apps.companies.context_processors.pending_orders_count',
 
@@ -275,7 +272,6 @@ TEMPLATES = [
         },
     },
 ]
-
 
 WSGI_APPLICATION = 'core.wsgi.application'
 
@@ -296,6 +292,9 @@ if ON_RENDER:
                 ssl_require=True,
             )
         }
+        # Required for connection poolers (PgBouncer / Render Postgres)
+        # that use transaction pooling mode.
+        DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
     else:
         DATABASES = {
             'default': {
@@ -305,6 +304,7 @@ if ON_RENDER:
                 'PASSWORD': os.getenv('DATABASE_PASSWORD', 'rono_secure_password'),
                 'HOST': os.getenv('DATABASE_HOST', 'localhost'),
                 'PORT': os.getenv('DATABASE_PORT', '5432'),
+                'DISABLE_SERVER_SIDE_CURSORS': True,
             }
         }
 elif USE_SQLITE:
@@ -315,11 +315,11 @@ elif USE_SQLITE:
             'OPTIONS': {
                 # 1. Wait up to 20 seconds for a lock to release
                 'timeout': 20,
-                
+
                 # 2. Use IMMEDIATE mode to acquire the write lock at the start
                 # of the transaction, preventing deadlocks.
                 'transaction_mode': 'IMMEDIATE',
-                
+
                 # 3. Enable WAL mode for better read/write concurrency
                 'init_command': 'PRAGMA journal_mode=WAL;',
             },
@@ -336,6 +336,7 @@ else:
                 conn_health_checks=True,
             )
         }
+        DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True
     else:
         DATABASES = {
             'default': {
@@ -345,6 +346,7 @@ else:
                 'PASSWORD': os.getenv('DATABASE_PASSWORD', 'rono_secure_password'),
                 'HOST': os.getenv('DATABASE_HOST', 'localhost'),
                 'PORT': os.getenv('DATABASE_PORT', '5432'),
+                'DISABLE_SERVER_SIDE_CURSORS': True,
             }
         }
 
@@ -440,8 +442,7 @@ SOCIALACCOUNT_LOGIN_ON_GET = True
 SOCIALACCOUNT_STORE_TOKENS = False
 
 
-
-WEBAUTHN_RP_ID = None 
+WEBAUTHN_RP_ID = None
 WEBAUTHN_RP_NAME = 'RS AFRICA'
 WEBAUTHN_ORIGIN = None
 
@@ -479,8 +480,6 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 USE_CLOUDINARY_MEDIA = env_bool('USE_CLOUDINARY_MEDIA', default=ON_RENDER)
 
-# FIX: default backend must be Cloudinary when USE_CLOUDINARY_MEDIA=True,
-# otherwise uploads land on ephemeral disk but URLs point at Cloudinary.
 if USE_CLOUDINARY_MEDIA:
     STORAGES = {
         "default": {"BACKEND": "cloudinary_storage.storage.MediaCloudinaryStorage"},
@@ -521,8 +520,6 @@ if not DEBUG:
 # ============================================
 # JWT
 # ============================================
-# FIX: use the membership-aware authenticator so request.membership is set
-# from JWT claims. Fall back to vanilla JWTAuthentication for admin routes.
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'apps.accounts.authentication.MembershipJWTAuthentication',
@@ -533,8 +530,6 @@ REST_FRAMEWORK = {
     ),
 }
 
-# FIX: shorten access token lifetime so switching companies takes effect
-# within a normal session (was 1 day, which kept the old company active).
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
@@ -547,8 +542,6 @@ SIMPLE_JWT = {
 # ============================================
 # LOGIN / LOGOUT URLs
 # ============================================
-# FIX: route unauthenticated users to the multi-tenant login endpoint
-# instead of allauth's username-only login, so company_username works.
 LOGIN_URL = '/accounts/login/'
 LOGIN_REDIRECT_URL = 'accounts:post-login'
 ACCOUNT_LOGOUT_REDIRECT_URL = '/accounts/login/'
@@ -568,7 +561,6 @@ if not DEBUG and (ON_RENDER or ON_VERCEL):
     SECURE_HSTS_PRELOAD = True
 
 
-    
 # ============================================
 # EMAIL
 # ============================================
@@ -606,7 +598,7 @@ SYSTEM_DOMAIN = os.getenv(
     'SYSTEM_DOMAIN',
     'ronosystems.onrender.com' if ON_RENDER else 'localhost:8000',
 )
-OFFLINE_DB_VERSION = int(os.getenv('OFFLINE_DB_VERSION', 8)) 
+OFFLINE_DB_VERSION = int(os.getenv('OFFLINE_DB_VERSION', 8))
 
 # ============================================
 # AI ASSISTANT
