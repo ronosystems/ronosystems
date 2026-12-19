@@ -1,12 +1,4 @@
-from django.shortcuts import render, redirect
-from django.contrib.auth.decorators import login_required
-from django.db.models import Sum, Q
-from django.utils import timezone
-from datetime import timedelta
-from django.contrib.contenttypes.models import ContentType
-
-from .models import Electronic, Phone, Accessory, Sale, Unit, SaleItem
-from apps.companies.models import Company
+# apps/epa_shop/overview_views.py
 import json
 import time
 from django.shortcuts import render, redirect
@@ -66,6 +58,38 @@ def get_active_company(request):
 
     return None, False
 
+
+# ============================================
+# ACTIVE SALES HELPER (excludes refunded / returned / reversed / reverted)
+# ============================================
+def get_active_sales(company):
+    """
+    Return Sale queryset for `company` excluding refunded, returned,
+    reversed, and reverted sales.
+    """
+    qs = Sale.objects.filter(company=company)
+    field_names = {f.name for f in Sale._meta.get_fields()}
+
+    exclude_q = Q()
+
+    if 'payment_status' in field_names:
+        exclude_q |= Q(payment_status__in=[
+            'refunded', 'returned', 'reversed', 'reverted', 'void', 'voided', 'cancelled', 'canceled',
+        ])
+    if 'status' in field_names:
+        exclude_q |= Q(status__in=[
+            'refunded', 'returned', 'reversed', 'reverted', 'void', 'voided', 'cancelled', 'canceled',
+        ])
+    for flag in ('is_refunded', 'is_returned', 'is_reversed', 'is_reverted', 'is_void', 'is_cancelled', 'is_canceled'):
+        if flag in field_names:
+            exclude_q |= Q(**{flag: True})
+
+    if exclude_q:
+        qs = qs.exclude(exclude_q)
+
+    return qs
+
+
 # ============================================
 # CASH / M-PESA HELPER
 # ============================================
@@ -73,7 +97,8 @@ def _payment_totals(qs):
     total_cash = 0
     total_mpesa = 0
     total_net = 0
-    if not qs.exists(): return 0, 0, 0
+    if not qs.exists():
+        return 0, 0, 0
     field_names = {f.name for f in Sale._meta.get_fields()}
     try:
         if 'cash_amount' in field_names and 'mpesa_amount' in field_names:
@@ -83,7 +108,10 @@ def _payment_totals(qs):
             total_net = agg['net'] or 0
         elif 'payment_method' in field_names:
             agg_cash = qs.filter(Q(payment_method__iexact='cash') | Q(payment_method__iexact='CASH')).aggregate(total=Sum('net_amount'))['total'] or 0
-            agg_mpesa = qs.filter(Q(payment_method__iexact='mpesa') | Q(payment_method__iexact='M-PESA') | Q(payment_method__iexact='m-pesa') | Q(payment_method__iexact='M-Pesa')).aggregate(total=Sum('net_amount'))['total'] or 0
+            agg_mpesa = qs.filter(
+                Q(payment_method__iexact='mpesa') | Q(payment_method__iexact='M-PESA') |
+                Q(payment_method__iexact='m-pesa') | Q(payment_method__iexact='M-Pesa')
+            ).aggregate(total=Sum('net_amount'))['total'] or 0
             agg_net = qs.aggregate(total=Sum('net_amount'))['total'] or 0
             total_cash = agg_cash
             total_mpesa = agg_mpesa
@@ -97,9 +125,6 @@ def _payment_totals(qs):
         total_cash = total_net
         total_mpesa = 0
     return total_cash, total_mpesa, total_net
-
-
-
 
 
 @login_required
@@ -173,12 +198,17 @@ def epa_overview(request):
     total_stock_items = total_phone_stock + total_electronic_stock + total_accessory_stock
     accessories_unit_count = total_accessory_stock
 
-    sales = Sale.objects.filter(company=company)
+    # ------------------------------------------------------------
+    # ACTIVE SALES (excludes refunded / returned / reversed / reverted)
+    # ------------------------------------------------------------
+    sales = get_active_sales(company)
+
     if not is_viewing_company:
         if user.role == 'company_agent':
             sales = sales.filter(sold_by=user)
         elif user.role == 'company_cashier':
-            if user_branch: sales = sales.filter(branch=user_branch)
+            if user_branch:
+                sales = sales.filter(branch=user_branch)
         elif not is_admin and user_branch:
             sales = sales.filter(branch=user_branch)
 
@@ -222,8 +252,10 @@ def epa_overview(request):
     last_week_revenue = last_week_sales.aggregate(total=Sum('net_amount'))['total'] or 0
 
     month_start = today.replace(day=1)
-    if today.month == 12: month_end = date(today.year + 1, 1, 1) - timedelta(days=1)
-    else: month_end = date(today.year, today.month + 1, 1) - timedelta(days=1)
+    if today.month == 12:
+        month_end = date(today.year + 1, 1, 1) - timedelta(days=1)
+    else:
+        month_end = date(today.year, today.month + 1, 1) - timedelta(days=1)
 
     month_sales = sales.filter(sale_date__date__gte=month_start, sale_date__date__lte=min(month_end, today))
     month_count = month_sales.count()
@@ -272,7 +304,7 @@ def epa_overview(request):
 
     top_products = []
     try:
-        top_items = SaleItem.objects.filter(sale__company=company).values('item_name').annotate(total_sold=Sum('quantity')).order_by('-total_sold')[:5]
+        top_items = SaleItem.objects.filter(sale__in=sales).values('item_name').annotate(total_sold=Sum('quantity')).order_by('-total_sold')[:5]
         top_products = top_items
     except Exception:
         pass
@@ -291,7 +323,7 @@ def epa_overview(request):
 
     context = {
         'company': company, 'business_type': company.business_type, 'stats': stats, 'recent_sales': recent_sales,
-        'recent_movements': recent_movements,   # ← ADDED
+        'recent_movements': recent_movements,
         'low_stock_products': low_stock_products[:5], 'top_products': top_products, 'is_admin': is_admin,
         'is_viewing_company': is_viewing_company, 'support_mode': is_viewing_company, 'user_role': user.role, 'user_branch': user_branch,
         'is_super_admin': user.role == 'super_admin', 'today': today, 'week_start': week_start, 'week_end': week_end,

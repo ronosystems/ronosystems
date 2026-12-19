@@ -66,6 +66,37 @@ def get_active_company(request):
     return None, False
 
 
+def get_active_sales(company):
+    """
+    Return Sale queryset for `company` excluding refunded, returned,
+    reversed, and reverted sales.
+
+    Adapts to whichever status/flag fields exist on the Sale model,
+    so it won't raise FieldError if some fields are missing.
+    """
+    qs = Sale.objects.filter(company=company)
+    field_names = {f.name for f in Sale._meta.get_fields()}
+
+    exclude_q = Q()
+
+    if 'payment_status' in field_names:
+        exclude_q |= Q(payment_status__in=[
+            'refunded', 'returned', 'reversed', 'reverted', 'void', 'voided', 'cancelled', 'canceled',
+        ])
+    if 'status' in field_names:
+        exclude_q |= Q(status__in=[
+            'refunded', 'returned', 'reversed', 'reverted', 'void', 'voided', 'cancelled', 'canceled',
+        ])
+    for flag in ('is_refunded', 'is_returned', 'is_reversed', 'is_reverted', 'is_void', 'is_cancelled', 'is_canceled'):
+        if flag in field_names:
+            exclude_q |= Q(**{flag: True})
+
+    if exclude_q:
+        qs = qs.exclude(exclude_q)
+
+    return qs
+
+
 def _payment_totals(qs):
     total_cash = 0
     total_mpesa = 0
@@ -151,8 +182,6 @@ def epa_dashboard(request):
 
     user = request.user
 
-
-
     # ------------------------------------------------------------
     # RECENT STOCK MOVEMENTS (dashboard right column)
     # ------------------------------------------------------------
@@ -166,8 +195,6 @@ def epa_dashboard(request):
         )
     except Exception:
         recent_movements = []
-
-
 
     # ------------------------------------------------------------
     # EPA DASHBOARD LOCK GATE (only for this dashboard)
@@ -222,7 +249,11 @@ def epa_dashboard(request):
     total_stock_items = total_phone_stock + total_electronic_stock + total_accessory_stock
     accessories_unit_count = total_accessory_stock
 
-    sales = Sale.objects.filter(company=company)
+    # ------------------------------------------------------------
+    # ACTIVE SALES (excludes refunded / returned / reversed / reverted)
+    # ------------------------------------------------------------
+    sales = get_active_sales(company)
+
     if not is_viewing_company:
         if effective_role == 'company_agent':
             sales = sales.filter(sold_by=user)
@@ -342,7 +373,7 @@ def epa_dashboard(request):
     top_products = []
     try:
         top_products = SaleItem.objects.filter(
-            sale__company=company
+            sale__in=sales
         ).values('item_name').annotate(
             total_sold=Sum('quantity')
         ).order_by('-total_sold')[:5]
@@ -494,8 +525,6 @@ def dashboard_lock_action(request):
     request.session.save()
     logger.info("Dashboard locked for user %s", request.user.username)
     return JsonResponse({'success': True})
-
-
 
 
 @login_required
