@@ -1028,7 +1028,7 @@ def expenses_pay_all(request):
         'is_viewing_company': is_viewing_company,
         'user_branch': user_branch,
     }
-    return render(request, 'companies/ecpenses/pay_all.html', context)
+    return render(request, 'companies/expenses/pay_all.html', context)
 
 
 @login_required
