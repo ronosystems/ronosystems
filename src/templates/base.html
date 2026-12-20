@@ -498,6 +498,9 @@
         .content-area { flex: 1; padding: 25px 30px; }
         .content-area.embed-area { padding: 0 !important; }
 
+        /* ============================================
+           FOOTER (FLEXIBLE COMPANY NAME)
+        ============================================ */
         .footer {
             background: var(--sidebar-bg);
             color: #fff;
@@ -510,9 +513,35 @@
             gap: 10px;
         }
 
-        .footer .copyright { font-size: 0.85rem; color: #fff; }
-        .footer .copyright i { color: #7bc043; }
-        .footer .powered-by { font-size: 0.85rem; color: rgba(255,255,255,0.85); }
+        .footer .copyright {
+            font-size: 0.85rem;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            min-width: 0;
+            flex: 1 1 auto;
+            overflow: hidden;
+        }
+
+        .footer .copyright i { color: #7bc043; flex-shrink: 0; }
+
+        .footer .copyright .company-name {
+            display: inline-block;
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            flex: 0 1 auto;
+            min-width: 0;
+        }
+
+        .footer .powered-by {
+            font-size: 0.85rem;
+            color: rgba(255,255,255,0.85);
+            flex: 0 0 auto;
+            white-space: nowrap;
+        }
         .footer .powered-by a { color: var(--primary-color); text-decoration: none; font-weight: 700; }
         .footer .powered-by a:hover { text-decoration: underline; color: #fff; }
 
@@ -620,8 +649,29 @@
             .sidebar-toggle-mobile { display: block; }
             .top-navbar .page-title { font-size: 0.95rem; }
             .content-area { padding: 15px; }
-            .footer { flex-direction: row; justify-content: space-between; align-items: center; text-align: left; padding: 10px 15px; gap: 6px; flex-wrap: nowrap; }
-            .footer .copyright, .footer .powered-by { font-size: 0.72rem; white-space: nowrap; }
+            .footer {
+                flex-direction: row;
+                justify-content: space-between;
+                align-items: center;
+                text-align: left;
+                padding: 10px 15px;
+                gap: 6px;
+                flex-wrap: nowrap;
+            }
+            .footer .copyright,
+            .footer .powered-by { font-size: 0.72rem; }
+            .footer .copyright {
+                flex: 1 1 auto;
+                min-width: 0;
+                overflow: hidden;
+            }
+            .footer .copyright .company-name {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                max-width: 100%;
+            }
+            .footer .powered-by { flex: 0 0 auto; white-space: nowrap; }
             .sidebar.collapsed .sidebar-brand h5, .sidebar.collapsed .sidebar-brand .company-name, .sidebar.collapsed .sidebar-user-info, .sidebar.collapsed .sidebar-nav .nav-label, .sidebar.collapsed .sidebar-nav .nav-link span:not(.badge), .sidebar.collapsed .sidebar-nav .nav-link .badge { display: block !important; }
             .sidebar.collapsed .sidebar-user-profile { justify-content: flex-start; padding: 8px 10px; }
             .sidebar.collapsed .sidebar-nav .nav-link { justify-content: flex-start; padding: 12px 20px; }
@@ -1054,9 +1104,9 @@
             <div class="copyright">
                 Copyright <i class="fas fa-copyright"></i> {% now "Y" %}.
                 {% if is_support_mode and support_company %}
-                    {{ support_company.display_name }}
+                    <span class="company-name">{{ support_company.display_name }}</span>
                 {% else %}
-                    {{ current_company.display_name|default:system_name }}
+                    <span class="company-name">{{ current_company.display_name|default:system_name }}</span>
                 {% endif %}
             </div>
             <div class="powered-by">

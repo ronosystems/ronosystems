@@ -1,5 +1,5 @@
 /**
- * RonoSystems Offline Outbox - FULL POS EDITION (v2.6 - DB Upgrade Fix)
+ * RonoSystems Offline Outbox - FULL POS EDITION (v2.7 - Dynamic Versioning)
  *
  * Responsibilities:
  *  - Queue sales/orders in IndexedDB when the network is down
@@ -10,13 +10,19 @@
  *  - Maintain a local history of sales (Today's Sales) and Drafts (Held Carts)
  *  - Trigger UI updates on sync status change
  *
+ * FIXES IN v2.7:
+ *  - DB VERSION is now DYNAMIC and never opens lower than the installed version.
+ *    Reads the installed IndexedDB version first, then opens Dexie at
+ *    Math.max(installed, requested). This eliminates VersionError permanently.
+ *  - Schema is always matched to the version actually opened.
+ *  - All public API methods await DB init before touching Dexie.
+ *  - Warns if OFFLINE_DB_VERSION regresses.
+ *
  * FIXES IN v2.6:
  *  - DB SCHEMA: Fixed "Not yet support for changing primary key" by using
  *    a two-step migration:
  *      v7: cashiers -> null (drops the old table with pin_hash PK)
  *      v8: cashiers -> 'user_id, pin_hash, name, is_active' (new PK)
- *  - Removed unsafe .upgrade(tx => tx.table('cashiers').clear()) which
- *    did NOT change the primary key.
  */
 
 (function () {
@@ -110,11 +116,25 @@
     // ==========================================
     // 1. DYNAMIC DB SETUP & SCHEMA REGISTRY
     // ==========================================
-    const db = new Dexie('rono_offline');
+    const DB_NAME = 'rono_offline';
+    const db = new Dexie(DB_NAME);
 
-    // Default to 8 (latest)
-    const dbVersion = parseInt(window.OFFLINE_DB_VERSION || 8, 10);
+    // Requested version comes from the template (Django setting).
+    // This must only ever INCREASE when the schema changes.
+    const requestedVersion = parseInt(window.OFFLINE_DB_VERSION || 8, 10) || 8;
 
+    // Warn if the requested version regressed since last run on this device.
+    (function warnOnVersionRegression() {
+        try {
+            const last = parseInt(localStorage.getItem('offline_db_last_version') || '0', 10);
+            if (last && requestedVersion < last) {
+                console.warn('[Outbox] OFFLINE_DB_VERSION decreased from', last, 'to', requestedVersion);
+            }
+            localStorage.setItem('offline_db_last_version', String(Math.max(last || 0, requestedVersion)));
+        } catch (e) { /* ignore */ }
+    })();
+
+    // Schemas keyed by version. Add new versions here as the schema evolves.
     const schemas = {
         4: {
             outbox: '++id, client_uuid, status, created_at, type',
@@ -131,7 +151,7 @@
             outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, local_receipt_number',
             meta: 'key',
             products: 'product_code, name, category',
-            cashiers: 'pin_hash, user_id, name, is_active', // Old PK
+            cashiers: 'pin_hash, user_id, name, is_active',
             customers: 'phone, name, email, loyalty_points',
             local_sales: '++id, receipt_number, sale_date, total, payment_method, customer_phone, sync_status',
             drafts: '++id, draft_id, customer_name, customer_phone, created_at',
@@ -164,14 +184,79 @@
         }
     };
 
-    // Apply the target version's schema
-    const targetVersion = dbVersion >= 8 ? 8 : dbVersion;
-    db.version(targetVersion).stores(schemas[targetVersion] || schemas[8]);
+    const knownVersions = Object.keys(schemas).map(Number).sort((a, b) => a - b);
+    const maxKnownSchemaVersion = knownVersions[knownVersions.length - 1];
 
-    // If the device is upgrading from v7 to v8, ensure the cashiers table is created fresh.
-    // (Handled automatically by Dexie because v7 has cashiers: null.)
+    // Read the currently installed IndexedDB version WITHOUT opening via Dexie.
+    // Returns 0 if the DB doesn't exist yet.
+    function getInstalledVersion(dbName) {
+        return new Promise((resolve) => {
+            try {
+                if (!window.indexedDB) { resolve(0); return; }
+                const req = indexedDB.open(dbName);
+                req.onupgradeneeded = () => {
+                    // DB didn't exist; abort creation so we don't create an empty one.
+                    try { req.transaction.abort(); } catch (e) {}
+                };
+                req.onsuccess = () => {
+                    const v = req.result.version;
+                    try { req.result.close(); } catch (e) {}
+                    resolve(v);
+                };
+                req.onerror = () => resolve(0);
+                req.onblocked = () => resolve(0);
+            } catch (e) {
+                resolve(0);
+            }
+        });
+    }
+
+    // Resolve the version to open at runtime: never lower than installed.
+    function resolveVersion(installed, requested) {
+        const a = parseInt(installed || 0, 10) || 0;
+        const b = parseInt(requested || 0, 10) || 0;
+        return Math.max(a, b, 1);
+    }
+
+    // Pick schema for the version we will open at.
+    function schemaFor(version) {
+        if (schemas[version]) return schemas[version];
+        // If version is unknown (e.g. installed is newer than any known schema),
+        // reuse the highest known schema so Dexie can still open the DB.
+        return schemas[maxKnownSchemaVersion];
+    }
+
+    // Initialize the DB once, at the correct resolved version.
+    let _dbReadyResolve, _dbReadyReject;
+    const dbReady = new Promise((resolve, reject) => {
+        _dbReadyResolve = resolve;
+        _dbReadyReject = reject;
+    });
+
+    (async function initDatabase() {
+        try {
+            const installed = await getInstalledVersion(DB_NAME);
+            const version = resolveVersion(installed, requestedVersion);
+            const schema = schemaFor(version);
+
+            db.version(version).stores(schema);
+            await db.open();
+
+            console.log(
+                '[Outbox] DB ready.',
+                'installed=' + installed,
+                'opened=' + version,
+                'requested=' + requestedVersion
+            );
+            _dbReadyResolve(version);
+        } catch (err) {
+            console.error('[Outbox] DB init failed:', err);
+            _dbReadyReject(err);
+        }
+    })();
 
     const getDeviceId = async () => {
+        await dbReady;
         let deviceId = await db.meta.get('device_id');
         if (!deviceId) {
             const rand = Math.floor(100000 + Math.random() * 900000);
@@ -182,6 +267,7 @@
     };
 
     const getNextLocalCounter = async (prefix = 'SALE') => {
+        await dbReady;
         const counterKey = prefix === 'ORD' ? 'local_counter_ord' : 'local_counter_sale';
         let counter = await db.meta.get(counterKey);
         let next = counter ? counter.value + 1 : 1;
@@ -196,7 +282,11 @@
 
         db: db,
 
+        // Expose the init promise so callers can await if needed
+        ready: dbReady,
+
         cacheProducts: async function (products) {
+            await dbReady;
             try {
                 await db.products.clear();
                 await db.products.bulkPut(products);
@@ -207,10 +297,12 @@
         },
 
         getCachedProducts: async function () {
+            await dbReady;
             return await db.products.toArray();
         },
 
         searchProducts: async function (query) {
+            await dbReady;
             const q = String(query || '').toLowerCase();
             return await db.products.filter(p =>
                 (p.name && p.name.toLowerCase().includes(q)) ||
@@ -219,6 +311,7 @@
         },
 
         cacheCustomers: async function (customers) {
+            await dbReady;
             try {
                 await db.customers.clear();
                 await db.customers.bulkPut(customers);
@@ -229,14 +322,17 @@
         },
 
         getCachedCustomers: async function () {
+            await dbReady;
             return await db.customers.toArray();
         },
 
         getCustomerByPhone: async function (phone) {
+            await dbReady;
             return await db.customers.get(phone);
         },
 
         cacheBranches: async function (branches) {
+            await dbReady;
             try {
                 await db.branches.clear();
                 await db.branches.bulkPut(branches);
@@ -246,10 +342,12 @@
         },
 
         getCachedBranches: async function () {
+            await dbReady;
             return await db.branches.toArray();
         },
 
         cacheReceiptSettings: async function (settings) {
+            await dbReady;
             try {
                 if (!settings || typeof settings !== 'object') return;
                 await db.meta.put({
@@ -263,6 +361,7 @@
         },
 
         getCachedReceiptSettings: async function () {
+            await dbReady;
             try {
                 const record = await db.meta.get('receipt_settings');
                 return record ? record.value : null;
@@ -272,6 +371,7 @@
         },
 
         registerCashier: async function (cashier) {
+            await dbReady;
             try {
                 let pinHash = cashier.pin_hash;
                 if (!pinHash) {
@@ -298,6 +398,7 @@
         },
 
         saveAllCashiers: async function (cashiers) {
+            await dbReady;
             try {
                 if (!cashiers || cashiers.length === 0) {
                     return 0;
@@ -325,10 +426,12 @@
         },
 
         getAllCashiers: async function () {
+            await dbReady;
             return await db.cashiers.toArray();
         },
 
         getPreloadedAt: async function () {
+            await dbReady;
             try {
                 const rec = await db.meta.get('cashiers_preloaded_at');
                 return rec ? rec.value : null;
@@ -336,6 +439,7 @@
         },
 
         verifyPin: async function (pin, companyId) {
+            await dbReady;
             try {
                 const digits = String(pin || '').replace(/\D/g, '');
                 if (digits.length !== 4) return null;
@@ -360,6 +464,7 @@
         },
 
         getActiveCashier: async function () {
+            await dbReady;
             try {
                 const meta = await db.meta.get('active_cashier_id');
                 if (!meta || !meta.value) return null;
@@ -370,6 +475,7 @@
         },
 
         lockTerminal: async function () {
+            await dbReady;
             try {
                 await db.meta.delete('active_cashier_id');
                 return true;
@@ -379,6 +485,7 @@
         },
 
         saveLocalSale: async function (saleData) {
+            await dbReady;
             try {
                 if (!saleData.sale_date) {
                     saleData.sale_date = new Date().toISOString();
@@ -412,6 +519,7 @@
         },
 
         markLocalSaleSynced: async function (localReceiptNumber) {
+            await dbReady;
             try {
                 const sale = await db.local_sales.where('receipt_number').equals(localReceiptNumber).first();
                 if (sale) {
@@ -423,6 +531,7 @@
         },
 
         getTodaySales: async function () {
+            await dbReady;
             try {
                 const today = new Date().toISOString().split('T')[0];
                 return await db.local_sales
@@ -437,6 +546,7 @@
         },
 
         saveDraft: async function (draftData) {
+            await dbReady;
             try {
                 const draftId = draftData.draft_id || generateUUID();
                 await db.drafts.put({
@@ -454,14 +564,17 @@
         },
 
         getDrafts: async function () {
+            await dbReady;
             return await db.drafts.reverse().toArray();
         },
 
         deleteDraft: async function (draftId) {
+            await dbReady;
             await db.drafts.where('draft_id').equals(draftId).delete();
         },
 
         queueSale: async function (payload, type = 'sale') {
+            await dbReady;
             const deviceId = await getDeviceId();
             const prefix = type === 'order' ? 'ORD' : 'SALE';
             const counter = await getNextLocalCounter(prefix);
@@ -521,6 +634,7 @@
         },
 
         flushOutbox: async function () {
+            await dbReady;
             if (!navigator.onLine) return;
 
             const pending = await db.outbox.where('status').equals('pending').toArray();
@@ -610,10 +724,12 @@
         },
 
         getPendingCount: async function () {
+            await dbReady;
             return await db.outbox.where('status').equals('pending').count();
         },
 
         cleanupOldRecords: async function (daysToKeep = 7) {
+            await dbReady;
             try {
                 const cutoff = new Date();
                 cutoff.setDate(cutoff.getDate() - daysToKeep);
@@ -663,5 +779,7 @@
     window.OfflineOutbox._verifyPbkdf2 = verifyPbkdf2;
     window.OfflineOutbox._getDeviceId = getDeviceId;
     window.OfflineOutbox._getPosCompanyId = getPosCompanyId;
+    window.OfflineOutbox._dbReady = dbReady;
+    window.OfflineOutbox._getInstalledVersion = getInstalledVersion;
 
 })();
