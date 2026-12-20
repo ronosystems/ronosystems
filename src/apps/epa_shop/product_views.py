@@ -1637,13 +1637,16 @@ def product_detail(request, product_code):
     return render(request, 'epa_shop/product_detail.html', context)
 
 
+
 # ============================================
 # PRODUCT CREATE
 # ============================================
 
 @login_required
 def product_create(request):
-    """Create a new product - checks for duplicates first"""
+    """Create a new product - checks for duplicates first.
+    Branch is optional unless stock/units are being added.
+    """
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -1654,7 +1657,10 @@ def product_create(request):
 
     # Only super admin, company admin, and stock controllers can create products
     if not is_admin_or_manager(request.user) and not is_viewing_company:
-        messages.error(request, 'You do not have permission to create products. Only administrators and stock controllers can manage products.')
+        messages.error(
+            request,
+            'You do not have permission to create products. Only administrators and stock controllers can manage products.'
+        )
         return redirect('/epa_shop/products/')
 
     # Filter branches
@@ -1667,10 +1673,23 @@ def product_create(request):
     units_json = '[]'
     units = []
 
+    def _render_form_with_error(error_msg, category_val='', units_list=None, units_json_val='[]'):
+        messages.error(request, error_msg)
+        return render(request, 'epa_shop/product_form.html', {
+            'branches': branches,
+            'form_data': request.POST,
+            'category_value': category_val,
+            'units': units_list or [],
+            'units_json': units_json_val,
+            'is_edit': False,
+            'page_title': 'Add Product',
+            'page_subtitle': 'Create a new product',
+        })
+
     if request.method == 'POST':
         try:
             category_type = request.POST.get('category', '').strip()
-            branch_id = request.POST.get('branch')  # Now read from Section 4
+            branch_id = (request.POST.get('branch') or '').strip()
             name = request.POST.get('name', '').strip()
             brand = request.POST.get('brand', '').strip()
             model = request.POST.get('model', '').strip()
@@ -1702,10 +1721,29 @@ def product_create(request):
             device_type = request.POST.get('device_type', 'other')
             processor = request.POST.get('processor', '').strip()
             accessory_type = request.POST.get('accessory_type', 'other')
-            
             barcode = request.POST.get('barcode', '').strip() or None
 
             image = request.FILES.get('product_image')
+
+            # --- Parse units early ---
+            units_data = request.POST.get('units', '[]')
+            try:
+                units = json.loads(units_data)
+                if not isinstance(units, list):
+                    units = []
+            except Exception:
+                units = []
+            units_json = json.dumps(units)
+
+            try:
+                quantity = int(request.POST.get('quantity', 0) or 0)
+            except (ValueError, TypeError):
+                quantity = 0
+
+            # --- Determine whether stock/units are being added ---
+            adding_units = category_type in ('smartphone', 'feature_phone', 'electronics') and len(units) > 0
+            adding_accessory_stock = category_type == 'accessory' and quantity > 0
+            needs_branch = adding_units or adding_accessory_stock
 
             # --- Upload to Cloudinary ---
             if category_type in ('smartphone', 'feature_phone'):
@@ -1723,139 +1761,135 @@ def product_create(request):
             )
 
             if image and not image_public_id:
-                messages.error(request, 'Image upload failed. Please try again or check Cloudinary credentials.')
-                return render(request, 'epa_shop/product_form.html', {
-                    'branches': branches,
-                    'form_data': request.POST,
-                    'category_value': request.POST.get('category', ''),
-                    'units': [],
-                    'units_json': '[]',
-                    'is_edit': False,
-                    'page_title': 'Add Product',
-                    'page_subtitle': 'Create a new product',
-                })
+                return _render_form_with_error(
+                    'Image upload failed. Please try again or check Cloudinary credentials.',
+                    category_val=category_type,
+                    units_list=units,
+                    units_json_val=units_json,
+                )
 
             try:
                 purchase_price = Decimal(str(request.POST.get('purchase_price', 0) or 0))
-            except:
+            except Exception:
                 purchase_price = Decimal('0')
 
             try:
                 selling_price = Decimal(str(request.POST.get('selling_price', 0) or 0))
-            except:
+            except Exception:
                 selling_price = Decimal('0')
 
             try:
                 best_price = Decimal(str(request.POST.get('best_price', 0) or 0))
-            except:
+            except Exception:
                 best_price = Decimal('0')
-
-            try:
-                quantity = int(request.POST.get('quantity', 0) or 0)
-            except:
-                quantity = 0
 
             # ------------------------------------------------------------
             # VALIDATIONS
             # ------------------------------------------------------------
             if not category_type:
-                messages.error(request, 'Please select a category.')
-                return render(request, 'epa_shop/product_form.html', {
-                    'branches': branches, 'form_data': request.POST,
-                    'category_value': category_type, 'units': units,
-                    'units_json': '[]', 'is_edit': False,
-                    'page_title': 'Add Product', 'page_subtitle': 'Create a new product',
-                })
+                return _render_form_with_error(
+                    'Please select a category.',
+                    category_val=category_type,
+                    units_list=units,
+                    units_json_val=units_json,
+                )
 
             if not brand:
-                messages.error(request, 'Brand is required.')
-                return render(request, 'epa_shop/product_form.html', {
-                    'branches': branches, 'form_data': request.POST,
-                    'category_value': category_type, 'units': units,
-                    'units_json': '[]', 'is_edit': False,
-                    'page_title': 'Add Product', 'page_subtitle': 'Create a new product',
-                })
+                return _render_form_with_error(
+                    'Brand is required.',
+                    category_val=category_type,
+                    units_list=units,
+                    units_json_val=units_json,
+                )
 
             if not model:
-                messages.error(request, 'Model is required.')
-                return render(request, 'epa_shop/product_form.html', {
-                    'branches': branches, 'form_data': request.POST,
-                    'category_value': category_type, 'units': units,
-                    'units_json': '[]', 'is_edit': False,
-                    'page_title': 'Add Product', 'page_subtitle': 'Create a new product',
-                })
+                return _render_form_with_error(
+                    'Model is required.',
+                    category_val=category_type,
+                    units_list=units,
+                    units_json_val=units_json,
+                )
 
-            if not branch_id:
-                messages.error(request, 'Please select a branch in the Stock section to assign this inventory.')
-                return render(request, 'epa_shop/product_form.html', {
-                    'branches': branches, 'form_data': request.POST,
-                    'category_value': category_type, 'units': units,
-                    'units_json': '[]', 'is_edit': False,
-                    'page_title': 'Add Product', 'page_subtitle': 'Create a new product',
-                })
-
-            try:
-                branch = Branch.objects.get(id=branch_id, company=company, is_active=True)
-            except Branch.DoesNotExist:
-                messages.error(request, 'Selected branch is invalid or inactive.')
-                return render(request, 'epa_shop/product_form.html', {
-                    'branches': branches, 'form_data': request.POST,
-                    'category_value': category_type, 'units': units,
-                    'units_json': '[]', 'is_edit': False,
-                    'page_title': 'Add Product', 'page_subtitle': 'Create a new product',
-                })
+            # Branch is ONLY required when adding stock/units
+            branch = None
+            if needs_branch:
+                if not branch_id:
+                    return _render_form_with_error(
+                        'Please select a branch because you are adding stock/units.',
+                        category_val=category_type,
+                        units_list=units,
+                        units_json_val=units_json,
+                    )
+                try:
+                    branch = Branch.objects.get(id=branch_id, company=company, is_active=True)
+                except Branch.DoesNotExist:
+                    return _render_form_with_error(
+                        'Selected branch is invalid or inactive.',
+                        category_val=category_type,
+                        units_list=units,
+                        units_json_val=units_json,
+                    )
+            else:
+                # Optional branch: if provided, validate it; otherwise None
+                if branch_id:
+                    try:
+                        branch = Branch.objects.get(id=branch_id, company=company, is_active=True)
+                    except Branch.DoesNotExist:
+                        branch = None
 
             if purchase_price <= 0:
-                messages.error(request, 'Buying price must be greater than 0.')
-                return render(request, 'epa_shop/product_form.html', {
-                    'branches': branches, 'form_data': request.POST,
-                    'category_value': category_type, 'units': units,
-                    'units_json': '[]', 'is_edit': False,
-                    'page_title': 'Add Product', 'page_subtitle': 'Create a new product',
-                })
+                return _render_form_with_error(
+                    'Buying price must be greater than 0.',
+                    category_val=category_type,
+                    units_list=units,
+                    units_json_val=units_json,
+                )
 
             if selling_price <= 0:
-                messages.error(request, 'Selling price must be greater than 0.')
-                return render(request, 'epa_shop/product_form.html', {
-                    'branches': branches, 'form_data': request.POST,
-                    'category_value': category_type, 'units': units,
-                    'units_json': '[]', 'is_edit': False,
-                    'page_title': 'Add Product', 'page_subtitle': 'Create a new product',
-                })
+                return _render_form_with_error(
+                    'Selling price must be greater than 0.',
+                    category_val=category_type,
+                    units_list=units,
+                    units_json_val=units_json,
+                )
 
             # Category-specific validations
             if category_type == 'smartphone':
                 if not ram:
-                    messages.error(request, 'RAM is required for smartphones.')
-                    return render(request, 'epa_shop/product_form.html', {'branches': branches, 'form_data': request.POST, 'category_value': category_type, 'units': units, 'units_json': '[]', 'is_edit': False, 'page_title': 'Add Product', 'page_subtitle': 'Create a new product'})
+                    return _render_form_with_error(
+                        'RAM is required for smartphones.',
+                        category_val=category_type, units_list=units, units_json_val=units_json,
+                    )
                 if not rom:
-                    messages.error(request, 'Storage (ROM) is required for smartphones.')
-                    return render(request, 'epa_shop/product_form.html', {'branches': branches, 'form_data': request.POST, 'category_value': category_type, 'units': units, 'units_json': '[]', 'is_edit': False, 'page_title': 'Add Product', 'page_subtitle': 'Create a new product'})
+                    return _render_form_with_error(
+                        'Storage (ROM) is required for smartphones.',
+                        category_val=category_type, units_list=units, units_json_val=units_json,
+                    )
 
             elif category_type == 'electronics':
                 if not ram:
-                    messages.error(request, 'RAM is required for electronics.')
-                    return render(request, 'epa_shop/product_form.html', {'branches': branches, 'form_data': request.POST, 'category_value': category_type, 'units': units, 'units_json': '[]', 'is_edit': False, 'page_title': 'Add Product', 'page_subtitle': 'Create a new product'})
+                    return _render_form_with_error(
+                        'RAM is required for electronics.',
+                        category_val=category_type, units_list=units, units_json_val=units_json,
+                    )
                 if not storage:
-                    messages.error(request, 'Storage is required for electronics.')
-                    return render(request, 'epa_shop/product_form.html', {'branches': branches, 'form_data': request.POST, 'category_value': category_type, 'units': units, 'units_json': '[]', 'is_edit': False, 'page_title': 'Add Product', 'page_subtitle': 'Create a new product'})
+                    return _render_form_with_error(
+                        'Storage is required for electronics.',
+                        category_val=category_type, units_list=units, units_json_val=units_json,
+                    )
                 if not processor:
-                    messages.error(request, 'Processor is required for electronics.')
-                    return render(request, 'epa_shop/product_form.html', {'branches': branches, 'form_data': request.POST, 'category_value': category_type, 'units': units, 'units_json': '[]', 'is_edit': False, 'page_title': 'Add Product', 'page_subtitle': 'Create a new product'})
+                    return _render_form_with_error(
+                        'Processor is required for electronics.',
+                        category_val=category_type, units_list=units, units_json_val=units_json,
+                    )
 
             elif category_type == 'accessory':
                 if not accessory_type or accessory_type == '':
-                    messages.error(request, 'Accessory type is required.')
-                    return render(request, 'epa_shop/product_form.html', {'branches': branches, 'form_data': request.POST, 'category_value': category_type, 'units': units, 'units_json': '[]', 'is_edit': False, 'page_title': 'Add Product', 'page_subtitle': 'Create a new product'})
-                if quantity <= 0:
-                    messages.error(request, 'Quantity must be greater than 0 for accessories.')
-                    return render(request, 'epa_shop/product_form.html', {'branches': branches, 'form_data': request.POST, 'category_value': category_type, 'units': units, 'units_json': '[]', 'is_edit': False, 'page_title': 'Add Product', 'page_subtitle': 'Create a new product'})
-
-            units_data = request.POST.get('units', '[]')
-            try:
-                units = json.loads(units_data)
-            except:
-                units = []
+                    return _render_form_with_error(
+                        'Accessory type is required.',
+                        category_val=category_type, units_list=units, units_json_val=units_json,
+                    )
+                # NOTE: quantity <= 0 is now ALLOWED (stock can be added later)
 
             # ------------------------------------------------------------
             # Check for existing product (duplicate detection)
@@ -1893,33 +1927,61 @@ def product_create(request):
             # If existing, add stock to this specific branch via services
             if existing_product and existing_product_type:
                 from apps.epa_shop.services.stock import receive_stock
-                
+
                 added_count = 0
                 skipped_count = 0
 
                 if existing_product_type in ['Phone', 'Electronic']:
-                    for unit_data in units:
-                        identifier = unit_data.get('identifier', '').strip()
-                        status = unit_data.get('status', 'available')
-                        if not identifier:
-                            continue
-                        if Unit.objects.filter(identifier=identifier).exists():
-                            skipped_count += 1
-                            continue
-                        
-                        if existing_product_type == 'Phone':
-                            Unit.objects.create(phone=existing_product, identifier=identifier, unit_type='imei', status=status, branch=branch)
-                        else:
-                            Unit.objects.create(electronic=existing_product, identifier=identifier, unit_type='serial', status=status, branch=branch)
-                        added_count += 1
+                    if units:
+                        # Units require a branch
+                        if not branch:
+                            return _render_form_with_error(
+                                'Please select a branch because you are adding units.',
+                                category_val=category_type,
+                                units_list=units,
+                                units_json_val=units_json,
+                            )
+                        for unit_data in units:
+                            identifier = unit_data.get('identifier', '').strip()
+                            status = unit_data.get('status', 'available')
+                            if not identifier:
+                                continue
+                            if Unit.objects.filter(identifier=identifier).exists():
+                                skipped_count += 1
+                                continue
 
-                    if added_count > 0:
-                        receive_stock(existing_product, branch, added_count, request.user, notes="Added via Product Form")
+                            if existing_product_type == 'Phone':
+                                Unit.objects.create(
+                                    phone=existing_product, identifier=identifier,
+                                    unit_type='imei', status=status, branch=branch
+                                )
+                            else:
+                                Unit.objects.create(
+                                    electronic=existing_product, identifier=identifier,
+                                    unit_type='serial', status=status, branch=branch
+                                )
+                            added_count += 1
+
+                        if added_count > 0:
+                            receive_stock(
+                                existing_product, branch, added_count, request.user,
+                                notes="Added via Product Form"
+                            )
 
                 elif existing_product_type == 'Accessory':
                     if quantity > 0:
-                        receive_stock(existing_product, branch, quantity, request.user, notes="Added via Product Form")
-                    added_count = quantity
+                        if not branch:
+                            return _render_form_with_error(
+                                'Please select a branch because you are adding stock.',
+                                category_val=category_type,
+                                units_list=units,
+                                units_json_val=units_json,
+                            )
+                        receive_stock(
+                            existing_product, branch, quantity, request.user,
+                            notes="Added via Product Form"
+                        )
+                        added_count = quantity
 
                 if added_count > 0:
                     msg = f'✅ Product "{existing_product.name}" already exists (Code: {existing_product.product_code}). '
@@ -1929,9 +1991,15 @@ def product_create(request):
                     messages.success(request, msg)
                 else:
                     if skipped_count > 0:
-                        messages.warning(request, f'All {skipped_count} identifier(s) already exist. No new units added.')
+                        messages.warning(
+                            request,
+                            f'All {skipped_count} identifier(s) already exist. No new units added.'
+                        )
                     else:
-                        messages.info(request, 'No new units to add. The product already exists.')
+                        messages.info(
+                            request,
+                            'No new units/stock to add. The product already exists.'
+                        )
 
                 return redirect('/epa_shop/products/')
 
@@ -1970,8 +2038,7 @@ def product_create(request):
                 )
 
             owner = get_or_create_owner_from_user(request.user, company=company)
-            
-            # Import here to avoid circular issues
+
             from apps.epa_shop.services.stock import receive_stock
 
             if category_type in ['smartphone', 'feature_phone']:
@@ -2003,18 +2070,22 @@ def product_create(request):
                     memory_card=memory_card_value, features=features_value
                 )
 
-                for unit_data in units:
-                    Unit.objects.create(
-                        phone=product, identifier=unit_data['identifier'],
-                        unit_type='imei', status=unit_data.get('status', 'available'),
-                        owner=owner, branch=branch
-                    )
-                
-                if len(units) > 0:
+                # Only create units if provided (branch is guaranteed if units exist)
+                if units:
+                    for unit_data in units:
+                        Unit.objects.create(
+                            phone=product, identifier=unit_data['identifier'],
+                            unit_type='imei', status=unit_data.get('status', 'available'),
+                            owner=owner, branch=branch
+                        )
                     receive_stock(product, branch, len(units), request.user, notes="Initial Stock")
 
                 product_type_label = "Feature Phone" if category_type == 'feature_phone' else "Smartphone"
-                messages.success(request, f'✅ New {product_type_label} "{product.name}" created in {branch.name}! Code: {product.product_code}')
+                branch_text = f" in {branch.name}" if branch else " (company-wide, no stock yet)"
+                messages.success(
+                    request,
+                    f'✅ New {product_type_label} "{product.name}" created{branch_text}! Code: {product.product_code}'
+                )
 
             elif category_type == 'electronics':
                 product = Electronic.objects.create(
@@ -2026,17 +2097,20 @@ def product_create(request):
                     best_price=best_price, image=image_public_id, owner=owner
                 )
 
-                for unit_data in units:
-                    Unit.objects.create(
-                        electronic=product, identifier=unit_data['identifier'],
-                        unit_type='serial', status=unit_data.get('status', 'available'),
-                        owner=owner, branch=branch
-                    )
-
-                if len(units) > 0:
+                if units:
+                    for unit_data in units:
+                        Unit.objects.create(
+                            electronic=product, identifier=unit_data['identifier'],
+                            unit_type='serial', status=unit_data.get('status', 'available'),
+                            owner=owner, branch=branch
+                        )
                     receive_stock(product, branch, len(units), request.user, notes="Initial Stock")
 
-                messages.success(request, f'✅ New Electronics "{product.name}" created in {branch.name}! Code: {product.product_code}')
+                branch_text = f" in {branch.name}" if branch else " (company-wide, no stock yet)"
+                messages.success(
+                    request,
+                    f'✅ New Electronics "{product.name}" created{branch_text}! Code: {product.product_code}'
+                )
 
             elif category_type == 'accessory':
                 product = Accessory.objects.create(
@@ -2047,19 +2121,22 @@ def product_create(request):
                     best_price=best_price, image=image_public_id, owner=owner
                 )
 
-                if quantity > 0:
+                if quantity > 0 and branch:
                     receive_stock(product, branch, quantity, request.user, notes="Initial Stock")
 
-                messages.success(request, f'✅ New Accessory "{product.name}" created in {branch.name}! Code: {product.product_code}')
+                branch_text = f" in {branch.name}" if branch else " (company-wide, no stock yet)"
+                messages.success(
+                    request,
+                    f'✅ New Accessory "{product.name}" created{branch_text}! Code: {product.product_code}'
+                )
 
             else:
-                messages.error(request, f'Unknown category: {category_type}')
-                return render(request, 'epa_shop/product_form.html', {
-                    'branches': branches, 'form_data': request.POST,
-                    'category_value': category_type, 'units': units,
-                    'units_json': '[]', 'is_edit': False,
-                    'page_title': 'Add Product', 'page_subtitle': 'Create a new product',
-                })
+                return _render_form_with_error(
+                    f'Unknown category: {category_type}',
+                    category_val=category_type,
+                    units_list=units,
+                    units_json_val=units_json,
+                )
 
             return redirect('/epa_shop/products/')
 
@@ -2071,7 +2148,7 @@ def product_create(request):
             units_data = request.POST.get('units', '[]')
             try:
                 units = json.loads(units_data)
-            except:
+            except Exception:
                 units = []
             units_json = json.dumps(units)
 
@@ -2130,43 +2207,31 @@ def bulk_import_products(request):
                     if not row or not row[0]:
                         continue
 
-                    # Extract data safely (Matching the Excel columns)
                     category = str(row[0]).strip().lower() if len(row) > 0 else ''
                     brand = str(row[1]).strip() if len(row) > 1 and row[1] else "Generic"
                     model = str(row[2]).strip() if len(row) > 2 and row[2] else "Standard"
-                    
-                    # Specs is Index 3 (Column D)
                     specs_str = str(row[3]).strip() if len(row) > 3 and row[3] else ""
-                    
-                    # Prices are Index 4, 5, 6
                     purchase_price = row[4] if len(row) > 4 and row[4] else 0
                     selling_price = row[5] if len(row) > 5 and row[5] else 0
                     best_price = row[6] if len(row) > 6 and row[6] else 0
-                    
-    
-                    # Parse the specs string based on category
+
                     ram = ""
                     storage = ""
                     processor = ""
                     color = ""
-                    
+
                     if specs_str:
                         parts = specs_str.split()
                         if category in ['smartphone', 'feature_phone']:
-                            # Assume first part is RAM, second is Storage (e.g., "8GB 256GB")
                             ram = parts[0] if len(parts) > 0 else ""
                             storage = parts[1] if len(parts) > 1 else ""
                         elif category == 'electronics':
-                            # Assume first part is RAM, second is Storage, rest is Processor
                             ram = parts[0] if len(parts) > 0 else ""
                             storage = parts[1] if len(parts) > 1 else ""
                             processor = " ".join(parts[2:]) if len(parts) > 2 else ""
                         elif category == 'accessory':
-                            # For accessories, we just dump the whole thing into 'color' or 'size' 
-                            # since the model doesn't have a dedicated 'specs' field
                             color = specs_str
-                    
-                    # Auto-generate name including specs
+
                     name = f"{brand} {model} {specs_str}".strip()
 
                     try:
@@ -2174,9 +2239,9 @@ def bulk_import_products(request):
                             if Phone.objects.filter(company=company, brand__iexact=brand, model__iexact=model, ram__iexact=ram, storage_capacity__iexact=storage).exists():
                                 errors.append(f"Row {row_idx}: Phone '{name}' already exists.")
                                 continue
-                                
+
                             cat_obj, _ = Category.objects.get_or_create(company=company, name='Phones', defaults={'category_type': 'phones'})
-                            
+
                             Phone.objects.create(
                                 company=company, category=cat_obj, name=name, brand=brand, model=model,
                                 purchase_price=Decimal(str(purchase_price)), selling_price=Decimal(str(selling_price)),
@@ -2211,12 +2276,12 @@ def bulk_import_products(request):
                                 company=company, category=cat_obj, name=name, brand=brand, model=model,
                                 accessory_type='phone accessory',
                                 purchase_price=Decimal(str(purchase_price)), selling_price=Decimal(str(selling_price)),
-                                best_price=Decimal(str(best_price)), compatible_phone_models=color # Dump specs into compatible models for accessories
+                                best_price=Decimal(str(best_price)), compatible_phone_models=color
                             )
                             created_count += 1
                         else:
                             errors.append(f"Row {row_idx}: Unknown category '{category}'.")
-                    
+
                     except (InvalidOperation, ValueError):
                         errors.append(f"Row {row_idx}: Invalid price format.")
                     except Exception as e:
@@ -2239,7 +2304,6 @@ def bulk_import_products(request):
     return redirect('/epa_shop/products/')
 
 
-
 @login_required
 def download_product_template(request):
     """Generates a real .xlsx template for bulk importing products."""
@@ -2247,22 +2311,18 @@ def download_product_template(request):
     ws = wb.active
     ws.title = "Products Template"
 
-    # Define headers
     headers = ['Category', 'Brand', 'Model', 'Specs', 'Purchase Price', 'Selling Price', 'Best Price']
     ws.append(headers)
 
-    # Style the headers
     for col_num, header in enumerate(headers, 1):
         cell = ws.cell(row=1, column=col_num)
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill(start_color="4F81BD", end_color="4F81BD", fill_type="solid")
 
-    # Add sample rows
     ws.append(['smartphone', 'Apple', 'iPhone 13', '8GB 256GB', 50000, 65000, 60000])
     ws.append(['electronics', 'HP', '15-dw', '16GB 512GB i7', 45000, 55000, 50000])
     ws.append(['accessory', 'Oraimo', 'Type-C', 'Black Braided', 500, 1000, 800])
 
-    # Auto-adjust column widths
     for col in ws.columns:
         max_length = 0
         column = col[0].column_letter
@@ -2270,12 +2330,11 @@ def download_product_template(request):
             try:
                 if len(str(cell.value)) > max_length:
                     max_length = len(str(cell.value))
-            except:
+            except Exception:
                 pass
         adjusted_width = (max_length + 2)
         ws.column_dimensions[column].width = adjusted_width
 
-    # Create HTTP response
     response = HttpResponse(
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     )
@@ -2290,7 +2349,9 @@ def download_product_template(request):
 
 @login_required
 def product_edit(request, product_code):
-    """Edit product details using product code"""
+    """Edit product details using product code.
+    Branch is optional unless stock/units are being updated.
+    """
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -2300,7 +2361,10 @@ def product_edit(request, product_code):
         return redirect('/dashboard/')
 
     if not is_admin_or_manager(request.user) and not is_viewing_company:
-        messages.error(request, 'You do not have permission to edit products. Only administrators and stock controllers can manage products.')
+        messages.error(
+            request,
+            'You do not have permission to edit products. Only administrators and stock controllers can manage products.'
+        )
         return redirect('/epa_shop/products/')
 
     product, product_type = get_product_by_code(company, product_code)
@@ -2315,11 +2379,11 @@ def product_edit(request, product_code):
         if user_branch:
             branches = branches.filter(id=user_branch.id)
 
-    # 1. Determine which branch we are editing
+    # 1. Determine which branch we are viewing/editing
     branch_id = request.GET.get('branch')
     if not branch_id and branches.exists():
         branch_id = str(branches.first().id)
-    
+
     current_branch = None
     if branch_id:
         current_branch = branches.filter(id=branch_id).first()
@@ -2337,7 +2401,7 @@ def product_edit(request, product_code):
             units = Unit.objects.filter(phone=product, branch=current_branch).order_by('-created_at')
         elif product_type == 'Electronic':
             units = Unit.objects.filter(electronic=product, branch=current_branch).order_by('-created_at')
-        
+
         units_json = json.dumps([{'identifier': u.identifier, 'status': u.status} for u in units])
 
     # 3. Determine category_value based on product type
@@ -2397,42 +2461,42 @@ def product_edit(request, product_code):
 
             try:
                 purchase_price = Decimal(str(request.POST.get('purchase_price', 0) or 0))
-            except:
+            except Exception:
                 purchase_price = Decimal('0')
 
             try:
                 selling_price = Decimal(str(request.POST.get('selling_price', 0) or 0))
-            except:
+            except Exception:
                 selling_price = Decimal('0')
 
             try:
                 best_price = Decimal(str(request.POST.get('best_price', 0) or 0))
-            except:
+            except Exception:
                 best_price = Decimal('0')
 
             try:
                 quantity = int(request.POST.get('quantity', 0) or 0)
-            except:
+            except Exception:
                 quantity = 0
 
             try:
                 min_stock = int(request.POST.get('min_stock', 5) or 5)
-            except:
+            except Exception:
                 min_stock = 5
 
             # --- VALIDATIONS ---
             if not brand:
                 messages.error(request, 'Brand is required.')
-                return redirect(request.path + f'?branch={branch_id}')
+                return redirect(request.path + (f'?branch={branch_id}' if branch_id else ''))
             if not model:
                 messages.error(request, 'Model is required.')
-                return redirect(request.path + f'?branch={branch_id}')
+                return redirect(request.path + (f'?branch={branch_id}' if branch_id else ''))
             if purchase_price <= 0:
                 messages.error(request, 'Buying price must be greater than 0.')
-                return redirect(request.path + f'?branch={branch_id}')
+                return redirect(request.path + (f'?branch={branch_id}' if branch_id else ''))
             if selling_price <= 0:
                 messages.error(request, 'Selling price must be greater than 0.')
-                return redirect(request.path + f'?branch={branch_id}')
+                return redirect(request.path + (f'?branch={branch_id}' if branch_id else ''))
 
             if not name:
                 if product_type == 'Phone':
@@ -2491,21 +2555,41 @@ def product_edit(request, product_code):
                 product.accessory_type = accessory_type
                 product.save()
 
+            # ============================================================
+            # READ BRANCH FROM POST (fallback to GET/current_branch)
+            # ============================================================
+            post_branch_id = (request.POST.get('branch') or '').strip()
+            target_branch = None
+            if post_branch_id:
+                target_branch = branches.filter(id=post_branch_id).first()
+                if not target_branch:
+                    # Allow any active branch in company even if user's branch filter excludes it
+                    target_branch = Branch.objects.filter(
+                        id=post_branch_id, company=company, is_active=True
+                    ).first()
+
+            # Fallback to current_branch if no POST branch
+            if not target_branch:
+                target_branch = current_branch
+
+            # Parse submitted units
+            units_data = request.POST.get('units', '[]')
+            try:
+                new_units = json.loads(units_data)
+                if not isinstance(new_units, list):
+                    new_units = []
+            except Exception:
+                new_units = []
+
             # --- Update Branch Specific Stock ---
-            if current_branch:
-                from apps.epa_shop.services.stock import adjust_stock
+            from apps.epa_shop.services.stock import adjust_stock
 
-                if product_type in ['Phone', 'Electronic']:
-                    units_data = request.POST.get('units', '[]')
-                    try:
-                        new_units = json.loads(units_data)
-                    except:
-                        new_units = []
-
+            if product_type in ['Phone', 'Electronic']:
+                if target_branch:
                     if product_type == 'Phone':
-                        existing_units = Unit.objects.filter(phone=product, branch=current_branch)
+                        existing_units = Unit.objects.filter(phone=product, branch=target_branch)
                     else:
-                        existing_units = Unit.objects.filter(electronic=product, branch=current_branch)
+                        existing_units = Unit.objects.filter(electronic=product, branch=target_branch)
 
                     existing_identifiers = set(existing_units.values_list('identifier', flat=True))
                     new_identifiers = set([u.get('identifier') for u in new_units if u.get('identifier')])
@@ -2516,47 +2600,80 @@ def product_edit(request, product_code):
                         units_to_delete_qs = existing_units.filter(identifier__in=units_to_delete)
                         deleted_count = units_to_delete_qs.count()
                         units_to_delete_qs.delete()
-                        # Adjust stock down
                         if deleted_count > 0:
-                            adjust_stock(product, current_branch, -deleted_count, request.user, movement_type='adjustment', notes="Removed via Edit Form")
+                            adjust_stock(
+                                product, target_branch, -deleted_count, request.user,
+                                movement_type='adjustment', notes="Removed via Edit Form"
+                            )
 
                     # Add or update new units
                     added_count = 0
                     for unit_data in new_units:
-                        identifier = unit_data.get('identifier')
+                        identifier = (unit_data.get('identifier') or '').strip()
                         status = unit_data.get('status', 'available')
 
-                        if not identifier: continue
+                        if not identifier:
+                            continue
 
                         existing_unit = existing_units.filter(identifier=identifier).first()
                         if existing_unit:
                             existing_unit.status = status
                             existing_unit.save()
                         else:
+                            # Check global uniqueness
+                            if Unit.objects.filter(identifier=identifier).exists():
+                                continue
                             if product_type == 'Phone':
-                                Unit.objects.create(phone=product, identifier=identifier, unit_type='imei', status=status, owner=owner, branch=current_branch)
+                                Unit.objects.create(
+                                    phone=product, identifier=identifier, unit_type='imei',
+                                    status=status, owner=owner, branch=target_branch
+                                )
                             else:
-                                Unit.objects.create(electronic=product, identifier=identifier, unit_type='serial', status=status, owner=owner, branch=current_branch)
+                                Unit.objects.create(
+                                    electronic=product, identifier=identifier, unit_type='serial',
+                                    status=status, owner=owner, branch=target_branch
+                                )
                             added_count += 1
-                    
-                    # Adjust stock up
+
                     if added_count > 0:
-                        adjust_stock(product, current_branch, added_count, request.user, movement_type='adjustment', notes="Added via Edit Form")
+                        adjust_stock(
+                            product, target_branch, added_count, request.user,
+                            movement_type='adjustment', notes="Added via Edit Form"
+                        )
+                else:
+                    # No branch selected but units were submitted -> error
+                    if new_units:
+                        messages.error(request, 'Please select a branch for the units you are adding.')
+                        return redirect(request.path + (f'?branch={branch_id}' if branch_id else ''))
 
-                elif product_type == 'Accessory':
-                    # Adjust accessory stock difference
-                    diff = quantity - current_quantity
+            elif product_type == 'Accessory':
+                if target_branch:
+                    # Reload quantity for target_branch (in case it differs from current_branch)
+                    stock_record = product.stock_at(target_branch)
+                    branch_current_qty = stock_record.quantity_in_stock if stock_record else 0
+                    diff = quantity - branch_current_qty
                     if diff != 0:
-                        adjust_stock(product, current_branch, diff, request.user, movement_type='adjustment', notes="Adjusted via Edit Form", min_level=min_stock)
+                        adjust_stock(
+                            product, target_branch, diff, request.user,
+                            movement_type='adjustment', notes="Adjusted via Edit Form",
+                            min_level=min_stock
+                        )
+                else:
+                    if quantity > 0:
+                        messages.error(request, 'Please select a branch for the stock you are adding.')
+                        return redirect(request.path + (f'?branch={branch_id}' if branch_id else ''))
 
-            messages.success(request, f'Product "{product.name}" updated successfully for {current_branch.name}!')
-            return redirect(f'/epa_shop/products/?branch={current_branch.id}')
+            branch_label = target_branch.name if target_branch else 'company-wide'
+            messages.success(request, f'Product "{product.name}" updated successfully for {branch_label}!')
+            if target_branch:
+                return redirect(f'/epa_shop/products/?branch={target_branch.id}')
+            return redirect('/epa_shop/products/')
 
         except Exception as e:
             messages.error(request, f'Error updating product: {str(e)}')
             import traceback
             traceback.print_exc()
-            return redirect(request.path + f'?branch={branch_id}')
+            return redirect(request.path + (f'?branch={branch_id}' if branch_id else ''))
 
     context = {
         'branches': branches,
@@ -2579,7 +2696,7 @@ def product_edit(request, product_code):
     }
     return render(request, 'epa_shop/product_form.html', context)
 
-    
+
 # ============================================
 # PRODUCT DELETE
 # ============================================
