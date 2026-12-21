@@ -47,6 +47,83 @@ def _resolve_customer_name(tx):
     return ''
 
 
+def _activate_subscription_from_transaction(tx):
+    """
+    If this MpesaTransaction is linked to a pending Subscription
+    (via payment_reference = provider_ref, or account_reference = invoice #),
+    flip the Subscription to active and sync the Company row.
+    """
+    if not tx or tx.status != 'success' or not tx.company:
+        return
+
+    try:
+        from apps.plans.models import Subscription
+
+        sub = None
+
+        # 1) Exact match on provider_ref (set by company_payments_initiate)
+        if tx.provider_ref:
+            sub = Subscription.objects.filter(
+                company=tx.company,
+                payment_reference=tx.provider_ref,
+                status='pending',
+            ).first()
+
+        # 2) Prefix match — payment_reference might be "ref|receipt"
+        if not sub and tx.provider_ref:
+            sub = Subscription.objects.filter(
+                company=tx.company,
+                payment_reference__startswith=f"{tx.provider_ref}|",
+                status='pending',
+            ).first()
+
+        # 3) Fallback — account_reference (invoice number) embedded
+        if not sub and tx.account_reference:
+            sub = Subscription.objects.filter(
+                company=tx.company,
+                payment_reference__icontains=tx.account_reference,
+                status='pending',
+            ).first()
+
+        if not sub:
+            return
+
+        company = sub.company
+
+        # Expire other active subscriptions
+        company.subscriptions.filter(status='active').exclude(pk=sub.pk).update(status='expired')
+
+        # Activate the subscription
+        now = timezone.now()
+        if not sub.start_date:
+            sub.start_date = now
+        if not sub.end_date:
+            sub.end_date = sub.start_date + timedelta(days=30)
+
+        sub.status = 'active'
+        sub.save(update_fields=['status', 'start_date', 'end_date'])
+
+        # Sync Company row
+        company.plan = sub.plan
+        company.subscription_start = sub.start_date
+        company.subscription_end = sub.end_date
+        company.status = 'active'
+        company.is_active = True
+        company.save(update_fields=[
+            'plan', 'subscription_start', 'subscription_end',
+            'status', 'is_active',
+        ])
+
+        logger.info(
+            "Subscription #%s activated for %s after payment %s",
+            sub.id, company.name, tx.mpesa_code,
+        )
+
+    except Exception:
+        logger.exception("Failed to activate subscription from tx %s", tx.id)
+
+
+
 # ============================================
 # LINK PAYMENT TO CHAMA CONTRIBUTION / FINE
 # ============================================

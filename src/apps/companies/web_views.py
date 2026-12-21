@@ -1612,23 +1612,32 @@ def _pending_payments_count():
         return 0
 
 
+
 # ============================================
-# M-PESA STK PUSH — INITIATE (KCB BUNI)
+# M-PESA STK PUSH — INITIATE (via per-company MpesaConfig)
 # ============================================
 
 @login_required
 @require_POST
 def company_payments_initiate(request, pk):
     """
-    Initiate an M-Pesa STK Push via KCB Buni.
-    Creates a pending Subscription row, then calls the KCB API.
+    Initiate an STK Push via the company's MpesaConfig (same source POS uses).
+
+    The MpesaConfig is scoped to the company (and optionally a branch).
+    If the company has no config → returns a clear error instead of
+    falling back to placeholder hub credentials.
     """
     try:
+        from apps.mpesa.models import MpesaConfig, MpesaTransaction
+        from apps.mpesa.services import initiate_payment
+
         company = get_object_or_404(Company, pk=pk)
 
         if not _is_super_admin(request.user):
             if getattr(request.user, 'company_id', None) != company.id:
-                return JsonResponse({'success': False, 'error': 'Access denied.'}, status=403)
+                return JsonResponse(
+                    {'success': False, 'error': 'Access denied.'}, status=403
+                )
 
         # ---------- Parse payload ----------
         try:
@@ -1637,9 +1646,7 @@ def company_payments_initiate(request, pk):
             return JsonResponse({'success': False, 'error': 'Invalid JSON.'}, status=400)
 
         plan_id = payload.get('plan_id')
-        phone = (payload.get('phone') or '').strip()
-        (payload.get('first_name') or request.user.first_name or 'Customer').strip()
-        (payload.get('last_name') or request.user.last_name or '').strip()
+        phone   = (payload.get('phone') or '').strip()
 
         if not plan_id or not phone:
             return JsonResponse(
@@ -1649,10 +1656,27 @@ def company_payments_initiate(request, pk):
 
         plan = get_object_or_404(Plan, pk=plan_id)
 
-        start_dt = timezone.now()
-        end_dt = _compute_end_date(plan, start_dt)
+        # ---------- Resolve the tenant's MpesaConfig ----------
+        branch = getattr(request.user, 'branch', None)
+        cfg = MpesaConfig.for_branch(company, branch=branch)
 
-        # ---------- Create pending Subscription FIRST ----------
+        if not cfg:
+            return JsonResponse(
+                {
+                    'success': False,
+                    'error': (
+                        'No M-Pesa configuration found for this company. '
+                        'Please set up M-Pesa credentials in '
+                        'Settings → M-Pesa (or Companies → M-Pesa Config).'
+                    ),
+                },
+                status=400,
+            )
+
+        start_dt = timezone.now()
+        end_dt   = _compute_end_date(plan, start_dt)
+
+        # ---------- Create pending Subscription first ----------
         sub = Subscription.objects.create(
             company=company,
             plan=plan,
@@ -1660,59 +1684,67 @@ def company_payments_initiate(request, pk):
             end_date=end_dt,
             status='pending',
             payment_method='mpesa',
-            payment_reference='',  # filled after KCB returns the checkout ID
+            payment_reference='',
         )
 
-        # Unique invoice reference KCB will echo back in the callback
         invoice_number = f"CO{company.id}-SUB{sub.id}-{uuid.uuid4().hex[:6].upper()}"
 
-        # ---------- Call KCB Buni ----------
+        # ---------- Call the provider via the shared service ----------
         try:
-            client = KCBClient()
-            result = client.stk_push(
-                phone_number=phone,
-                amount=int(plan.price),
-                invoice_number=invoice_number,
+            data = initiate_payment(
+                cfg,
+                phone=phone,
+                amount=plan.price,
+                account_reference=invoice_number,
                 description=f"{company.name} subscription",
             )
         except Exception as e:
             sub.status = 'cancelled'
             sub.save(update_fields=['status'])
-            logger.error("KCB STK push failed for sub %s: %s", sub.id, e)
+            logger.error(
+                "STK push failed for sub %s via %s: %s",
+                sub.id, cfg.provider, e,
+            )
             return JsonResponse(
                 {'success': False, 'error': str(e)},
                 status=502,
             )
 
-        # KCB returns:
-        # {
-        #   'header': {'statusCode': '0', 'statusDescription': '...'},
-        #   'response': {
-        #       'MerchantRequestID': '...',
-        #       'CheckoutRequestID': 'ws_CO_...',
-        #       'ResponseCode': '0',
-        #       'CustomerMessage': '...',
-        #   }
-        # }
-        body = result.get('response', result)
-        checkout_id = body.get('CheckoutRequestID') or body.get('MerchantRequestID') or ''
+        provider_ref = data.get('provider_ref') or ''
+        raw = data.get('raw') or {}
+        merchant_id = raw.get('MerchantRequestID', '') if isinstance(raw, dict) else ''
 
-        # Store BOTH the invoice_number and checkout_id so the callback can match either
-        sub.payment_reference = checkout_id or invoice_number
+        # ---------- Record the MpesaTransaction (same as POS) ----------
+        tx = MpesaTransaction.objects.create(
+            company=company,
+            branch=branch,
+            mpesa_config=cfg,
+            provider=cfg.provider,
+            provider_ref=provider_ref or invoice_number,
+            merchant_request_id=merchant_id,
+            phone=phone,
+            amount=plan.price,
+            status='pending',
+            account_reference=invoice_number,
+        )
+
+        # ---------- Link the Subscription to the transaction ----------
+        # `payment_reference` = provider_ref so polling + callback find it
+        sub.payment_reference = provider_ref or invoice_number
         sub.save(update_fields=['payment_reference'])
 
-        # Store invoice_number in a safe place for the callback lookup
-        # (we stash it on the Subscription row via payment_reference fallback)
         logger.info(
-            "KCB STK push sent: sub=%s invoice=%s checkout=%s",
-            sub.id, invoice_number, checkout_id,
+            "STK push sent: sub=%s tx=%s provider=%s ref=%s invoice=%s",
+            sub.id, tx.id, cfg.provider, provider_ref, invoice_number,
         )
 
         return JsonResponse({
             'success': True,
             'reference': sub.payment_reference,
             'invoice_number': invoice_number,
-            'checkout_request_id': checkout_id,
+            'checkout_request_id': provider_ref,
+            'transaction_id': tx.id,
+            'provider': cfg.provider,
             'message': f'STK Push sent to {phone}. Enter your PIN.',
         })
 
@@ -1723,6 +1755,7 @@ def company_payments_initiate(request, pk):
             status=500,
         )
 
+        
 
 # ============================================
 # M-PESA STK PUSH — STATUS POLL
@@ -1732,17 +1765,8 @@ def company_payments_initiate(request, pk):
 @require_GET
 def company_payments_status(request, pk):
     """
-    Poll payment status.
-
-    For KCB, we don't have a direct status API in this integration — we
-    rely on the callback to flip the Subscription row to 'active' or
-    'cancelled'. This endpoint just reports what the DB says.
-
-    Lookup strategy:
-      1. Exact match on CheckoutRequestID (fresh pending row)
-      2. Prefix match on CheckoutRequestID (after the callback appended
-         the M-Pesa receipt to payment_reference)
-      3. Fallback: invoice_number contained in payment_reference
+    Poll payment status — check MpesaTransaction first (new flow),
+    then Subscription (old flow).
     """
     company = get_object_or_404(Company, pk=pk)
     reference = request.GET.get('ref', '').strip()
@@ -1750,25 +1774,43 @@ def company_payments_status(request, pk):
     if not reference:
         return JsonResponse({'status': 'failed', 'message': 'Missing reference.'})
 
-    # ---------- (1) Exact match ----------
+    # ---------- 1. MpesaTransaction (new flow) ----------
+    try:
+        from apps.mpesa.models import MpesaTransaction
+        tx = MpesaTransaction.objects.filter(
+            company=company,
+            provider_ref=reference,
+        ).first()
+
+        if tx:
+            if tx.status == 'success':
+                return JsonResponse({
+                    'status': 'success',
+                    'reference': reference,
+                    'mpesa_code': tx.mpesa_code,
+                    'message': 'Payment confirmed.',
+                })
+            if tx.status in ('failed', 'cancelled', 'timeout'):
+                return JsonResponse({
+                    'status': 'failed',
+                    'reference': reference,
+                    'message': tx.result_desc or 'Payment was cancelled or failed.',
+                })
+            return JsonResponse({'status': 'pending', 'reference': reference})
+    except Exception:
+        pass
+
+    # ---------- 2. Subscription (old flow) ----------
     sub = Subscription.objects.filter(
-        company=company,
-        payment_reference=reference,
+        company=company, payment_reference=reference,
     ).order_by('-created_at').first()
 
-    # ---------- (2) Prefix match ----------
-    # After a successful callback, payment_reference becomes
-    # "ws_CO_...|UIG6170F6F", so an exact match on the raw checkout id
-    # no longer finds the row. Prefix-match handles that.
     if not sub:
         sub = Subscription.objects.filter(
             company=company,
             payment_reference__startswith=f"{reference}|",
         ).order_by('-created_at').first()
 
-    # ---------- (3) Invoice-number fallback ----------
-    # The initiate view stores the checkout ID, but if anything ever
-    # writes the invoice number instead, this catches it.
     if not sub:
         sub = Subscription.objects.filter(
             company=company,
@@ -1779,30 +1821,20 @@ def company_payments_status(request, pk):
         return JsonResponse({'status': 'failed', 'message': 'Unknown reference.'})
 
     if sub.status == 'active':
-        return JsonResponse({
-            'status': 'success',
-            'reference': reference,
-            'message': 'Payment confirmed.',
-        })
+        return JsonResponse({'status': 'success', 'reference': reference, 'message': 'Payment confirmed.'})
 
     if sub.status in ('cancelled', 'expired'):
-        return JsonResponse({
-            'status': 'failed',
-            'reference': reference,
-            'message': 'Payment was cancelled or failed.',
-        })
+        return JsonResponse({'status': 'failed', 'reference': reference, 'message': 'Payment was cancelled or failed.'})
 
-    # Still pending — wait for KCB callback
-    return JsonResponse({
-        'status': 'pending',
-        'reference': reference,
-    })
+    return JsonResponse({'status': 'pending', 'reference': reference})
+
+
+
 
     
 # ============================================
 # M-PESA STK PUSH — CALLBACK (KCB BUNI)
 # ============================================
-
 @csrf_exempt
 @require_POST
 def company_payments_callback(request):
@@ -1842,8 +1874,6 @@ def company_payments_callback(request):
     logger.info("KCB CALLBACK RECEIVED: %s", json.dumps(payload, indent=2))
 
     # ---------- Normalize payload across shapes ----------
-    # Shape A: KCB flat / {"response": {...}} / {"data": {...}}
-    # Shape B: Safaricom Daraja {"Body": {"stkCallback": {...}}}
     body = payload
 
     # Unwrap Safaricom's outer "Body"
@@ -1861,8 +1891,6 @@ def company_payments_callback(request):
         body = body['data']
 
     # ---------- Extract metadata (Safaricom style) ----------
-    # Safaricom puts Amount / MpesaReceiptNumber / PhoneNumber under
-    # CallbackMetadata.Item as a list of {"Name": ..., "Value": ...}
     metadata = {}
     cb_meta = body.get('CallbackMetadata') or {}
     items = cb_meta.get('Item') if isinstance(cb_meta, dict) else None
@@ -1907,20 +1935,157 @@ def company_payments_callback(request):
         or metadata.get('MpesaReceiptNumber')
         or ''
     )
+    amount = metadata.get('Amount') or body.get('Amount') or body.get('TransactionAmount')
+    phone  = metadata.get('PhoneNumber') or body.get('PhoneNumber') or body.get('Msisdn') or ''
 
-    # ---------- Locate the Subscription ----------
+    # ============================================
+    # STEP 1 — Try to find a matching MpesaTransaction (new flow)
+    # ============================================
+    try:
+        from apps.mpesa.models import MpesaTransaction
+    except Exception:
+        MpesaTransaction = None
+
+    tx = None
+    if MpesaTransaction and checkout_id:
+        # Exact match on provider_ref (fresh callback)
+        tx = (
+            MpesaTransaction.objects
+            .filter(provider_ref=checkout_id)
+            .select_related('company', 'mpesa_config')
+            .first()
+        )
+        # Prefix match — retry after receipt was appended
+        if not tx:
+            tx = (
+                MpesaTransaction.objects
+                .filter(provider_ref__startswith=f"{checkout_id}|")
+                .select_related('company', 'mpesa_config')
+                .first()
+            )
+        # Fallback: account_reference (invoice number) embedded
+        if not tx and invoice_number:
+            tx = (
+                MpesaTransaction.objects
+                .filter(account_reference__icontains=invoice_number)
+                .select_related('company', 'mpesa_config')
+                .first()
+            )
+
+    # ============================================
+    # STEP 2 — If we found a MpesaTransaction, update it
+    # ============================================
+    if tx:
+        is_success = (result_code == '0')
+
+        # Idempotent — skip if already finalized
+        if not tx.is_final():
+            if is_success:
+                tx.mark_success(
+                    mpesa_code=receipt or tx.mpesa_code,
+                    amount=amount if amount is not None else tx.amount,
+                    phone=str(phone) if phone else tx.phone,
+                    result_desc=result_desc or 'Success',
+                    raw_callback=payload,
+                )
+            else:
+                tx.mark_failed(
+                    result_desc=result_desc or 'Failed',
+                    raw_callback=payload,
+                )
+
+        # ---------- Link the pending Subscription (if any) ----------
+        if tx.status == 'success':
+            try:
+                from apps.plans.models import Subscription
+                company = tx.company
+
+                sub = None
+
+                # Match by payment_reference = tx.provider_ref
+                if tx.provider_ref:
+                    sub = Subscription.objects.filter(
+                        company=company,
+                        payment_reference=tx.provider_ref,
+                        status='pending',
+                    ).order_by('-created_at').first()
+
+                # Prefix match
+                if not sub and tx.provider_ref:
+                    sub = Subscription.objects.filter(
+                        company=company,
+                        payment_reference__startswith=f"{tx.provider_ref}|",
+                        status='pending',
+                    ).order_by('-created_at').first()
+
+                # Fallback — account_reference embedded
+                if not sub and tx.account_reference:
+                    sub = Subscription.objects.filter(
+                        company=company,
+                        payment_reference__icontains=tx.account_reference,
+                        status='pending',
+                    ).order_by('-created_at').first()
+
+                if sub:
+                    # Expire other active subs
+                    (
+                        company.subscriptions
+                        .filter(status='active')
+                        .exclude(pk=sub.pk)
+                        .update(status='expired')
+                    )
+
+                    now = timezone.now()
+                    if not sub.start_date:
+                        sub.start_date = now
+                    if not sub.end_date:
+                        sub.end_date = _compute_end_date(sub.plan, sub.start_date)
+
+                    sub.status = 'active'
+                    # Append receipt to reference (idempotent)
+                    if receipt and f"|{receipt}" not in (sub.payment_reference or ''):
+                        sub.payment_reference = f"{sub.payment_reference or tx.provider_ref}|{receipt}"
+                    sub.save(update_fields=[
+                        'status', 'start_date', 'end_date', 'payment_reference',
+                    ])
+
+                    # Sync Company row
+                    company.plan = sub.plan
+                    company.subscription_start = sub.start_date
+                    company.subscription_end = sub.end_date
+                    company.status = 'active'
+                    company.is_active = True
+                    company.save(update_fields=[
+                        'plan', 'subscription_start', 'subscription_end',
+                        'status', 'is_active',
+                    ])
+
+                    logger.info(
+                        "Subscription #%s activated for %s via MpesaTransaction #%s (receipt=%s)",
+                        sub.id, company.name, tx.id, receipt,
+                    )
+            except Exception:
+                logger.exception("Failed to activate subscription from MpesaTransaction %s", tx.id)
+
+        return JsonResponse({
+            'transactionID': receipt or checkout_id or 'N/A',
+            'statusCode': '0',
+            'statusMessage': 'Notification received',
+            'ResultCode': 0,
+            'ResultDesc': 'Accepted',
+        })
+
+    # ============================================
+    # STEP 3 — Fallback: old flow — look up by Subscription.payment_reference
+    # ============================================
     sub = None
-
     if checkout_id:
-        # (1) Exact match — fresh callback for a pending row
         sub = (
             Subscription.objects
             .filter(payment_reference=checkout_id)
             .select_related('company', 'plan')
             .first()
         )
-
-        # (2) Prefix match — retry after receipt was appended
         if not sub:
             sub = (
                 Subscription.objects
@@ -1928,8 +2093,6 @@ def company_payments_callback(request):
                 .select_related('company', 'plan')
                 .first()
             )
-
-    # (3) Fallback — invoice_number embedded in payment_reference
     if not sub and invoice_number:
         sub = (
             Subscription.objects
@@ -1939,16 +2102,14 @@ def company_payments_callback(request):
         )
 
     if not sub:
-        logger.warning("KCB callback: no matching subscription. payload=%s", payload)
+        logger.warning("KCB callback: no matching tx or subscription. payload=%s", payload)
         return JsonResponse({'status': 'error', 'message': 'Unknown reference'})
 
     company = sub.company
 
-    # ---------- Activate or cancel ----------
+    # ---------- Activate or cancel (old flow) ----------
     if result_code == '0':
         # SUCCESS
-
-        # Expire other active subscriptions for this company
         (
             company.subscriptions
             .filter(status='active')
@@ -1963,15 +2124,11 @@ def company_payments_callback(request):
             sub.end_date = _compute_end_date(sub.plan, sub.start_date)
 
         sub.status = 'active'
-
-        # Idempotent receipt append
         current_ref = sub.payment_reference or ''
         if receipt and f"|{receipt}" not in current_ref:
             sub.payment_reference = f"{current_ref}|{receipt}"
 
-        sub.save(update_fields=[
-            'status', 'start_date', 'end_date', 'payment_reference',
-        ])
+        sub.save(update_fields=['status', 'start_date', 'end_date', 'payment_reference'])
 
         # Sync Company row
         company.plan = sub.plan
@@ -1985,11 +2142,10 @@ def company_payments_callback(request):
         ])
 
         logger.info(
-            "KCB payment SUCCESS for company=%s sub=%s receipt=%s",
+            "KCB payment SUCCESS (old flow) for company=%s sub=%s receipt=%s",
             company.id, sub.id, receipt,
         )
     else:
-        # FAILED / CANCELLED — only cancel rows still pending
         if sub.status == 'pending':
             sub.status = 'cancelled'
             sub.save(update_fields=['status'])
