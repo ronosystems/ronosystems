@@ -1227,6 +1227,7 @@ def company_delete(request, pk):
     return render(request, 'companies/delete.html', context)
 
 
+
 # ============================================
 # COMPANY PAYMENTS
 # ============================================
@@ -1246,63 +1247,127 @@ def company_payments(request, pk):
 
     plans = Plan.objects.filter(is_active=True, is_featured=True).order_by('order', 'price')
 
-    # ---------- Manual / offline payment methods (from Settings) ----------
+    # ---------- Settings helper: coerce booleans correctly ----------
     def s(key, default=''):
         try:
-            return SystemSetting.get_setting(key, default)
+            val = SystemSetting.get_setting(key, default)
+            return val
         except Exception:
             return default
 
+    def s_bool(key, default=False):
+        """
+        Return a real Python bool from a SystemSetting that was saved as
+        'true' / 'false' string. Handles:
+          - True / False (already coerced by get_setting)
+          - 'true' / '1' / 'yes' / 'on'
+          - 'false' / '0' / 'no' / 'off' / '' / None
+        """
+        val = s(key, default)
+        if isinstance(val, bool):
+            return val
+        if val is None:
+            return bool(default)
+        return str(val).strip().lower() in ('true', '1', 'yes', 'on')
+
+    # ---------- Manual / offline payment methods ----------
     manual_methods = []
 
-    if s('PAYMENT_BUY_GOODS_ENABLED', False):
-        manual_methods.append({
-            'id': 'buy_goods',
-            'title': 'Buy Goods (Till)',
-            'icon': 'fa-store',
-            'lines': [
-                ('Till Number',   s('PAYMENT_BUY_GOODS_TILL')),
-                ('Business Name', s('PAYMENT_BUY_GOODS_NAME')),
-            ],
-        })
+    # Buy Goods (Till)
+    if s_bool('PAYMENT_BUY_GOODS_ENABLED', False):
+        till = (s('PAYMENT_BUY_GOODS_TILL', '') or '').strip()
+        name = (s('PAYMENT_BUY_GOODS_NAME', '') or '').strip()
+        lines = []
+        if till:
+            lines.append(('Till Number', till))
+        if name:
+            lines.append(('Business Name', name))
+        if lines:
+            manual_methods.append({
+                'id': 'buy_goods',
+                'title': 'Buy Goods (Till)',
+                'icon': 'fa-store',
+                'lines': lines,
+            })
 
-    if s('PAYMENT_PAYBILL_ENABLED', False):
-        account = s('PAYMENT_PAYBILL_ACCOUNT').replace('{company_id}', str(company.id))
-        manual_methods.append({
-            'id': 'paybill',
-            'title': 'Paybill',
-            'icon': 'fa-file-invoice',
-            'lines': [
-                ('Paybill Number', s('PAYMENT_PAYBILL_NUMBER')),
-                ('Account Number', account),
-                ('Business Name',  s('PAYMENT_PAYBILL_NAME')),
-            ],
-        })
+    # Paybill
+    if s_bool('PAYMENT_PAYBILL_ENABLED', False):
+        number  = (s('PAYMENT_PAYBILL_NUMBER', '') or '').strip()
+        account = (s('PAYMENT_PAYBILL_ACCOUNT', '') or '').strip()
+        name    = (s('PAYMENT_PAYBILL_NAME', '') or '').strip()
+        account = account.replace('{company_id}', str(company.id))
+        lines = []
+        if number:
+            lines.append(('Paybill Number', number))
+        if account:
+            lines.append(('Account Number', account))
+        if name:
+            lines.append(('Business Name', name))
+        if lines:
+            manual_methods.append({
+                'id': 'paybill',
+                'title': 'Paybill',
+                'icon': 'fa-file-invoice',
+                'lines': lines,
+            })
 
-    if s('PAYMENT_SEND_MONEY_ENABLED', False):
-        manual_methods.append({
-            'id': 'send_money',
-            'title': 'Send Money',
-            'icon': 'fa-mobile-alt',
-            'lines': [
-                ('Phone Number', s('PAYMENT_SEND_MONEY_PHONE')),
-                ('Recipient',    s('PAYMENT_SEND_MONEY_NAME')),
-            ],
-        })
+    # Send Money
+    if s_bool('PAYMENT_SEND_MONEY_ENABLED', False):
+        phone = (s('PAYMENT_SEND_MONEY_PHONE', '') or '').strip()
+        name  = (s('PAYMENT_SEND_MONEY_NAME', '') or '').strip()
+        lines = []
+        if phone:
+            lines.append(('Phone Number', phone))
+        if name:
+            lines.append(('Recipient', name))
+        if lines:
+            manual_methods.append({
+                'id': 'send_money',
+                'title': 'Send Money',
+                'icon': 'fa-mobile-alt',
+                'lines': lines,
+            })
 
-    if s('PAYMENT_BANK_ENABLED', False):
-        manual_methods.append({
-            'id': 'bank',
-            'title': 'Bank Transfer',
-            'icon': 'fa-university',
-            'lines': [
-                ('Bank',           s('PAYMENT_BANK_NAME')),
-                ('Account Name',   s('PAYMENT_BANK_ACCOUNT_NAME')),
-                ('Account Number', s('PAYMENT_BANK_ACCOUNT_NUMBER')),
-                ('Branch',         s('PAYMENT_BANK_BRANCH')),
-                ('SWIFT',          s('PAYMENT_BANK_SWIFT')),
-            ],
-        })
+    # Bank Transfer
+    if s_bool('PAYMENT_BANK_ENABLED', False):
+        bank_name = (s('PAYMENT_BANK_NAME', '') or '').strip()
+        acc_name  = (s('PAYMENT_BANK_ACCOUNT_NAME', '') or '').strip()
+        acc_no    = (s('PAYMENT_BANK_ACCOUNT_NUMBER', '') or '').strip()
+        branch    = (s('PAYMENT_BANK_BRANCH', '') or '').strip()
+        swift     = (s('PAYMENT_BANK_SWIFT', '') or '').strip()
+        lines = []
+        if bank_name:
+            lines.append(('Bank', bank_name))
+        if acc_name:
+            lines.append(('Account Name', acc_name))
+        if acc_no:
+            lines.append(('Account Number', acc_no))
+        if branch:
+            lines.append(('Branch', branch))
+        if swift:
+            lines.append(('SWIFT', swift))
+        if lines:
+            manual_methods.append({
+                'id': 'bank',
+                'title': 'Bank Transfer',
+                'icon': 'fa-university',
+                'lines': lines,
+            })
+
+    # ---------- STK Push: available if API enabled OR explicit STK toggle ----------
+    api_enabled = s_bool('PAYMENT_MPESA_API_ENABLED', False)
+    stk_toggle  = s_bool('PAYMENT_MPESA_STK_ENABLED', True)
+    stk_enabled = api_enabled or stk_toggle
+
+    # ---------- Hint for admins / customers when nothing is configured ----------
+    hint_payment_methods = None
+    if not stk_enabled and not manual_methods:
+        hint_payment_methods = (
+            'No payment methods configured. '
+            'Enable "M-Pesa API Integration" (Settings → Payment), '
+            'or turn on at least one manual method '
+            '(Buy Goods, Paybill, Send Money, Bank Transfer).'
+        )
 
     context = {
         'company': company,
@@ -1311,10 +1376,11 @@ def company_payments(request, pk):
         'page_title': 'Renew Subscription',
         'page_subtitle': company.name,
 
-        # Manual / offline payment
-        'manual_methods':      manual_methods,
-        'stk_enabled':         s('PAYMENT_MPESA_STK_ENABLED', True),
-        'manual_instructions': s('PAYMENT_MANUAL_INSTRUCTIONS', ''),
+        # Payment methods for the template
+        'manual_methods':        manual_methods,
+        'stk_enabled':           stk_enabled,
+        'manual_instructions':   s('PAYMENT_MANUAL_INSTRUCTIONS', ''),
+        'hint_payment_methods':  hint_payment_methods,
     }
     return render(request, 'companies/payments.html', context)
 
@@ -1427,7 +1493,10 @@ def company_payments_manual(request, pk):
         return JsonResponse(
             {'success': False, 'error': f'Server error: {e}'}, status=500
         )
-        
+
+
+
+
 
 # ============================================
 # PAYMENT VERIFICATION (super-admin only)
