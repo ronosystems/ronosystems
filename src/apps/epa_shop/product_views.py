@@ -2679,7 +2679,15 @@ def download_product_template(request):
 def product_edit(request, product_code):
     """Edit product details using product code.
     Branch is optional unless stock/units are being updated.
+    Supports converting between Smartphone ↔ FeaturePhone (preserves units,
+    images, stock records, sale items, and stock movements).
     """
+    from django.db import transaction as _tx
+    from apps.epa_shop.models import (
+        ProductImage, StockMovement, SaleItem, BranchStock,
+        HomepageFeaturedProduct, DiscontinuedProduct,
+    )
+
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -2702,25 +2710,99 @@ def product_edit(request, product_code):
         return redirect('/epa_shop/products/')
 
     # ------------------------------------------------------------
-    # Guard: cannot switch between Smartphone and FeaturePhone
-    # in place (they live in different tables). Delete + recreate.
+    # Guard / Convert: Smartphone ↔ FeaturePhone
+    # If the user changes the category from Smartphone → FeaturePhone
+    # (or vice versa), re-create the product in the other table while
+    # carrying over units, images, stock records, sale history, etc.
     # ------------------------------------------------------------
     if request.method == 'POST':
         new_cat = (request.POST.get('category') or '').strip()
-        if product_type == 'Smartphone' and new_cat == 'feature_phone':
-            messages.error(
+        is_cross_convert = (
+            (product_type == 'Smartphone' and new_cat == 'feature_phone')
+            or (product_type == 'FeaturePhone' and new_cat == 'smartphone')
+        )
+        if is_cross_convert:
+            new_model = FeaturePhone if new_cat == 'feature_phone' else Smartphone
+            old_model = Smartphone if product_type == 'Smartphone' else FeaturePhone
+
+            with _tx.atomic():
+                # 1. Capture shared fields
+                # 1. Capture shared fields
+                shared = {
+                    'company': product.company,
+                    'category': product.category,
+                    'supplier': product.supplier,
+                    'name': product.name,
+                    'brand': product.brand,
+                    'model': product.model,
+                    'imei': product.imei,
+                    'color': product.color,
+                    'storage_capacity': product.storage_capacity,
+                    'ram': product.ram,
+                    'screen_size': product.screen_size,
+                    'battery_capacity': product.battery_capacity,
+                    'condition': product.condition,
+                    'purchase_price': product.purchase_price,
+                    'selling_price': product.selling_price,
+                    'best_price': product.best_price,
+                    'total_quantity_in_stock': product.total_quantity_in_stock,
+                    'image': product.image,
+                    'warranty_period_months': product.warranty_period_months,
+                    'warranty_expiry': product.warranty_expiry,
+                    'owner': product.owner,
+                    'network_type': product.network_type,
+                    'features': product.features,
+                    'is_active': product.is_active,
+                    'product_code': product.product_code,
+                    'barcode': product.barcode,
+                }
+
+                # Only include memory_card if the TARGET model supports it
+                if hasattr(new_model, 'memory_card') and hasattr(product, 'memory_card'):
+                    shared['memory_card'] = product.memory_card
+
+                old_pk = product.pk
+
+                # 2. Create the new row
+                new_product = new_model.objects.create(**shared)
+
+                # 3. Carry over related records
+                new_ct = ContentType.objects.get_for_model(new_model)
+                old_ct = ContentType.objects.get_for_model(old_model)
+
+                # Units — swap the specific FK
+                if product_type == 'Smartphone':
+                    Unit.objects.filter(smartphone_id=old_pk).update(
+                        featurephone_id=new_product.pk,
+                        smartphone_id=None,
+                        content_type=new_ct,
+                        object_id=new_product.pk,
+                    )
+                else:
+                    Unit.objects.filter(featurephone_id=old_pk).update(
+                        smartphone_id=new_product.pk,
+                        featurephone_id=None,
+                        content_type=new_ct,
+                        object_id=new_product.pk,
+                    )
+
+                # GFK tables — re-point content_type + object_id
+                for Model in (ProductImage, StockMovement, SaleItem, BranchStock,
+                              HomepageFeaturedProduct, DiscontinuedProduct):
+                    Model.objects.filter(
+                        content_type=old_ct,
+                        object_id=old_pk,
+                    ).update(content_type=new_ct, object_id=new_product.pk)
+
+                # 4. Delete the old product
+                product.delete()
+
+            messages.success(
                 request,
-                'Cannot convert a Smartphone to a Feature Phone. '
-                'Delete the product and create a new one instead.'
+                f'Product converted to {new_model._meta.verbose_name}. '
+                f'New code: {new_product.product_code}.'
             )
-            return redirect(request.path)
-        if product_type == 'FeaturePhone' and new_cat == 'smartphone':
-            messages.error(
-                request,
-                'Cannot convert a Feature Phone to a Smartphone. '
-                'Delete the product and create a new one instead.'
-            )
-            return redirect(request.path)
+            return redirect(f'/epa_shop/products/{new_product.product_code}/')
 
     branches = Branch.objects.filter(company=company, is_active=True)
     if not is_viewing_company and not request.user.is_super_admin and not request.user.is_company_admin:
@@ -2899,7 +2981,6 @@ def product_edit(request, product_code):
                 product.condition = condition
                 product.network_type = network_type if network_type else None
                 product.features = features if features else None
-                # NOTE: FeaturePhone has no memory_card field
                 product.save()
 
             elif product_type == 'Electronic':
@@ -2932,7 +3013,6 @@ def product_edit(request, product_code):
             if not target_branch:
                 target_branch = current_branch
 
-            # Parse submitted units
             units_data = request.POST.get('units', '[]')
             try:
                 new_units = json.loads(units_data)
@@ -2941,7 +3021,6 @@ def product_edit(request, product_code):
             except Exception:
                 new_units = []
 
-            # --- Update Branch Specific Stock ---
             from apps.epa_shop.services.stock import adjust_stock
 
             if product_type in ['Smartphone', 'FeaturePhone', 'Electronic']:
@@ -2954,7 +3033,7 @@ def product_edit(request, product_code):
                         existing_units = Unit.objects.filter(
                             featurephone=product, branch=target_branch
                         )
-                    else:  # Electronic
+                    else:
                         existing_units = Unit.objects.filter(
                             electronic=product, branch=target_branch
                         )
@@ -2964,7 +3043,6 @@ def product_edit(request, product_code):
                         u.get('identifier') for u in new_units if u.get('identifier')
                     ])
 
-                    # Delete removed units
                     units_to_delete = existing_identifiers - new_identifiers
                     if units_to_delete:
                         units_to_delete_qs = existing_units.filter(identifier__in=units_to_delete)
@@ -2976,7 +3054,6 @@ def product_edit(request, product_code):
                                 movement_type='adjustment', notes="Removed via Edit Form"
                             )
 
-                    # Add or update new units
                     added_count = 0
                     for unit_data in new_units:
                         identifier = (unit_data.get('identifier') or '').strip()
@@ -2990,8 +3067,6 @@ def product_edit(request, product_code):
                             existing_unit.status = status
                             existing_unit.save()
                         else:
-                            # Global uniqueness check for IMEI units (unit_type='imei').
-                            # For serials, duplicates across products are allowed.
                             unit_type_value = (
                                 'imei' if product_type in ('Smartphone', 'FeaturePhone') else 'serial'
                             )
@@ -3012,7 +3087,7 @@ def product_edit(request, product_code):
                                     unit_type=unit_type_value, status=status,
                                     owner=owner, branch=target_branch
                                 )
-                            else:  # Electronic
+                            else:
                                 Unit.objects.create(
                                     electronic=product, identifier=identifier,
                                     unit_type=unit_type_value, status=status,
@@ -3080,8 +3155,6 @@ def product_edit(request, product_code):
         }
     }
     return render(request, 'epa_shop/product_form.html', context)
-
-
 
 
 # ============================================
