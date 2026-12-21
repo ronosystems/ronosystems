@@ -356,13 +356,11 @@ def _get_sidebar_slideshow_context():
         try:
             media_obj = SystemSetting.objects.get(key=media_key)
             media_url = media_obj.get_url() or ''
-            # Determine if it's a video based on setting type or file extension
             is_video = media_obj.setting_type == 'video' or (
                 media_url.lower().endswith(('.mp4', '.webm', '.ogg'))
             )
             context[f'sidebar_slideshow_{i}_media_url'] = media_url
             context[f'sidebar_slideshow_{i}_is_video'] = is_video
-            # Optional poster
             try:
                 poster_obj = SystemSetting.objects.get(key=f'SIDEBAR_SLIDESHOW_{i}_POSTER')
                 context[f'sidebar_slideshow_{i}_poster_url'] = poster_obj.get_url() or ''
@@ -382,9 +380,6 @@ def _get_sidebar_slideshow_context():
     return context
 
 
-
-
-
 # ======================================================================
 # Views
 # ======================================================================
@@ -400,7 +395,6 @@ def ai_chat_list(request):
 
     qs = AIChatLog.objects.all().order_by('-created_at')
 
-    # Time filter
     try:
         days = int(request.GET.get('days', 7))
     except (TypeError, ValueError):
@@ -410,7 +404,6 @@ def ai_chat_list(request):
     since = timezone.now() - timedelta(days=days)
     qs = qs.filter(created_at__gte=since)
 
-    # Search
     q = (request.GET.get('q') or '').strip()
     if q:
         qs = qs.filter(
@@ -419,13 +412,11 @@ def ai_chat_list(request):
             Q(session_key__icontains=q)
         )
 
-    # Stats
     total = AIChatLog.objects.count()
     today = AIChatLog.objects.filter(
         created_at__gte=timezone.now() - timedelta(hours=24)
     ).count()
 
-    # Paginate
     try:
         per_page = int(request.GET.get('per_page', 25))
     except (TypeError, ValueError):
@@ -465,8 +456,10 @@ def settings_dashboard(request):
     """Render the System Settings dashboard with all categories and pending payment count."""
     _ensure_schema_rows()
 
-    # ---------- Build the categories dict from the schema ----------
+    # ---------- Build the categories dict + flat settings dict ----------
     categories = {}
+    settings_dict = {}   # ← flat {key: value} for template "settings.PAYMENT_..." lookups
+
     for spec in SETTINGS_SCHEMA:
         cat = spec['category']
         categories.setdefault(cat, [])
@@ -475,6 +468,9 @@ def settings_dashboard(request):
             obj = SystemSetting.objects.get(key=spec['key'])
         except SystemSetting.DoesNotExist:
             continue
+
+        # Flat dict for M-Pesa / payment template values
+        settings_dict[obj.key] = obj.value
 
         categories[cat].append({
             'key':       obj.key,
@@ -487,7 +483,7 @@ def settings_dashboard(request):
             'options':   obj.options or [],
         })
 
-    # ---------- Pending manual payments (for the notification badge) ----------
+    # ---------- Pending manual payments ----------
     pending_payments_count = _pending_manual_payments_count()
 
     # ---------- Hero video and poster URLs ----------
@@ -496,9 +492,10 @@ def settings_dashboard(request):
 
     return render(request, 'superadmin/settings.html', {
         'categories':             categories,
+        'settings':               settings_dict,        # ← REQUIRED for M-Pesa toggle + value display
         'category_labels':        dict(SystemSetting.CATEGORIES),
         'pending_payments_count': pending_payments_count,
-        'hero_video_url':         hero_video_url,    
+        'hero_video_url':         hero_video_url,
         'hero_video_poster_url':  hero_video_poster_url,
     })
 
@@ -542,7 +539,7 @@ def settings_update(request):
         if old_value and old_value != new_value:
             _delete_media(old_value, resource_type=resource_type)
 
-    # ---------- 2) Removals: only for keys with no upload in this request ----------
+    # ---------- 2) Removals ----------
     for post_key in list(request.POST.keys()):
         if not post_key.startswith('remove_'):
             continue
@@ -567,7 +564,7 @@ def settings_update(request):
             _delete_media(old, resource_type=resource_type)
         updated += 1
 
-    # ---------- 3) Booleans: iterate over SCHEMA, not over POST ----------
+    # ---------- 3) Booleans ----------
     for spec in SETTINGS_SCHEMA:
         if spec['type'] != 'boolean':
             continue
@@ -589,7 +586,7 @@ def settings_update(request):
             obj.save(update_fields=['value'])
             updated += 1
 
-    # ---------- 4) Non-boolean plain values: iterate over POST ----------
+    # ---------- 4) Non-boolean plain values ----------
     for key, raw in request.POST.items():
         if key == 'csrfmiddlewaretoken' or key.startswith('remove_'):
             continue
@@ -599,7 +596,6 @@ def settings_update(request):
         except SystemSetting.DoesNotExist:
             continue
 
-        # Skip uploads and booleans (handled above)
         if obj.setting_type in ('image', 'video', 'boolean'):
             continue
 
