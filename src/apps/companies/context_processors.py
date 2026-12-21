@@ -10,7 +10,7 @@ from django.conf import settings
 from apps.companies.models import Company, CompanyJoinRequest, TenantFeedback
 from apps.companies.business_types import BusinessTypeEnum
 from apps.cart_orders.models import Order
-from apps.epa_shop.models import Phone, Electronic, Accessory, Unit
+from apps.epa_shop.models import Smartphone, FeaturePhone, Electronic, Accessory, Unit
 
 DEFAULT_SYSTEM_NAME = 'RonoSystems'
 DEFAULT_PRIMARY_COLOR = '#87CEEB'
@@ -417,16 +417,19 @@ def total_notifications_count(request):
     # 3. Low Stock
     if company and role in ('company_admin', 'admin', 'stock_controller', 'super_admin'):
         try:
-            from apps.epa_shop.models import Phone, Electronic, Accessory
+            from apps.epa_shop.models import Smartphone, FeaturePhone, Electronic, Accessory
             from django.db.models import Count, Q
-            low_phones = Phone.objects.filter(company=company, is_active=True).annotate(
+            low_smartphones = Smartphone.objects.filter(company=company, is_active=True).annotate(
+                avail=Count('units', filter=Q(units__status='available'))
+            ).filter(avail__lte=5).count()
+            low_featurephones = FeaturePhone.objects.filter(company=company, is_active=True).annotate(
                 avail=Count('units', filter=Q(units__status='available'))
             ).filter(avail__lte=5).count()
             low_electronics = Electronic.objects.filter(company=company, is_active=True).annotate(
                 avail=Count('units', filter=Q(units__status='available'))
             ).filter(avail__lte=5).count()
             low_accessories = Accessory.objects.filter(company=company, is_active=True, total_quantity_in_stock__lte=5).count()
-            total += low_phones + low_electronics + low_accessories
+            total += low_smartphones + low_featurephones + low_electronics + low_accessories
         except Exception as e:
             print(f"Low stock error: {e}")
 
@@ -599,8 +602,12 @@ def sidebar_low_stock_count(request):
     
     # Note: This still relies on EPA models. If other verticals have their own 
     # inventory models, you will need to add checks for them here.
-    for item in Phone.objects.filter(company=company, is_active=True):
-        if Unit.objects.filter(phone=item, status='available').count() <= 5:
+    for item in Smartphone.objects.filter(company=company, is_active=True):
+        if Unit.objects.filter(smartphone=item, status='available').count() <= 5:
+            count += 1
+            
+    for item in FeaturePhone.objects.filter(company=company, is_active=True):
+        if Unit.objects.filter(featurephone=item, status='available').count() <= 5:
             count += 1
             
     for item in Electronic.objects.filter(company=company, is_active=True):

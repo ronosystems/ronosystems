@@ -77,7 +77,7 @@ class BusinessTypeEnum(Enum):
         'integration': {
             'module': 'epa_shop',
             'models': [
-                'Category', 'Phone', 'Electronic', 'Accessory',
+                'Category', 'Smartphone', 'FeaturePhone', 'Electronic', 'Accessory',
                 'Unit', 'Sale', 'SaleItem', 'PurchaseOrder',
                 'PurchaseRecord', 'StockMovement', 'StockTransfer',
                 'Repair', 'Warranty', 'Owner', 'Supplier',

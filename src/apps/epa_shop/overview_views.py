@@ -12,7 +12,9 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST, require_GET
 
-from .models import Electronic, Phone, Accessory, Sale, Unit, SaleItem, Owner
+from .models import (
+    Electronic, Smartphone, FeaturePhone, Accessory, Sale, Unit, SaleItem, Owner
+)
 from apps.companies.models import Company
 
 
@@ -60,7 +62,7 @@ def get_active_company(request):
 
 
 # ============================================
-# ACTIVE SALES HELPER (excludes refunded / returned / reversed / reverted)
+# ACTIVE SALES HELPER
 # ============================================
 def get_active_sales(company):
     """
@@ -179,27 +181,39 @@ def epa_overview(request):
         user_branch = user.branch if not is_admin else None
 
     electronics = Electronic.objects.filter(company=company)
-    phones = Phone.objects.filter(company=company)
+    smartphones = Smartphone.objects.filter(company=company)
+    featurephones = FeaturePhone.objects.filter(company=company)
     accessories = Accessory.objects.filter(company=company)
+
     electronics_count = electronics.count()
-    phones_count = phones.count()
+    smartphones_count = smartphones.count()
+    featurephones_count = featurephones.count()
+    phones_count = smartphones_count + featurephones_count
     accessories_count = accessories.count()
     total_products = electronics_count + phones_count + accessories_count
 
-    total_units = Unit.objects.filter(Q(phone__company=company) | Q(electronic__company=company))
+    total_units = Unit.objects.filter(
+        Q(smartphone__company=company)
+        | Q(featurephone__company=company)
+        | Q(electronic__company=company)
+    )
     total_unit_items = total_units.count()
 
-    phones_unit_count = Unit.objects.filter(phone__company=company).count()
+    phones_unit_count = Unit.objects.filter(
+        Q(smartphone__company=company) | Q(featurephone__company=company)
+    ).count()
     electronics_unit_count = Unit.objects.filter(electronic__company=company).count()
 
-    total_phone_stock = phones.aggregate(total=Sum('total_quantity_in_stock'))['total'] or 0
+    total_smartphone_stock = smartphones.aggregate(total=Sum('total_quantity_in_stock'))['total'] or 0
+    total_featurephone_stock = featurephones.aggregate(total=Sum('total_quantity_in_stock'))['total'] or 0
+    total_phone_stock = total_smartphone_stock + total_featurephone_stock
     total_electronic_stock = electronics.aggregate(total=Sum('total_quantity_in_stock'))['total'] or 0
     total_accessory_stock = accessories.aggregate(total=Sum('total_quantity_in_stock'))['total'] or 0
     total_stock_items = total_phone_stock + total_electronic_stock + total_accessory_stock
     accessories_unit_count = total_accessory_stock
 
     # ------------------------------------------------------------
-    # ACTIVE SALES (excludes refunded / returned / reversed / reverted)
+    # ACTIVE SALES
     # ------------------------------------------------------------
     sales = get_active_sales(company)
 
@@ -215,11 +229,19 @@ def epa_overview(request):
     total_sales = sales.count()
     total_revenue = sales.aggregate(total=Sum('net_amount'))['total'] or 0
 
-    phone_ct = ContentType.objects.get_for_model(Phone)
+    smartphone_ct = ContentType.objects.get_for_model(Smartphone)
+    featurephone_ct = ContentType.objects.get_for_model(FeaturePhone)
     electronic_ct = ContentType.objects.get_for_model(Electronic)
     accessory_ct = ContentType.objects.get_for_model(Accessory)
 
-    phones_revenue = SaleItem.objects.filter(sale__in=sales, content_type=phone_ct).aggregate(total=Sum('total_price'))['total'] or 0
+    phones_revenue = (
+        SaleItem.objects.filter(sale__in=sales, content_type=smartphone_ct)
+        .aggregate(total=Sum('total_price'))['total'] or 0
+    ) + (
+        SaleItem.objects.filter(sale__in=sales, content_type=featurephone_ct)
+        .aggregate(total=Sum('total_price'))['total'] or 0
+    )
+
     electronics_revenue = SaleItem.objects.filter(sale__in=sales, content_type=electronic_ct).aggregate(total=Sum('total_price'))['total'] or 0
     accessories_revenue = SaleItem.objects.filter(sale__in=sales, content_type=accessory_ct).aggregate(total=Sum('total_price'))['total'] or 0
 
@@ -265,15 +287,17 @@ def epa_overview(request):
     low_stock_products = []
     for item in electronics.filter(total_quantity_in_stock__lte=5)[:5]:
         low_stock_products.append({'name': item.display_name, 'quantity': item.total_quantity_in_stock, 'type': 'Electronic', 'branch': 'N/A'})
-    for item in phones.filter(total_quantity_in_stock__lte=5)[:5]:
-        low_stock_products.append({'name': item.display_name, 'quantity': item.total_quantity_in_stock, 'type': 'Phone', 'branch': 'N/A'})
+    for item in smartphones.filter(total_quantity_in_stock__lte=5)[:5]:
+        low_stock_products.append({'name': item.display_name, 'quantity': item.total_quantity_in_stock, 'type': 'Smartphone', 'branch': 'N/A'})
+    for item in featurephones.filter(total_quantity_in_stock__lte=5)[:5]:
+        low_stock_products.append({'name': item.display_name, 'quantity': item.total_quantity_in_stock, 'type': 'Feature Phone', 'branch': 'N/A'})
     for item in accessories.filter(total_quantity_in_stock__lte=5)[:5]:
         low_stock_products.append({'name': item.display_name, 'quantity': item.total_quantity_in_stock, 'type': 'Accessory', 'branch': 'N/A'})
 
     recent_sales = sales.select_related('branch', 'sold_by').order_by('-sale_date')[:10]
 
     # ------------------------------------------------------------
-    # RECENT STOCK MOVEMENTS (for overview right column)
+    # RECENT STOCK MOVEMENTS
     # ------------------------------------------------------------
     recent_movements = []
     try:
@@ -310,28 +334,85 @@ def epa_overview(request):
         pass
 
     stats = {
-        'total_products': total_products, 'electronics': electronics_count, 'phones': phones_count, 'accessories': accessories_count,
-        'total_unit_items': total_unit_items, 'total_stock_items': total_stock_items, 'total_sales': total_sales, 'total_revenue': total_revenue,
-        'today_sales': today_count, 'today_revenue': today_revenue, 'week_sales': week_count, 'week_revenue': week_revenue,
-        'month_sales': month_count, 'month_revenue': month_revenue, 'low_stock': len(low_stock_products),
-        'last_week_sales': last_week_count, 'last_week_revenue': last_week_revenue, 'agent_units': agent_units_count, 'agent_available': agent_available_units, 'agent_sold': agent_sold_units,
-        'phones_unit_count': phones_unit_count, 'electronics_unit_count': electronics_unit_count, 'accessories_unit_count': accessories_unit_count,
-        'phones_revenue': phones_revenue, 'electronics_revenue': electronics_revenue, 'accessories_revenue': accessories_revenue,
-        'total_cash': total_cash, 'total_mpesa': total_mpesa, 'total_net': total_net, 'agent_cash': agent_cash, 'agent_mpesa': agent_mpesa, 'agent_net': agent_net,
-        'today_cash': today_cash, 'today_mpesa': today_mpesa, 'week_cash': week_cash, 'week_mpesa': week_mpesa, 'month_cash': month_cash, 'month_mpesa': month_mpesa,
+        'total_products': total_products,
+        'electronics': electronics_count,
+        'phones': phones_count,
+        'smartphones': smartphones_count,
+        'featurephones': featurephones_count,
+        'accessories': accessories_count,
+        'total_unit_items': total_unit_items,
+        'total_stock_items': total_stock_items,
+        'total_sales': total_sales,
+        'total_revenue': total_revenue,
+        'today_sales': today_count,
+        'today_revenue': today_revenue,
+        'week_sales': week_count,
+        'week_revenue': week_revenue,
+        'month_sales': month_count,
+        'month_revenue': month_revenue,
+        'low_stock': len(low_stock_products),
+        'last_week_sales': last_week_count,
+        'last_week_revenue': last_week_revenue,
+        'agent_units': agent_units_count,
+        'agent_available': agent_available_units,
+        'agent_sold': agent_sold_units,
+        'phones_unit_count': phones_unit_count,
+        'electronics_unit_count': electronics_unit_count,
+        'accessories_unit_count': accessories_unit_count,
+        'phones_revenue': phones_revenue,
+        'electronics_revenue': electronics_revenue,
+        'accessories_revenue': accessories_revenue,
+        'total_cash': total_cash,
+        'total_mpesa': total_mpesa,
+        'total_net': total_net,
+        'agent_cash': agent_cash,
+        'agent_mpesa': agent_mpesa,
+        'agent_net': agent_net,
+        'today_cash': today_cash,
+        'today_mpesa': today_mpesa,
+        'week_cash': week_cash,
+        'week_mpesa': week_mpesa,
+        'month_cash': month_cash,
+        'month_mpesa': month_mpesa,
     }
 
     context = {
-        'company': company, 'business_type': company.business_type, 'stats': stats, 'recent_sales': recent_sales,
+        'company': company,
+        'business_type': company.business_type,
+        'stats': stats,
+        'recent_sales': recent_sales,
         'recent_movements': recent_movements,
-        'low_stock_products': low_stock_products[:5], 'top_products': top_products, 'is_admin': is_admin,
-        'is_viewing_company': is_viewing_company, 'support_mode': is_viewing_company, 'user_role': user.role, 'user_branch': user_branch,
-        'is_super_admin': user.role == 'super_admin', 'today': today, 'week_start': week_start, 'week_end': week_end,
-        'month_start': month_start, 'month_end': month_end, 'page_title': f'EPA Dashboard - {company.name}' if is_viewing_company else 'EPA Dashboard',
+        'low_stock_products': low_stock_products[:5],
+        'top_products': top_products,
+        'is_admin': is_admin,
+        'is_viewing_company': is_viewing_company,
+        'support_mode': is_viewing_company,
+        'user_role': user.role,
+        'user_branch': user_branch,
+        'is_super_admin': user.role == 'super_admin',
+        'today': today,
+        'week_start': week_start,
+        'week_end': week_end,
+        'month_start': month_start,
+        'month_end': month_end,
+        'page_title': f'EPA Dashboard - {company.name}' if is_viewing_company else 'EPA Dashboard',
         'page_subtitle': f'Welcome back, {user.get_full_name() or user.username}!',
-        'agent_cash': agent_cash, 'agent_mpesa': agent_mpesa, 'agent_net': agent_net, 'total_cash': total_cash, 'total_mpesa': total_mpesa, 'total_net': total_net,
-        'today_cash': today_cash, 'today_mpesa': today_mpesa, 'week_cash': week_cash, 'week_mpesa': week_mpesa, 'month_cash': month_cash, 'month_mpesa': month_mpesa,
-        'cash_total': total_cash, 'mpesa_total': total_mpesa, 'cash': total_cash, 'mpesa': total_mpesa,
+        'agent_cash': agent_cash,
+        'agent_mpesa': agent_mpesa,
+        'agent_net': agent_net,
+        'total_cash': total_cash,
+        'total_mpesa': total_mpesa,
+        'total_net': total_net,
+        'today_cash': today_cash,
+        'today_mpesa': today_mpesa,
+        'week_cash': week_cash,
+        'week_mpesa': week_mpesa,
+        'month_cash': month_cash,
+        'month_mpesa': month_mpesa,
+        'cash_total': total_cash,
+        'mpesa_total': total_mpesa,
+        'cash': total_cash,
+        'mpesa': total_mpesa,
     }
 
     # ============================================

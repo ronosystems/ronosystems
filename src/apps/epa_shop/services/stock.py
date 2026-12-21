@@ -8,7 +8,8 @@ from apps.epa_shop.models import (
     BranchStock,
     DiscontinuedProduct,
     Electronic,
-    Phone,
+    FeaturePhone,
+    Smartphone,
     StockMovement,
     StockTransfer,
     Unit,
@@ -28,15 +29,17 @@ def _live_available_count(product):
     """
     Live available-unit count for a product.
 
-    Phones and Electronics are tracked as Unit rows (status='available').
-    Accessories use the cached BranchStock total.
+    Smartphones, Feature Phones and Electronics are tracked as Unit rows
+    (status='available'). Accessories use the cached BranchStock total.
 
     IMPORTANT: this must stay in sync with _live_stock_for() in the
     inventory views — both must return the same number so the
     discontinue guard and the button state agree.
     """
-    if isinstance(product, Phone):
-        return Unit.objects.filter(phone=product, status='available').count()
+    if isinstance(product, Smartphone):
+        return Unit.objects.filter(smartphone=product, status='available').count()
+    if isinstance(product, FeaturePhone):
+        return Unit.objects.filter(featurephone=product, status='available').count()
     if isinstance(product, Electronic):
         return Unit.objects.filter(electronic=product, status='available').count()
     return getattr(product, 'total_quantity_in_stock', 0)
@@ -69,7 +72,8 @@ def discontinue_product(product, user, *, reason='end_of_life', notes='',
     """
     Retire a product company-wide. Idempotent.
 
-    replacement: a product instance (Phone/Electronic/Accessory), OR
+    replacement: a product instance (Smartphone/FeaturePhone/Electronic/Accessory),
+                 OR
     replacement_code: a product_code string to look up. If both are
     given, `replacement` wins.
 
@@ -81,7 +85,7 @@ def discontinue_product(product, user, *, reason='end_of_life', notes='',
 
     # ── Resolve replacement from a code if one was supplied ──
     if replacement is None and replacement_code:
-        for model in (Phone, Electronic, Accessory):
+        for model in (Smartphone, FeaturePhone, Electronic, Accessory):
             replacement = model.objects.filter(
                 company=company, product_code=replacement_code,
             ).first()

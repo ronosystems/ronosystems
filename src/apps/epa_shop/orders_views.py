@@ -20,7 +20,8 @@ from apps.companies.support_utils import get_active_company
 from apps.mpesa.models import MpesaTransaction
 
 from .models import (
-    Phone,
+    Smartphone,
+    FeaturePhone,
     Electronic,
     Accessory,
     Unit,
@@ -122,7 +123,7 @@ def order_create(request):
 
 
 # ============================================
-# ORDER SEARCH — product autocomplete (FIXED FOR CASHIERS)
+# ORDER SEARCH — product autocomplete
 # ============================================
 
 @login_required
@@ -130,7 +131,7 @@ def order_search_products(request):
     """
     Autocomplete for the order builder.
 
-    Returns BOTH tracked units (Phone/Electronic) AND accessories.
+    Returns BOTH tracked units (Smartphone/FeaturePhone/Electronic) AND accessories.
     Cashiers see only units and accessories in their branch.
     """
     company, is_viewing_company = get_active_company(request)
@@ -148,13 +149,17 @@ def order_search_products(request):
     if not is_admin_or_manager(request.user) and request.user.branch:
         user_branch = request.user.branch
 
-    # ---- Tracked units (Phone + Electronic) ----
+    # ---- Tracked units (Smartphone + FeaturePhone + Electronic) ----
     unit_q = (
         Q(identifier__icontains=query)
-        | Q(phone__name__icontains=query)
-        | Q(phone__brand__icontains=query)
-        | Q(phone__model__icontains=query)
-        | Q(phone__product_code__icontains=query)
+        | Q(smartphone__name__icontains=query)
+        | Q(smartphone__brand__icontains=query)
+        | Q(smartphone__model__icontains=query)
+        | Q(smartphone__product_code__icontains=query)
+        | Q(featurephone__name__icontains=query)
+        | Q(featurephone__brand__icontains=query)
+        | Q(featurephone__model__icontains=query)
+        | Q(featurephone__product_code__icontains=query)
         | Q(electronic__name__icontains=query)
         | Q(electronic__brand__icontains=query)
         | Q(electronic__model_number__icontains=query)
@@ -164,8 +169,12 @@ def order_search_products(request):
     units = (
         Unit.objects
         .filter(unit_q, status='available')
-        .filter(Q(phone__company=company) | Q(electronic__company=company))
-        .select_related('phone', 'electronic', 'branch')
+        .filter(
+            Q(smartphone__company=company)
+            | Q(featurephone__company=company)
+            | Q(electronic__company=company)
+        )
+        .select_related('smartphone', 'featurephone', 'electronic', 'branch')
     )
 
     # Cashier branch guard — include units in their branch OR unassigned units
@@ -177,9 +186,16 @@ def order_search_products(request):
     units = units[:20]
 
     for unit in units:
-        if unit.phone:
-            product = unit.phone
-            category = 'Phone'
+        if unit.smartphone:
+            product = unit.smartphone
+            category = 'Smartphone'
+            name = product.display_name
+            sku = product.product_code
+            price = float(product.selling_price or 0)
+            spec = f"{product.ram} RAM, {product.storage_capacity} Storage"
+        elif unit.featurephone:
+            product = unit.featurephone
+            category = 'Feature Phone'
             name = product.display_name
             sku = product.product_code
             price = float(product.selling_price or 0)
@@ -221,7 +237,6 @@ def order_search_products(request):
     )
 
     for acc in accessories:
-        # If cashier, only include accessories with stock in their branch
         if user_branch:
             stock_obj = acc.stock_at(user_branch)
             if not stock_obj or stock_obj.quantity_in_stock <= 0:
@@ -242,7 +257,7 @@ def order_search_products(request):
 
 
 # ============================================
-# QUICK "LOOK UP BY CODE" — one-shot (FIXED FOR CASHIERS)
+# QUICK "LOOK UP BY CODE"
 # ============================================
 
 @login_required
@@ -267,8 +282,12 @@ def order_lookup_by_code(request):
     unit = (
         Unit.objects
         .filter(identifier=code, status='available')
-        .filter(Q(phone__company=company) | Q(electronic__company=company))
-        .select_related('phone', 'electronic', 'branch')
+        .filter(
+            Q(smartphone__company=company)
+            | Q(featurephone__company=company)
+            | Q(electronic__company=company)
+        )
+        .select_related('smartphone', 'featurephone', 'electronic', 'branch')
         .first()
     )
     if unit:
@@ -279,9 +298,14 @@ def order_lookup_by_code(request):
                 'error': 'This unit belongs to a different branch.'
             }, status=403)
 
-        if unit.phone:
-            product = unit.phone
-            category = 'Phone'
+        if unit.smartphone:
+            product = unit.smartphone
+            category = 'Smartphone'
+            name = product.display_name
+            price = float(product.selling_price or 0)
+        elif unit.featurephone:
+            product = unit.featurephone
+            category = 'Feature Phone'
             name = product.display_name
             price = float(product.selling_price or 0)
         elif unit.electronic:
@@ -312,7 +336,6 @@ def order_lookup_by_code(request):
         .first()
     )
     if acc:
-        # Cashier branch check
         if user_branch:
             stock_obj = acc.stock_at(user_branch)
             if not stock_obj or stock_obj.quantity_in_stock <= 0:
@@ -338,7 +361,7 @@ def order_lookup_by_code(request):
 
 
 # ============================================
-# ORDER PROCESS — Pay Now / Pay Later  (refactored to use create_sale)
+# ORDER PROCESS — Pay Now / Pay Later
 # ============================================
 
 @login_required
@@ -346,7 +369,7 @@ def order_lookup_by_code(request):
 def order_process(request):
     """
     Submit a multi-item order.
-    
+
     FIXED: When the request comes from the POS (PIN-based login), request.user
     may be AnonymousUser because the cashier is only unlocked via POS session,
     not Django auth. We detect this and look up the cashier user from the
@@ -420,7 +443,7 @@ def order_process(request):
                 {'error': f'Row {idx}: product code is required.'}, status=400
             )
 
-        # Resolve kind via the service helper (handles all three models)
+        # Resolve kind via the service helper (handles all four models)
         product, kind, _sku = _resolve_product(company, product_code)
         if not product:
             return JsonResponse(
@@ -445,10 +468,9 @@ def order_process(request):
         ))
 
     # ---- Resolve the actual user for sold_by ----
-    # If POS cashier session exists, use that; otherwise use request.user
     pos_cashier = request.session.get('pos_cashier')
     sale_user = request.user
-    
+
     if pos_cashier and pos_cashier.get('id'):
         try:
             from django.contrib.auth import get_user_model
@@ -464,7 +486,7 @@ def order_process(request):
         sale = create_sale(SaleInput(
             company=company,
             branch=branch,
-            user=sale_user,  # <-- Uses actual POS cashier
+            user=sale_user,
             customer_name=customer_name,
             customer_phone=customer_phone,
             customer_email=customer_email,
@@ -591,7 +613,6 @@ def order_list(request):
 
     status = (request.GET.get('status') or '').strip()
 
-    # Cashiers: if no explicit status was requested, force 'pending'
     if is_cashier and not status:
         status = 'pending'
 
@@ -617,12 +638,6 @@ def order_list(request):
             | Q(company_sale_id__icontains=search)
         )
 
-    # ---- CUSTOM PRIORITY ORDER ----
-    # 1. pending   (highest priority)
-    # 2. partially_paid
-    # 3. refunded  (returned)
-    # 4. paid      (lowest)
-    # Anything else → 5
     qs = qs.annotate(
         status_priority=Case(
             When(payment_status='pending',        then=Value(0)),
@@ -672,7 +687,3 @@ def order_list(request):
         'page_subtitle': 'Submitted orders',
     }
     return render(request, 'epa_shop/orders/list.html', context)
-
-
-
-    

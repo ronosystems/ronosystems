@@ -25,7 +25,7 @@ from django.utils import timezone
 from apps.companies.models import Branch
 from apps.mpesa.models import MpesaTransaction
 from apps.epa_shop.models import (
-    Phone, Electronic, Accessory, Unit, Sale, SaleItem,
+    Smartphone, FeaturePhone, Electronic, Accessory, Unit, Sale, SaleItem,
     Customer, Owner, BranchStock,
 )
 from apps.epa_shop.utils import record_stock_movement
@@ -37,7 +37,7 @@ from apps.epa_shop.utils import record_stock_movement
 
 @dataclass
 class SaleLineInput:
-    product_kind: str              # 'phone' | 'electronic' | 'accessory'
+    product_kind: str              # 'smartphone' | 'featurephone' | 'electronic' | 'accessory'
     product_code: str              # stable key, e.g. "F000001"
     quantity: int
     unit_price: Decimal
@@ -78,9 +78,12 @@ class SaleCreationError(Exception):
 # ============================================================
 
 def _resolve_product(company, product_code):
-    p = Phone.objects.filter(company=company, product_code=product_code).first()
+    p = Smartphone.objects.filter(company=company, product_code=product_code).first()
     if p:
-        return p, 'Phone', (p.model or '')
+        return p, 'Smartphone', (p.model or '')
+    p = FeaturePhone.objects.filter(company=company, product_code=product_code).first()
+    if p:
+        return p, 'FeaturePhone', (p.model or '')
     p = Electronic.objects.filter(company=company, product_code=product_code).first()
     if p:
         return p, 'Electronic', (p.model_number or '')
@@ -91,8 +94,10 @@ def _resolve_product(company, product_code):
 
 
 def _content_type_for(product):
-    if isinstance(product, Phone):
-        return ContentType.objects.get_for_model(Phone)
+    if isinstance(product, Smartphone):
+        return ContentType.objects.get_for_model(Smartphone)
+    if isinstance(product, FeaturePhone):
+        return ContentType.objects.get_for_model(FeaturePhone)
     if isinstance(product, Electronic):
         return ContentType.objects.get_for_model(Electronic)
     if isinstance(product, Accessory):
@@ -179,26 +184,26 @@ def create_sale(data: SaleInput) -> Sale:
             )
 
         unit = None
-        if kind in ('Phone', 'Electronic'):
+        if kind in ('Smartphone', 'FeaturePhone', 'Electronic'):
             if line.unit_identifier:
                 filter_kwargs = {
                     'identifier': line.unit_identifier,
                     'status': 'available',
                 }
-                if kind == 'Phone':
-                    filter_kwargs['phone'] = product
+                if kind == 'Smartphone':
+                    filter_kwargs['smartphone'] = product
+                elif kind == 'FeaturePhone':
+                    filter_kwargs['featurephone'] = product
                 else:
                     filter_kwargs['electronic'] = product
-                # Lock the unit row so two concurrent terminals can't both
-                # claim it. select_for_update() is a no-op on SQLite but
-                # prevents double-sell on Postgres/MySQL.
+
                 unit = (
                     Unit.objects.select_for_update()
                     .filter(**filter_kwargs)
                     .first()
                 )
                 if not unit:
-                    label = 'IMEI' if kind == 'Phone' else 'Serial'
+                    label = 'IMEI' if kind in ('Smartphone', 'FeaturePhone') else 'Serial'
                     raise SaleCreationError(
                         f'{label} "{line.unit_identifier}" is not available'
                     )
@@ -215,9 +220,6 @@ def create_sale(data: SaleInput) -> Sale:
                     f'Available: {product.total_quantity_in_stock}'
                 )
 
-            # Also check the branch has enough — the POS only sees this
-            # branch's stock, so a cashier shouldn't be able to sell
-            # another branch's units by accident.
             ct = _content_type_for(product)
             bs = BranchStock.objects.filter(
                 company=data.company,
@@ -293,7 +295,7 @@ def create_sale(data: SaleInput) -> Sale:
         unit = entry['unit']
 
         # Snapshot the pre-sale quantity for the StockMovement log.
-        if kind in ('Phone', 'Electronic'):
+        if kind in ('Smartphone', 'FeaturePhone', 'Electronic'):
             previous_quantity = product.units.filter(status='available').count()
         else:
             previous_quantity = product.total_quantity_in_stock
@@ -309,14 +311,12 @@ def create_sale(data: SaleInput) -> Sale:
             ])
 
         # --- 6b. Decrement product-level total_quantity_in_stock ---
-        if kind in ('Phone', 'Electronic'):
-            # Recompute from the actual available-unit count (authoritative).
+        if kind in ('Smartphone', 'FeaturePhone', 'Electronic'):
             product.total_quantity_in_stock = (
                 product.units.filter(status='available').count()
             )
             product.save(update_fields=['total_quantity_in_stock'])
         else:
-            # Accessories: use F() for an atomic, race-free decrement.
             Accessory.objects.filter(pk=product.pk).update(
                 total_quantity_in_stock=F('total_quantity_in_stock') - line.quantity
             )
@@ -335,15 +335,10 @@ def create_sale(data: SaleInput) -> Sale:
             .first()
         )
         if unit is not None:
-            # Single-unit sale — the unit was already validated as available
-            # in Step 1. BranchStock is a quantity cache; keep it in sync if
-            # the row exists, but don't raise on missing/stale cache.
             if branch_stock and branch_stock.quantity_in_stock > 0:
                 branch_stock.quantity_in_stock -= 1
                 branch_stock.save(update_fields=['quantity_in_stock'])
         else:
-            # Quantity-based sale (accessories, non-unit phone/electronic) —
-            # enforce the branch stock count.
             if not branch_stock:
                 branch_stock = BranchStock.objects.create(
                     company=data.company,
@@ -403,25 +398,16 @@ def create_sale(data: SaleInput) -> Sale:
         )
 
     # --- 7. Write cogs_amount WITHOUT triggering post_save ---
-    # `sale.save(update_fields=['cogs_amount'])` would fire
-    # sale_post_save_handler → update_cogs_from_sale → which can
-    # overwrite stock values we just decremented above. Use
-    # QuerySet.update() instead: it writes the column directly,
-    # bypassing model.save() and therefore bypassing the signal.
     sale.cogs_amount = running_cogs
     Sale.objects.filter(pk=sale.pk).update(cogs_amount=running_cogs)
     sale.refresh_from_db(fields=['cogs_amount'])
 
     # --- 8. Credit COGS exactly once, now that items exist ---
-    # The Sale post_save signal fires BEFORE SaleItems are created,
-    # so it can't do this. Do it explicitly here, after everything
-    # else is committed.
     if sale.payment_status == 'paid' and not sale.cogs_transactions.exists():
         try:
             from apps.epa_shop.finance_views import update_cogs_from_sale
             update_cogs_from_sale(sale)
         except Exception:
-            # COGS accounting should not fail an otherwise-complete sale.
             import traceback
             traceback.print_exc()
 

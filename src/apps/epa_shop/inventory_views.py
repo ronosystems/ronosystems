@@ -3,7 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db.models import Q
 from .models import (
-    Electronic, Phone, Accessory, StockMovement,
+    Electronic, Smartphone, FeaturePhone, Accessory, StockMovement,
     Unit, StockTransfer,
 )
 from apps.companies.support_utils import (
@@ -26,8 +26,12 @@ User = get_user_model()
 # ============================================
 # LIVE STOCK HELPERS
 # ============================================
-def _available_phone_count(phone):
-    return Unit.objects.filter(phone=phone, status='available').count()
+def _available_smartphone_count(smartphone):
+    return Unit.objects.filter(smartphone=smartphone, status='available').count()
+
+
+def _available_featurephone_count(featurephone):
+    return Unit.objects.filter(featurephone=featurephone, status='available').count()
 
 
 def _available_electronic_count(electronic):
@@ -35,8 +39,10 @@ def _available_electronic_count(electronic):
 
 
 def _available_unit_count(product, product_type):
-    if product_type == 'Phone':
-        return _available_phone_count(product)
+    if product_type == 'Smartphone':
+        return _available_smartphone_count(product)
+    elif product_type == 'FeaturePhone':
+        return _available_featurephone_count(product)
     elif product_type == 'Electronic':
         return _available_electronic_count(product)
     else:
@@ -45,20 +51,22 @@ def _available_unit_count(product, product_type):
 
 def _live_stock_for(product, product_type):
     """Single dispatch point used by both inventory_list and the discontinue guard."""
-    if product_type == 'Phone':
-        return _available_phone_count(product)
+    if product_type == 'Smartphone':
+        return _available_smartphone_count(product)
+    if product_type == 'FeaturePhone':
+        return _available_featurephone_count(product)
     if product_type == 'Electronic':
         return _available_electronic_count(product)
     return product.total_quantity_in_stock
 
 
 # ============================================
-# THRESHOLDS (Fixed: Added LOW_STOCK_THRESHOLD)
+# THRESHOLDS
 # ============================================
-LOW_STOCK_THRESHOLD = 2  # Default minimum stock level fallback
-LOW_STOCK_MAX = 5        # 1 to 5 is Low
-MEDIUM_STOCK_MAX = 19    # 6 to 19 is Medium
-GOOD_STOCK_MAX = 50      # 20 to 50 is Good (we cap at 50 so the page doesn't load 10,000 items)
+LOW_STOCK_THRESHOLD = 2
+LOW_STOCK_MAX = 5
+MEDIUM_STOCK_MAX = 19
+GOOD_STOCK_MAX = 50
 
 
 # ============================================
@@ -76,26 +84,22 @@ def inventory_list(request):
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
 
-    # Optional filter: show discontinued products too (default: hidden)
     show_discontinued = request.GET.get('show_discontinued') == '1'
 
     electronics_qs = Electronic.objects.filter(company=company)
-    phones_qs = Phone.objects.filter(company=company)
+    smartphones_qs = Smartphone.objects.filter(company=company)
+    featurephones_qs = FeaturePhone.objects.filter(company=company)
     accessories_qs = Accessory.objects.filter(company=company)
 
     if not show_discontinued:
         electronics_qs = electronics_qs.filter(is_active=True)
-        phones_qs = phones_qs.filter(is_active=True)
+        smartphones_qs = smartphones_qs.filter(is_active=True)
+        featurephones_qs = featurephones_qs.filter(is_active=True)
         accessories_qs = accessories_qs.filter(is_active=True)
 
-    # ------------------------------------------------------------------
-    # Preload BranchStock once — avoids N+1 and gives us real min levels
-    # ------------------------------------------------------------------
-    branch_stock_map = {}  # (content_type_id, object_id) -> minimum_stock_level
+    branch_stock_map = {}
     for bs in BranchStock.objects.filter(company=company):
         key = (bs.content_type_id, bs.object_id)
-        # If multiple branches: take the highest min level so we don't
-        # under-report low stock when one branch is stricter than another
         existing = branch_stock_map.get(key)
         if existing is None or bs.minimum_stock_level > existing:
             branch_stock_map[key] = int(bs.minimum_stock_level or LOW_STOCK_THRESHOLD)
@@ -106,10 +110,6 @@ def inventory_list(request):
             (ct.id, item.id), LOW_STOCK_THRESHOLD
         )
 
-    # ------------------------------------------------------------------
-    # Build per-product data (with flags, so the template can render
-    # badges without re-deriving anything).
-    # ------------------------------------------------------------------
     electronics_data = []
     for e in electronics_qs:
         stock = _available_electronic_count(e)
@@ -123,14 +123,27 @@ def inventory_list(request):
             'is_low_stock': 0 < stock <= min_level,
         })
 
-    phones_data = []
-    for p in phones_qs:
-        stock = _available_phone_count(p)
+    smartphones_data = []
+    for p in smartphones_qs:
+        stock = _available_smartphone_count(p)
         min_level = _min_level_for(p)
-        phones_data.append({
+        smartphones_data.append({
             'obj': p,
             'stock': stock,
-            'units': Unit.objects.filter(phone=p).count(),
+            'units': Unit.objects.filter(smartphone=p).count(),
+            'min_level': min_level,
+            'is_out_of_stock': stock <= 0,
+            'is_low_stock': 0 < stock <= min_level,
+        })
+
+    featurephones_data = []
+    for p in featurephones_qs:
+        stock = _available_featurephone_count(p)
+        min_level = _min_level_for(p)
+        featurephones_data.append({
+            'obj': p,
+            'stock': stock,
+            'units': Unit.objects.filter(featurephone=p).count(),
             'min_level': min_level,
             'is_out_of_stock': stock <= 0,
             'is_low_stock': 0 < stock <= min_level,
@@ -149,13 +162,16 @@ def inventory_list(request):
             'is_low_stock': 0 < stock <= min_level,
         })
 
-    # ── Stock totals (live, available only) ──
     electronics_stock = sum(d['stock'] for d in electronics_data)
-    phones_stock = sum(d['stock'] for d in phones_data)
+    smartphones_stock = sum(d['stock'] for d in smartphones_data)
+    featurephones_stock = sum(d['stock'] for d in featurephones_data)
+    phones_stock = smartphones_stock + featurephones_stock
     accessories_stock = sum(d['stock'] for d in accessories_data)
 
     electronics_count = len(electronics_data)
-    phones_count = len(phones_data)
+    smartphones_count = len(smartphones_data)
+    featurephones_count = len(featurephones_data)
+    phones_count = smartphones_count + featurephones_count
     accessories_count = len(accessories_data)
 
     electronics_unit_count = Unit.objects.filter(
@@ -163,7 +179,8 @@ def inventory_list(request):
         status='available',
     ).count()
     phones_unit_count = Unit.objects.filter(
-        phone__company=company, phone__is_active=True,
+        (Q(smartphone__company=company, smartphone__is_active=True) |
+         Q(featurephone__company=company, featurephone__is_active=True)),
         status='available',
     ).count()
     accessories_unit_count = accessories_stock
@@ -171,14 +188,17 @@ def inventory_list(request):
     total_products = electronics_count + phones_count + accessories_count
     total_stock = electronics_stock + phones_stock + accessories_stock
 
-    # ── Financial stats — computed from live stock ──
     electronics_purchase_value = sum(d['obj'].purchase_price * d['stock'] for d in electronics_data)
-    phones_purchase_value = sum(d['obj'].purchase_price * d['stock'] for d in phones_data)
+    smartphones_purchase_value = sum(d['obj'].purchase_price * d['stock'] for d in smartphones_data)
+    featurephones_purchase_value = sum(d['obj'].purchase_price * d['stock'] for d in featurephones_data)
+    phones_purchase_value = smartphones_purchase_value + featurephones_purchase_value
     accessories_purchase_value = sum(d['obj'].purchase_price * d['stock'] for d in accessories_data)
     total_purchase_value = electronics_purchase_value + phones_purchase_value + accessories_purchase_value
 
     electronics_selling_value = sum(d['obj'].selling_price * d['stock'] for d in electronics_data)
-    phones_selling_value = sum(d['obj'].selling_price * d['stock'] for d in phones_data)
+    smartphones_selling_value = sum(d['obj'].selling_price * d['stock'] for d in smartphones_data)
+    featurephones_selling_value = sum(d['obj'].selling_price * d['stock'] for d in featurephones_data)
+    phones_selling_value = smartphones_selling_value + featurephones_selling_value
     accessories_selling_value = sum(d['obj'].selling_price * d['stock'] for d in accessories_data)
     total_selling_value = electronics_selling_value + phones_selling_value + accessories_selling_value
 
@@ -191,10 +211,15 @@ def inventory_list(request):
         (d['obj'].best_price if d['obj'].best_price else d['obj'].selling_price) * d['stock']
         for d in electronics_data
     )
-    phones_best_value = sum(
+    smartphones_best_value = sum(
         (d['obj'].best_price if d['obj'].best_price else d['obj'].selling_price) * d['stock']
-        for d in phones_data
+        for d in smartphones_data
     )
+    featurephones_best_value = sum(
+        (d['obj'].best_price if d['obj'].best_price else d['obj'].selling_price) * d['stock']
+        for d in featurephones_data
+    )
+    phones_best_value = smartphones_best_value + featurephones_best_value
     accessories_best_value = sum(
         (d['obj'].best_price if d['obj'].best_price else d['obj'].selling_price) * d['stock']
         for d in accessories_data
@@ -202,10 +227,6 @@ def inventory_list(request):
     total_best_value = electronics_best_value + phones_best_value + accessories_best_value
     best_price_profit = total_best_value - total_purchase_value
 
-    # ------------------------------------------------------------------
-    # Low stock items — driven by BranchStock.minimum_stock_level
-    # (matches low_stock() view exactly)
-    # ------------------------------------------------------------------
     low_stock_items = []
 
     def _append_low(item_obj, item_type, stock, min_level, model_str, specs_str):
@@ -236,12 +257,22 @@ def inventory_list(request):
                 f"{d['obj'].ram} {d['obj'].storage}".strip(),
             )
 
-    for d in phones_data:
+    for d in smartphones_data:
         if not d['obj'].is_active:
             continue
         if d['is_out_of_stock'] or d['is_low_stock']:
             _append_low(
-                d['obj'], 'Phone', d['stock'], d['min_level'],
+                d['obj'], 'Smartphone', d['stock'], d['min_level'],
+                d['obj'].model,
+                f"{d['obj'].ram} {d['obj'].storage_capacity}".strip(),
+            )
+
+    for d in featurephones_data:
+        if not d['obj'].is_active:
+            continue
+        if d['is_out_of_stock'] or d['is_low_stock']:
+            _append_low(
+                d['obj'], 'Feature Phone', d['stock'], d['min_level'],
                 d['obj'].model,
                 f"{d['obj'].ram} {d['obj'].storage_capacity}".strip(),
             )
@@ -257,11 +288,9 @@ def inventory_list(request):
 
     low_stock_items.sort(key=lambda x: (x['quantity'], (x['name'] or '').lower()))
 
-    # Counts for the dashboard header
     low_stock_out_count = sum(1 for i in low_stock_items if i['is_out_of_stock'])
     low_stock_low_count = sum(1 for i in low_stock_items if i['is_low_stock'])
 
-    # ── Discontinued summary ──
     disc_qs = (
         DiscontinuedProduct.objects
         .filter(company=company)
@@ -270,17 +299,19 @@ def inventory_list(request):
     discontinued_count = disc_qs.count()
     disc_by_type = {}
     for ct in ContentType.objects.filter(
-        app_label='epa_shop', model__in=['phone', 'electronic', 'accessory']
+        app_label='epa_shop', model__in=['smartphone', 'featurephone', 'electronic', 'accessory']
     ):
         disc_by_type[ct.model] = disc_qs.filter(content_type=ct).count()
 
-    # ── Products eligible for discontinuation (stock == 0) ──
     eligible_to_discontinue = 0
     if not show_discontinued:
         for d in electronics_data:
             if d['obj'].is_active and d['stock'] == 0:
                 eligible_to_discontinue += 1
-        for d in phones_data:
+        for d in smartphones_data:
+            if d['obj'].is_active and d['stock'] == 0:
+                eligible_to_discontinue += 1
+        for d in featurephones_data:
             if d['obj'].is_active and d['stock'] == 0:
                 eligible_to_discontinue += 1
         for d in accessories_data:
@@ -293,6 +324,8 @@ def inventory_list(request):
         'total_stock': total_stock,
         'electronics_count': electronics_count,
         'phones_count': phones_count,
+        'smartphones_count': smartphones_count,
+        'featurephones_count': featurephones_count,
         'accessories_count': accessories_count,
         'low_stock_count': len(low_stock_items),
         'low_stock_out_count': low_stock_out_count,
@@ -322,17 +355,10 @@ def inventory_list(request):
 # LOW STOCK
 # ============================================
 
-
 @login_required
 def low_stock(request):
     """
     View all low stock items — live Unit counts, excluding discontinued.
-
-    Buckets (used by the template's client-side filters):
-      - Out of Stock : quantity <= 0
-      - Low          : 1 <= quantity <= min_stock_level
-      - Medium       : min_stock_level < quantity <= MEDIUM_STOCK_MAX
-      - Good         : MEDIUM_STOCK_MAX < quantity <= GOOD_STOCK_MAX
     """
     company, is_viewing_company = get_active_company(request)
 
@@ -343,13 +369,10 @@ def low_stock(request):
         return redirect('/dashboard/')
 
     from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
-    from .models import DiscontinuedProduct, BranchStock  
+    from .models import DiscontinuedProduct, BranchStock
 
     low_stock_items = []
 
-    # ------------------------------------------------------------------
-    # Per-product min level — read from BranchStock, not getattr(model)
-    # ------------------------------------------------------------------
     def _min_stock_for(item, default=LOW_STOCK_MAX):
         ct = ContentType.objects.get_for_model(item)
         bs = (
@@ -362,9 +385,6 @@ def low_stock(request):
             return int(bs.minimum_stock_level)
         return default
 
-    # ------------------------------------------------------------------
-    # Strict validity check — active + not discontinued
-    # ------------------------------------------------------------------
     def is_valid(item):
         if not getattr(item, 'is_active', True):
             return False
@@ -375,12 +395,8 @@ def low_stock(request):
             return False
         return True
 
-    # ------------------------------------------------------------------
-    # Shared row-builder so all three loops stay in sync
-    # ------------------------------------------------------------------
     def _build_row(item, item_type, live, model_str, specs_str):
         min_level = _min_stock_for(item)
-        # Only include if the item is within the "Good" ceiling
         cutoff = max(min_level, GOOD_STOCK_MAX)
         if live > cutoff:
             return None
@@ -416,20 +432,33 @@ def low_stock(request):
         if row:
             low_stock_items.append(row)
 
-    # ---------- 2. Phones ----------
-    for item in Phone.objects.filter(company=company, is_active=True):
+    # ---------- 2. Smartphones ----------
+    for item in Smartphone.objects.filter(company=company, is_active=True):
         if not is_valid(item):
             continue
         row = _build_row(
-            item, 'Phone',
-            _available_phone_count(item),
+            item, 'Smartphone',
+            _available_smartphone_count(item),
             item.model or '-',
             f"{item.ram} {item.storage_capacity}".strip() or '-',
         )
         if row:
             low_stock_items.append(row)
 
-    # ---------- 3. Accessories ----------
+    # ---------- 3. Feature Phones ----------
+    for item in FeaturePhone.objects.filter(company=company, is_active=True):
+        if not is_valid(item):
+            continue
+        row = _build_row(
+            item, 'Feature Phone',
+            _available_featurephone_count(item),
+            item.model or '-',
+            f"{item.ram} {item.storage_capacity}".strip() or '-',
+        )
+        if row:
+            low_stock_items.append(row)
+
+    # ---------- 4. Accessories ----------
     for item in Accessory.objects.filter(company=company, is_active=True):
         if not is_valid(item):
             continue
@@ -442,10 +471,8 @@ def low_stock(request):
         if row:
             low_stock_items.append(row)
 
-    # Sort: out-of-stock first, then lowest quantity, then name
     low_stock_items.sort(key=lambda x: (x['quantity'], (x['name'] or '').lower()))
 
-    # ── Server-side filters (still useful for bookmarks / direct links) ──
     search_query = request.GET.get('search', '')
     if search_query:
         s = search_query.lower()
@@ -480,7 +507,6 @@ def low_stock(request):
             if i['quantity'] > MEDIUM_STOCK_MAX
         ]
 
-    # ── Pagination (server snapshot; template renders from JSON) ──
     per_page_raw = request.GET.get('per_page', '10')
     per_page = per_page_raw if per_page_raw == 'all' else int(per_page_raw or 10)
 
@@ -508,17 +534,12 @@ def low_stock(request):
         'is_viewing_company': is_viewing_company,
         'page_title': 'Low Stock Items',
         'page_subtitle': 'Items that need restocking',
-
-        # Thresholds for the template's JS
         'low_stock_max': LOW_STOCK_MAX,
         'medium_stock_max': MEDIUM_STOCK_MAX,
         'good_stock_max': GOOD_STOCK_MAX,
-
-        # Full list for client-side filtering
         'all_low_stock_json': json.dumps(low_stock_items, default=str),
     }
     return render(request, 'epa_shop/low_stock.html', context)
-
 
 
 # ============================================
@@ -526,7 +547,7 @@ def low_stock(request):
 # ============================================
 @login_required
 def stock_movement(request):
-    """View stock movement history — unchanged, movements are already immutable records."""
+    """View stock movement history — unchanged."""
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -611,7 +632,6 @@ def stock_movement(request):
     return render(request, 'epa_shop/stock_movement.html', context)
 
 
-
 # ============================================
 # BULK UNIT TRANSFER
 # ============================================
@@ -636,8 +656,7 @@ def bulk_transfer(request):
         return redirect('/epa_shop/inventory/')
 
     branches = Branch.objects.filter(company=company, is_active=True).order_by('name')
-    
-    # ✅ FIXED: Fetch users via Company OR Membership, and exclude Admins
+
     users = (
         User.objects
         .filter(
@@ -713,23 +732,21 @@ def bulk_transfer(request):
                         messages.error(request, 'Invalid source branch.')
                         return redirect('epa_shop:bulk-transfer')
             else:
-                # ✅ FIXED: Validate destination user via Company OR Membership
                 to_user = User.objects.filter(
-                    Q(id=to_user_id, company=company) | 
+                    Q(id=to_user_id, company=company) |
                     Q(id=to_user_id, memberships__company=company, memberships__is_active=True)
                 ).distinct().first()
-                
+
                 if not to_user:
                     messages.error(request, 'Invalid destination user.')
                     return redirect('epa_shop:bulk-transfer')
 
                 if from_mode == 'specific':
-                    # ✅ FIXED: Validate source user via Company OR Membership
                     from_user = User.objects.filter(
-                        Q(id=from_user_id, company=company) | 
+                        Q(id=from_user_id, company=company) |
                         Q(id=from_user_id, memberships__company=company, memberships__is_active=True)
                     ).distinct().first()
-                    
+
                     if not from_user:
                         messages.error(request, 'Invalid source user.')
                         return redirect('epa_shop:bulk-transfer')
@@ -745,7 +762,7 @@ def bulk_transfer(request):
                     unit = (
                         Unit.objects
                         .filter(identifier=ident)
-                        .select_related('phone', 'electronic', 'owner')
+                        .select_related('smartphone', 'featurephone', 'electronic', 'owner')
                         .first()
                     )
 
@@ -753,7 +770,7 @@ def bulk_transfer(request):
                         not_found.append(ident)
                         continue
 
-                    product = unit.phone or unit.electronic
+                    product = unit.smartphone or unit.featurephone or unit.electronic
                     if not product or product.company_id != company.id:
                         skipped.append((ident, 'Belongs to a different company'))
                         continue
@@ -880,7 +897,7 @@ def bulk_transfer_check(request):
         unit = (
             Unit.objects
             .filter(identifier=ident)
-            .select_related('phone', 'electronic', 'branch', 'owner')
+            .select_related('smartphone', 'featurephone', 'electronic', 'branch', 'owner')
             .first()
         )
 
@@ -892,7 +909,7 @@ def bulk_transfer_check(request):
             seen_in_results.add(ident)
             continue
 
-        product = unit.phone or unit.electronic
+        product = unit.smartphone or unit.featurephone or unit.electronic
         if not product:
             results.append({
                 'identifier': ident, 'status': 'not_found',
@@ -957,7 +974,7 @@ def receive_transfer_view(request, transfer_id):
     if not is_super_admin and user_branch:
         if transfer.to_branch != user_branch:
             messages.error(request, "You can only receive transfers destined for your branch.")
-            return redirect('epa_shop:bulk-transfer') # FIXED
+            return redirect('epa_shop:bulk-transfer')
 
     try:
         receive_transfer(transfer, request.user)
@@ -965,8 +982,7 @@ def receive_transfer_view(request, transfer_id):
     except Exception as e:
         messages.error(request, str(e))
 
-    return redirect('epa_shop:bulk-transfer') # FIXED
-
+    return redirect('epa_shop:bulk-transfer')
 
 
 # ============================================
@@ -992,7 +1008,7 @@ def discontinue_product_view(request, product_code):
         return redirect('epa_shop:epa-inventory')
 
     product = None
-    for model in (Phone, Electronic, Accessory):
+    for model in (Smartphone, FeaturePhone, Electronic, Accessory):
         product = model.objects.filter(
             company=company, product_code=product_code
         ).first()
@@ -1012,7 +1028,7 @@ def discontinue_product_view(request, product_code):
             product, request.user,
             reason=reason,
             notes=notes,
-            replacement_code=repl_code,       # ← service resolves it
+            replacement_code=repl_code,
         )
         msg = (
             f'"{product.name}" ({product.product_code}) marked as discontinued '
@@ -1028,6 +1044,7 @@ def discontinue_product_view(request, product_code):
         messages.error(request, f'Could not discontinue: {e}')
 
     return redirect('epa_shop:epa-inventory')
+
 
 @login_required
 def discontinued_products_list(request):
@@ -1086,6 +1103,7 @@ def discontinued_products_list(request):
     }
     return render(request, 'epa_shop/discontinued_products.html', context)
 
+
 @login_required
 @require_POST
 def set_replacement_view(request, record_id):
@@ -1108,14 +1126,12 @@ def set_replacement_view(request, record_id):
     code = request.POST.get('replacement_product_code', '').strip()
 
     if not code:
-        # Empty = clear
         record.set_replacement(None)
         messages.success(request, f'Replacement cleared for "{record.product_name}".')
         return redirect('epa_shop:discontinued-products')
 
-    # Look up the code across all three product models
     replacement = None
-    for model in (Phone, Electronic, Accessory):
+    for model in (Smartphone, FeaturePhone, Electronic, Accessory):
         replacement = model.objects.filter(
             company=company, product_code=code,
         ).first()
@@ -1126,7 +1142,6 @@ def set_replacement_view(request, record_id):
         messages.error(request, f'No active product found with code "{code}".')
         return redirect('epa_shop:discontinued-products')
 
-    # Guard against self-replacement
     if (replacement.pk == record.object_id
             and ContentType.objects.get_for_model(replacement) == record.content_type):
         messages.error(request, 'A product cannot be its own replacement.')
@@ -1154,7 +1169,7 @@ def reactivate_product_view(request, product_code):
         return redirect('epa_shop:discontinued-products')
 
     product = None
-    for model in (Phone, Electronic, Accessory):
+    for model in (Smartphone, FeaturePhone, Electronic, Accessory):
         product = model.objects.filter(company=company, product_code=product_code).first()
         if product:
             break

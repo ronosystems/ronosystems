@@ -1,10 +1,10 @@
 from rest_framework import serializers
 from apps.companies.models import Branch
 from .models import (
-    Category, Electronic, Phone, Accessory,
+    Category, Electronic, Smartphone, FeaturePhone, Accessory,
     Sale, SaleItem, Customer, Supplier,
     StockMovement, PurchaseOrder, PurchaseOrderItem,
-    Warranty, Repair
+    Warranty, Repair,
 )
 
 # ============================================
@@ -74,9 +74,9 @@ class ElectronicSerializer(serializers.ModelSerializer):
         read_only_fields = ['created_at', 'updated_at', 'product_code']
 
 
-class PhoneSerializer(serializers.ModelSerializer):
+class SmartphoneSerializer(serializers.ModelSerializer):
     class Meta:
-        model = Phone
+        model = Smartphone
         fields = [
             'id', 'company', 'category', 'supplier',
             'name', 'brand', 'model', 'imei',
@@ -84,7 +84,24 @@ class PhoneSerializer(serializers.ModelSerializer):
             'condition', 'purchase_price', 'selling_price', 'best_price',
             'total_quantity_in_stock',
             'image', 'warranty_period_months', 'warranty_expiry',
-            'owner', 'phone_type', 'network_type', 'memory_card', 'features',
+            'owner', 'network_type', 'memory_card', 'features',
+            'product_code', 'barcode',
+            'is_active', 'created_at', 'updated_at',
+        ]
+        read_only_fields = ['created_at', 'updated_at', 'product_code']
+
+
+class FeaturePhoneSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = FeaturePhone
+        fields = [
+            'id', 'company', 'category', 'supplier',
+            'name', 'brand', 'model', 'imei',
+            'color', 'storage_capacity', 'ram', 'screen_size', 'battery_capacity',
+            'condition', 'purchase_price', 'selling_price', 'best_price',
+            'total_quantity_in_stock',
+            'image', 'warranty_period_months', 'warranty_expiry',
+            'owner', 'network_type', 'features',
             'product_code', 'barcode',
             'is_active', 'created_at', 'updated_at',
         ]
@@ -174,7 +191,6 @@ class SaleCreateSerializer(serializers.ModelSerializer):
         from decimal import Decimal
 
         items_data = validated_data.pop('items')
-        # total_amount is NOT NULL - set placeholder, updated after items are summed
         validated_data.setdefault('total_amount', Decimal('0.00'))
         validated_data.setdefault('net_amount', Decimal('0.00'))
         validated_data.setdefault('cogs_amount', Decimal('0.00'))
@@ -204,8 +220,6 @@ class SaleCreateSerializer(serializers.ModelSerializer):
             if product and getattr(product, 'purchase_price', None):
                 unit_cost = Decimal(str(product.purchase_price))
             else:
-                # Fallback: 70% of the line's unit_price (consistent with
-                # get_cogs_from_sale() and the migration backfill)
                 unit_cost = Decimal(str(item_data['unit_price'])) * Decimal('0.7')
 
             unit_cost = unit_cost.quantize(Decimal('0.01'))
@@ -297,7 +311,6 @@ class StockMovementCreateSerializer(serializers.ModelSerializer):
         model_class = content_type.model_class()
 
         with transaction.atomic():
-            # Lock the row so two concurrent calls can't corrupt stock
             product = model_class.objects.select_for_update().get(id=object_id)
 
             validated_data['previous_quantity'] = product.total_quantity_in_stock

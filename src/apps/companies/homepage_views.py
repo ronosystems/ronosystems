@@ -33,7 +33,8 @@ from apps.epa_shop.models import HomepageFeaturedProduct, ProductImage
 def _get_product_models(company):
     """
     Return a dict of {slug: model_class} for this company's vertical,
-    e.g. {'phone': Phone, 'electronic': Electronic, 'accessory': Accessory}
+    e.g. {'smartphone': Smartphone, 'featurephone': FeaturePhone,
+          'electronic': Electronic, 'accessory': Accessory}
     for EPA, or whatever Kuku Biz / Supermarket define.
 
     Returns an empty dict if the vertical doesn't declare product models.
@@ -55,9 +56,13 @@ def _get_product_models(company):
 
     # Vertical-specific product models. Extend as you add verticals.
     if module == 'epa_shop':
-        from apps.epa_shop.models import Phone, Electronic, Accessory
-        return {'phone': Phone, 'electronic': Electronic, 'accessory': Accessory}
-
+        from apps.epa_shop.models import Smartphone, FeaturePhone, Electronic, Accessory
+        return {
+            'smartphone': Smartphone,
+            'featurephone': FeaturePhone,
+            'electronic': Electronic,
+            'accessory': Accessory,
+        }
     # if module == 'supermarket':
     #     from apps.supermarket.models import Product
     #     return {'product': Product}

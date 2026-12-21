@@ -1,27 +1,18 @@
 import os
 from django.conf import settings
 from django.http import JsonResponse, HttpResponse
-from django.shortcuts import render, redirect
+from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.core.cache import cache
 from django.core.mail import send_mail
-from apps.companies.business_types import BusinessTypeEnum
 from django.contrib.auth.decorators import login_required
-from apps.companies.models import ContactMessage
-from django.shortcuts import render
-from django.contrib.auth.decorators import login_required
-from django.shortcuts import render, redirect, get_object_or_404
 from django.utils import timezone
-from apps.settings.models import SystemSetting
 from datetime import datetime
+
 from apps.companies.business_types import BusinessTypeEnum
-from django.shortcuts import render
+from apps.companies.models import ContactMessage
+from apps.settings.models import SystemSetting
 
-from django.shortcuts import render
-
-
-
-from django.http import HttpResponse
 
 def ping_view(request):
     return HttpResponse("OK", content_type="text/plain")
@@ -36,37 +27,43 @@ def offline_fallback(request):
 def notification_center(request):
     company = getattr(request, 'company', None) or getattr(request.user, 'company', None)
     user = request.user
-    
-    context = {'company': company}
 
+    context = {'company': company}
 
     if company:
         # 1. Low Stock
         try:
-            from apps.epa_shop.models import Phone, Electronic, Accessory
+            from apps.epa_shop.models import Smartphone, FeaturePhone, Electronic, Accessory
             # Use the exact same helpers from inventory_views.py
-            from apps.epa_shop.inventory_views import _available_phone_count, _available_electronic_count
-            
+            from apps.epa_shop.inventory_views import (
+                _available_smartphone_count,
+                _available_featurephone_count,
+                _available_electronic_count,
+            )
+
             low_stock_count = 0
-            
+
             for item in Electronic.objects.filter(company=company, is_active=True):
                 if _available_electronic_count(item) <= 5:
                     low_stock_count += 1
-                    
-            for item in Phone.objects.filter(company=company, is_active=True):
-                if _available_phone_count(item) <= 5:
+
+            for item in Smartphone.objects.filter(company=company, is_active=True):
+                if _available_smartphone_count(item) <= 5:
                     low_stock_count += 1
-                    
+
+            for item in FeaturePhone.objects.filter(company=company, is_active=True):
+                if _available_featurephone_count(item) <= 5:
+                    low_stock_count += 1
+
             for item in Accessory.objects.filter(company=company, is_active=True):
                 if item.total_quantity_in_stock <= 5:
                     low_stock_count += 1
-                    
-            context['low_stock_count'] = low_stock_count
-            
-        except Exception as e:
-            print(f"Notification Center Low Stock Error: {e}")
-            context['low_stock_count'] = 0
 
+            context['low_stock_count'] = low_stock_count
+
+        except Exception as e:
+            print(f"⚠️ low_stock_count calculation failed: {e}")
+            context['low_stock_count'] = 0
 
         # 2. Unverified Treasury Records
         try:
@@ -76,14 +73,14 @@ def notification_center(request):
             ).count()
         except Exception:
             context['unverified_daily_records_count'] = 0
-            
+
         # 3. Workshop Jobs
         try:
             from apps.workshop.models import WorkshopJob
             open_statuses = ['received', 'diagnosed', 'awaiting_approval', 'approved', 'in_progress', 'on_hold']
             context['my_open_jobs_count'] = WorkshopJob.objects.filter(
-                company=company, 
-                assigned_technician=user, 
+                company=company,
+                assigned_technician=user,
                 status__in=open_statuses
             ).count()
         except Exception:
@@ -93,16 +90,13 @@ def notification_center(request):
     # SYSTEM-LEVEL COUNTS (SUPER ADMIN)
     # ==========================================
     if not company and user.role == 'super_admin':
-        
-        # 4. 
-
         # 5. New Users
         try:
             from apps.accounts.models import User
-            
+
             today_start = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
             last_seen_iso = request.session.get('users_last_seen')
-            
+
             if last_seen_iso:
                 try:
                     # Use Django's parse_datetime for safe timezone handling
@@ -118,8 +112,6 @@ def notification_center(request):
             context['new_users_count'] = User.objects.filter(created_at__gte=last_seen).count()
         except Exception:
             context['new_users_count'] = 0
-
-
 
     return render(request, 'companies/notification_center.html', context)
 
@@ -428,8 +420,8 @@ def admin_contact_messages(request):
     """
     View for admins to see contact messages and send replies.
     Supports Email, SMS, and WhatsApp simultaneously.
-    
-    Security Note: 
+
+    Security Note:
     - Company Admins only see messages for THEIR company.
     - Super Admins on the main system domain see ONLY system-level messages (no company).
     - Emails are sent FROM the company's email, not the system default.
@@ -447,7 +439,7 @@ def admin_contact_messages(request):
     # ==========================================
     company = getattr(request, 'company', None) or getattr(request.user, 'company', None)
     is_company_domain = bool(company)
-    
+
     # SECURITY CHECK: A non-superadmin MUST have a company context.
     if request.user.role != 'super_admin' and not company:
         messages.error(request, "Please access the dashboard from your company domain.")
@@ -478,7 +470,7 @@ def admin_contact_messages(request):
         reply_methods = request.POST.getlist('reply_methods')
 
         msg = get_object_or_404(ContactMessage, id=msg_id)
-        
+
         # STRICT SECURITY: Ensure a company admin can only reply to THEIR messages
         if company and msg.company != company:
             messages.error(request, "Invalid message selected. You do not own this message.")
@@ -492,7 +484,7 @@ def admin_contact_messages(request):
         if not reply_text:
             messages.error(request, "Reply text cannot be empty.")
             return redirect('admin_contact_messages')
-            
+
         if not reply_methods:
             messages.error(request, "Please select at least one method to send the reply.")
             return redirect('admin_contact_messages')
@@ -504,7 +496,7 @@ def admin_contact_messages(request):
         # 5. LOOP THROUGH SELECTED METHODS
         # ==========================================
         for method in reply_methods:
-            
+
             # --- EMAIL ---
             if method == 'email' and msg.email:
                 try:
@@ -540,7 +532,7 @@ def admin_contact_messages(request):
                     # africastalking.initialize(settings.AT_USERNAME, settings.AT_API_KEY)
                     # sms = africastalking.SMS
                     # sms.send(sms_body, [msg.get_formatted_phone()])
-                    
+
                     # Simulated Success:
                     print(f"SMS SENT TO {msg.get_formatted_phone()}: {sms_body}")
                     sent_successfully.append('SMS')
@@ -551,13 +543,13 @@ def admin_contact_messages(request):
             elif method == 'whatsapp' and msg.get_formatted_whatsapp():
                 try:
                     from twilio.rest import Client
-                    
+
                     # Prepend company name so recipient knows who is replying
                     company_name = msg.company.name if msg.company else "RonoSystems"
                     wa_body = f"*{company_name}*\n\n{reply_text}"
 
                     client = Client(settings.TWILIO_ACCOUNT_SID, settings.TWILIO_AUTH_TOKEN)
-                    
+
                     client.messages.create(
                         from_='whatsapp:+14155238886',  # Twilio Sandbox number
                         body=wa_body,
@@ -579,7 +571,7 @@ def admin_contact_messages(request):
             msg.reply_method = ", ".join(reply_methods)
             msg.is_read = True
             msg.save()
-            
+
             success_msg = f"Reply sent successfully via: {', '.join(sent_successfully)}."
             if failed_methods:
                 success_msg += f" However, failed for: {', '.join(failed_methods)}."
@@ -595,7 +587,7 @@ def admin_contact_messages(request):
     if request.method == 'POST' and 'mark_read' in request.POST:
         msg_id = request.POST.get('mark_read')
         msg = get_object_or_404(ContactMessage, id=msg_id)
-        
+
         if not company or msg.company == company:
             msg.is_read = True
             msg.save()
@@ -616,28 +608,27 @@ def delete_contact_messages(request):
     """Handle bulk deletion of contact messages."""
     if request.method == 'POST':
         message_ids = request.POST.getlist('message_ids')
-        
+
         if not message_ids:
             messages.error(request, "No messages selected.")
             return redirect('admin_contact_messages')
 
         company = getattr(request, 'company', None) or getattr(request.user, 'company', None)
-        
+
         # Filter by company if not super admin to ensure security
         if company:
             msgs_to_delete = ContactMessage.objects.filter(id__in=message_ids, company=company)
         else:
             msgs_to_delete = ContactMessage.objects.filter(id__in=message_ids)
-            
+
         count = msgs_to_delete.count()
         msgs_to_delete.delete()
-        
+
         messages.success(request, f"Successfully deleted {count} message(s).")
-        
+
     return redirect('admin_contact_messages')
 
 
-    
 # ============================================
 # PWA: MANIFEST
 # ============================================
@@ -647,14 +638,14 @@ def manifest_view(request):
     from apps.companies.models import Company
     from django.templatetags.static import static
     from django.http import JsonResponse
-    
+
     try:
         from apps.settings.models import SystemSetting
     except ImportError:
         SystemSetting = None
 
     company = None
-    
+
     # 1. Check URL parameter first (useful for local testing)
     company_id = request.GET.get('company_id')
     if company_id:
@@ -662,7 +653,7 @@ def manifest_view(request):
             company = Company.objects.get(id=company_id)
         except Company.DoesNotExist:
             pass
-    
+
     # 2. Check logged-in user's company
     if not company and request.user.is_authenticated and getattr(request.user, 'company', None):
         company = request.user.company
@@ -681,18 +672,18 @@ def manifest_view(request):
     company_name = "RONOSYSTEMS"
     icon_192 = request.build_absolute_uri(static('images/icon-192.png'))
     icon_512 = request.build_absolute_uri(static('images/icon-512.png'))
-    
+
     # Default fallback screenshots
     screenshot_wide = request.build_absolute_uri(static('images/screenshot-wide.png'))
     screenshot_narrow = request.build_absolute_uri(static('images/screenshot-narrow.png'))
-    
+
     if company:
         # ---------------------------------------------------------
         # COMPANY DOMAIN LOGIC (e.g., Fieldmax)
         # ---------------------------------------------------------
         if company.display_name:
             company_name = company.display_name.upper()
-            
+
         if company.logo:
             try:
                 raw_logo = company.logo_url if hasattr(company, 'logo_url') and company.logo_url else company.logo.url
@@ -704,7 +695,7 @@ def manifest_view(request):
                     icon_512 = request.build_absolute_uri(raw_logo)
             except Exception:
                 pass
-                
+
         # Optional: If your Company model has custom screenshot fields, use them here.
         # If not, it will fall back to the static screenshots above.
     else:
@@ -712,13 +703,13 @@ def manifest_view(request):
         # SYSTEM DOMAIN LOGIC (RonoSystems)
         # ---------------------------------------------------------
         sys_logo_url = None
-        
+
         if SystemSetting:
             try:
                 db_name = SystemSetting.get_setting('SYSTEM_NAME')
                 if db_name:
                     company_name = db_name.upper()
-                
+
                 sys_logo_url = SystemSetting.get_image_url('SITE_LOGO')
             except Exception:
                 pass
@@ -744,25 +735,24 @@ def manifest_view(request):
         "background_color": "#f0f2f5",
         "theme_color": "#1e4e6d",
         "categories": ["business", "productivity"],
-        
+
         # --- PWABuilder Score Boosters ---
         "lang": "en",
         "dir": "ltr",
         "prefer_related_applications": False,
-        
+
         # IARC Rating (Replace '0' with your actual IARC code if you get one)
-        # "iarc_rating_id": "YOUR-IARC-CODE", 
-        
+        # "iarc_rating_id": "YOUR-IARC-CODE",
+
         # --- Launch Handler (Focus existing window instead of opening new tabs) ---
         "launch_handler": {
             "client_mode": "focus-existing"
         },
-        
-        
+
         # --- File Handlers (Allows users to open files with your PWA) ---
         "file_handlers": [
             {
-                "action": "/epa_shop/pos/import/", # Change this to your actual upload route
+                "action": "/epa_shop/pos/import/",  # Change this to your actual upload route
                 "accept": {
                     "text/csv": [".csv"],
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
@@ -770,23 +760,23 @@ def manifest_view(request):
                 }
             }
         ],
-        
+
         # --- Icons ---
         "icons": [
             {
-                "src": icon_192, 
-                "sizes": "192x192", 
-                "type": "image/png", 
+                "src": icon_192,
+                "sizes": "192x192",
+                "type": "image/png",
                 "purpose": "any"
             },
             {
-                "src": icon_512, 
-                "sizes": "512x512", 
-                "type": "image/png", 
+                "src": icon_512,
+                "sizes": "512x512",
+                "type": "image/png",
                 "purpose": "any maskable"
             }
         ],
-        
+
         # --- Screenshots (Sized exactly to pass PWABuilder strict checks) ---
         "screenshots": [
             {
@@ -804,7 +794,7 @@ def manifest_view(request):
                 "label": f"{company_name} Mobile View"
             }
         ],
-        
+
         # --- App Shortcuts (Long-press the app icon to see these) ---
         "shortcuts": [
             {
@@ -826,7 +816,7 @@ def manifest_view(request):
                 "url": "/?action=%s"
             }
         ],
-        
+
         # --- Share Target ---
         "share_target": {
             "action": "/share-target/",
@@ -846,31 +836,31 @@ def manifest_view(request):
 
 
 # ============================================
-# PWA: SERVICE WORKER 
+# PWA: SERVICE WORKER
 # ============================================
 
 @no_session
 def service_worker(request):
     """Serve sw.js from the root path and inject the dynamic app version."""
     sw_path = os.path.join(settings.BASE_DIR, 'static', 'sw.js')
-    
+
     # Get the version from settings.py
     app_version = getattr(settings, 'APP_VERSION', '1.0')
     cache_name = f'RSApp-v{app_version}'
-    
+
     try:
         # Read as text so we can replace the placeholder
         with open(sw_path, 'r', encoding='utf-8') as f:
             content = f.read()
-        
+
         # Replace the placeholder in the sw.js file
-        content = content.replace('const CACHE_VERSION = "__VERSION__";', 
+        content = content.replace('const CACHE_VERSION = "__VERSION__";',
                                   f'const CACHE_VERSION = "{cache_name}";')
-        
+
         response = HttpResponse(content, content_type='application/javascript')
         response['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
         return response
-        
+
     except FileNotFoundError:
         # Fallback for Django static finders
         try:
@@ -879,18 +869,16 @@ def service_worker(request):
             if result:
                 with open(result, 'r', encoding='utf-8') as f:
                     content = f.read()
-                
-                content = content.replace('const CACHE_VERSION = "__VERSION__";', 
+
+                content = content.replace('const CACHE_VERSION = "__VERSION__";',
                                           f'const CACHE_VERSION = "{cache_name}";')
-                
+
                 response = HttpResponse(content, content_type='application/javascript')
                 response['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
                 return response
         except Exception:
             pass
         return HttpResponse("// sw.js not found", content_type='application/javascript', status=404)
-
-
 
 
 # ============================================
@@ -1105,8 +1093,6 @@ def super_admin_dashboard(request):
     return render(request, 'superadmin/super_dashboard.html', context)
 
 
-
-
 # ============================================
 # ROLE CONFIGURATION (Single source of truth)
 # ============================================
@@ -1116,9 +1102,6 @@ POS_ROLES = {
     'company_cashier',
     # Add more if needed: 'shop_assistant', 'pos_operator', etc.
 }
-
-
-
 
 
 @login_required
@@ -1177,7 +1160,7 @@ def dashboard_router(request):
                 # Check if we need to lock (if they don't have a PIN, they set it. If they do, they unlock it)
                 if not request.session.get('dashboard_unlocked'):
                     # Keep them on the dashboard URL, but the template will show the lock screen
-                    pass 
+                    pass
             return redirect(url_name)
         return redirect('epa_shop:web-dashboard')
 
@@ -1199,6 +1182,3 @@ def dashboard_router(request):
         return redirect('companies:company-list')
 
     return redirect('epa_shop:web-dashboard')
-
-
-    

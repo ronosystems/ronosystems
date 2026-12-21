@@ -35,17 +35,18 @@ def _cart_total(cart):
 
 def _resolve_model(model_type):
     """Map a model_type string to the actual Django model class."""
-    from apps.epa_shop.models import Phone, Electronic, Accessory
+    from apps.epa_shop.models import Smartphone, FeaturePhone, Electronic, Accessory
     return {
-        'phone':      Phone,
-        'electronic': Electronic,
-        'accessory':  Accessory,
+        'smartphone':   Smartphone,
+        'featurephone': FeaturePhone,
+        'electronic':   Electronic,
+        'accessory':    Accessory,
     }.get((model_type or '').lower())
 
 
 def _available_stock(product, model_type):
     """Available units (per-unit for serialized items, qty for accessories)."""
-    if model_type in ('phone', 'electronic'):
+    if model_type in ('smartphone', 'featurephone', 'electronic'):
         return product.units.filter(status='available').count()
     return product.total_quantity_in_stock
 
@@ -58,7 +59,7 @@ def view_cart(request):
     """Display the current session cart."""
     cart = _get_cart(request)
     total = _cart_total(cart)
-    
+
     # Calculate total items for the badge
     total_items = sum(item['quantity'] for item in cart.values())
 
@@ -90,7 +91,7 @@ def add_to_cart(request):
         price      = data.get('price', 0)
         image      = data.get('image', '')
         original_price = data.get('original_price')
-        
+
         # Safely parse quantity
         try:
             requested_qty = int(data.get('quantity', 1))
@@ -165,14 +166,14 @@ def add_to_cart(request):
             }
 
         request.session.modified = True
-        
+
         # Calculate total items for the badge
         total_items = sum(item['quantity'] for item in cart.values())
 
         return JsonResponse({
             'status':     'success',
             'message':    f'{requested_qty} item(s) added to cart',
-            'cart_count': total_items,  
+            'cart_count': total_items,
             'product':    name or product.name,
         })
 
@@ -208,12 +209,12 @@ def remove_from_cart(request):
             del cart[product_key]
             request.session[CART_SESSION_KEY] = cart
             request.session.modified = True
-            
+
             total_items = sum(item['quantity'] for item in cart.values())
-            
+
             return JsonResponse({
                 'status':     'success',
-                'cart_count': total_items,  
+                'cart_count': total_items,
                 'message':    'Item removed',
             })
 
@@ -256,9 +257,9 @@ def checkout(request):
     if request.method != 'POST':
         # Fetch active branches for the "Shop Near You" dropdown
         branches = Branch.objects.filter(company=company, is_active=True)
-        
+
         return render(request, 'cart_orders/checkout.html', {
-            'cart': cart, 
+            'cart': cart,
             'total': total,
             'branches': branches,
         })
@@ -270,7 +271,7 @@ def checkout(request):
     city           = request.POST.get('city', '').strip()
     address        = request.POST.get('address', '').strip()
     payment_method = request.POST.get('payment_method', 'cash').strip()
-    branch_id      = request.POST.get('branch_id') # Capture selected branch
+    branch_id      = request.POST.get('branch_id')  # Capture selected branch
 
     if not name or not phone:
         messages.error(request, "Name and Phone number are required.")
@@ -284,7 +285,7 @@ def checkout(request):
     selected_branch = None
     if branch_id:
         selected_branch = Branch.objects.filter(id=branch_id, company=company).first()
-    
+
     if not selected_branch:
         # Fallback to first active branch if none selected or invalid
         selected_branch = Branch.objects.filter(company=company, is_active=True).first()
@@ -304,7 +305,7 @@ def checkout(request):
 
             order = Order.objects.create(
                 company=company,
-                branch=selected_branch, # Use the selected branch
+                branch=selected_branch,  # Use the selected branch
                 customer_name=name,
                 customer_phone=phone,
                 customer_email=email,

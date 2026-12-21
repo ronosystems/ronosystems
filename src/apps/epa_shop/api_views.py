@@ -77,7 +77,7 @@ def sync_sale(request):
         "payment_reference": null,
         "items": [
             {
-                "product_kind": "phone",
+                "product_kind": "smartphone",
                 "product_code": "F000001",
                 "unit_identifier": "356938035643809",
                 "quantity": 1,
@@ -164,9 +164,14 @@ def sync_sale(request):
                 {'error': f'Row {idx}: product_code is required.'}, status=400
             )
 
-        # Optional: trust product_kind from client, but resolve via DB as fallback
+        # Optional: trust product_kind from client, but resolve via DB as fallback.
+        # Valid kinds: smartphone, featurephone, electronic, accessory.
+        # Legacy 'phone' (from an old offline client) is normalized to 'smartphone';
+        # _resolve_product can still return 'featurephone' when appropriate.
         product_kind = (item.get('product_kind') or '').strip().lower()
-        if product_kind not in ('phone', 'electronic', 'accessory'):
+        if product_kind == 'phone':
+            product_kind = 'smartphone'
+        if product_kind not in ('smartphone', 'featurephone', 'electronic', 'accessory'):
             product, kind, _sku = _resolve_product(company, product_code)
             if not product:
                 return JsonResponse(
@@ -234,8 +239,6 @@ def sync_sale(request):
         'barcode_number': sale.barcode_number,
         'id': sale.id,
     }, status=201)
-
-
 
 
 @csrf_exempt
@@ -310,7 +313,9 @@ def sync_order(request):
             return JsonResponse({'error': f'Row {idx}: product_code is required.'}, status=400)
 
         product_kind = (item.get('product_kind') or '').strip().lower()
-        if product_kind not in ('phone', 'electronic', 'accessory'):
+        if product_kind == 'phone':
+            product_kind = 'smartphone'
+        if product_kind not in ('smartphone', 'featurephone', 'electronic', 'accessory'):
             product, kind, _sku = _resolve_product(company, product_code)
             if not product:
                 return JsonResponse({'error': f'Row {idx}: product "{product_code}" not found.'}, status=404)
@@ -368,7 +373,3 @@ def sync_order(request):
         'company_sale_id': sale.company_sale_id,
         'id': sale.id,
     }, status=201)
-
-
-
-    

@@ -8,17 +8,18 @@ from datetime import timedelta
 
 from apps.companies.models import Branch
 from .models import (
-    Category, Electronic, Phone, Accessory, 
+    Category, Electronic, Smartphone, FeaturePhone, Accessory,
     Sale, Customer, Supplier, StockMovement,
-    PurchaseOrder, Warranty, Repair
+    PurchaseOrder, Warranty, Repair,
 )
 from .serializers import (
-    CategorySerializer, ElectronicSerializer, PhoneSerializer,
+    CategorySerializer, ElectronicSerializer,
+    SmartphoneSerializer, FeaturePhoneSerializer,
     AccessorySerializer, SaleSerializer, SaleCreateSerializer,
     CustomerSerializer, BranchSerializer, BranchDetailSerializer,
     SupplierSerializer, StockMovementSerializer, StockMovementCreateSerializer,
     PurchaseOrderSerializer, WarrantySerializer,
-    RepairSerializer
+    RepairSerializer,
 )
 from apps.accounts.permissions import IsCompanyAdmin
 
@@ -38,12 +39,10 @@ class CompanyScopedMixin:
     def get_company(self):
         request = self.request
 
-        # 1. MEMBERSHIP - chanzo cha ukweli
         membership = getattr(request, 'membership', None)
         if membership and getattr(membership, 'company_id', None):
             return membership.company
 
-        # 1b. Session
         if request.user.is_authenticated:
             mid = request.session.get('active_membership_id')
             if mid:
@@ -54,7 +53,6 @@ class CompanyScopedMixin:
                 if m:
                     return m.company
 
-        # 2. Tenant
         tenant = getattr(request, 'tenant_company', None)
         if tenant is not None:
             user = request.user
@@ -66,7 +64,6 @@ class CompanyScopedMixin:
             ):
                 return tenant
 
-        # 3. Legacy
         return getattr(request.user, 'company', None)
 
 
@@ -189,21 +186,18 @@ class ElectronicDetailView(CompanyScopedMixin, generics.RetrieveUpdateDestroyAPI
 
 
 # ============================================
-# PHONE VIEWS
+# SMARTPHONE VIEWS
 # ============================================
 
-class PhoneListCreateView(CompanyScopedMixin, generics.ListCreateAPIView):
+class SmartphoneListCreateView(CompanyScopedMixin, generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated, IsCompanyAdmin]
-    serializer_class = PhoneSerializer
+    serializer_class = SmartphoneSerializer
 
     def get_queryset(self):
-        queryset = Phone.objects.filter(company=self.get_company())
-        branch = self.request.query_params.get('branch')
+        queryset = Smartphone.objects.filter(company=self.get_company())
         condition = self.request.query_params.get('condition')
         search = self.request.query_params.get('search')
 
-        if branch:
-            queryset = queryset.filter(branch_id=branch)
         if condition:
             queryset = queryset.filter(condition=condition)
         if search:
@@ -219,12 +213,48 @@ class PhoneListCreateView(CompanyScopedMixin, generics.ListCreateAPIView):
         serializer.save(company=self.get_company())
 
 
-class PhoneDetailView(CompanyScopedMixin, generics.RetrieveUpdateDestroyAPIView):
+class SmartphoneDetailView(CompanyScopedMixin, generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [IsAuthenticated, IsCompanyAdmin]
-    serializer_class = PhoneSerializer
+    serializer_class = SmartphoneSerializer
 
     def get_queryset(self):
-        return Phone.objects.filter(company=self.get_company())
+        return Smartphone.objects.filter(company=self.get_company())
+
+
+# ============================================
+# FEATURE PHONE VIEWS
+# ============================================
+
+class FeaturePhoneListCreateView(CompanyScopedMixin, generics.ListCreateAPIView):
+    permission_classes = [IsAuthenticated, IsCompanyAdmin]
+    serializer_class = FeaturePhoneSerializer
+
+    def get_queryset(self):
+        queryset = FeaturePhone.objects.filter(company=self.get_company())
+        condition = self.request.query_params.get('condition')
+        search = self.request.query_params.get('search')
+
+        if condition:
+            queryset = queryset.filter(condition=condition)
+        if search:
+            queryset = queryset.filter(
+                Q(name__icontains=search) |
+                Q(brand__icontains=search) |
+                Q(imei__icontains=search)
+            )
+
+        return queryset
+
+    def perform_create(self, serializer):
+        serializer.save(company=self.get_company())
+
+
+class FeaturePhoneDetailView(CompanyScopedMixin, generics.RetrieveUpdateDestroyAPIView):
+    permission_classes = [IsAuthenticated, IsCompanyAdmin]
+    serializer_class = FeaturePhoneSerializer
+
+    def get_queryset(self):
+        return FeaturePhone.objects.filter(company=self.get_company())
 
 
 # ============================================
@@ -237,12 +267,9 @@ class AccessoryListCreateView(CompanyScopedMixin, generics.ListCreateAPIView):
 
     def get_queryset(self):
         queryset = Accessory.objects.filter(company=self.get_company())
-        branch = self.request.query_params.get('branch')
         accessory_type = self.request.query_params.get('accessory_type')
         search = self.request.query_params.get('search')
 
-        if branch:
-            queryset = queryset.filter(branch_id=branch)
         if accessory_type:
             queryset = queryset.filter(accessory_type=accessory_type)
         if search:
@@ -296,7 +323,8 @@ class SaleListCreateView(CompanyScopedMixin, generics.ListCreateAPIView):
         return queryset
 
     def perform_create(self, serializer):
-        # POS cashier aliye-unlock (Elsie/Jane) — sio Django login (FIELDMAX ADMIN)
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
         pos_cashier_user = self.request.user
         pos_cashier = self.request.session.get('pos_cashier') or {}
         pos_cashier_id = pos_cashier.get('id')
@@ -452,19 +480,16 @@ class PurchaseOrderReceiveView(CompanyScopedMixin, APIView):
                 company=company
             )
 
-            # Update status
             purchase_order.status = 'received'
             purchase_order.received_date = timezone.now().date()
             purchase_order.save()
 
-            # Update stock for each item
             for item in purchase_order.items.all():
                 if item.content_type and item.object_id:
                     product = item.content_type.get_object_for_this_type(id=item.object_id)
-                    product.quantity_in_stock += item.quantity_ordered
+                    product.total_quantity_in_stock += item.quantity_ordered
                     product.save()
 
-                    # Create stock movement record
                     StockMovement.objects.create(
                         company=company,
                         branch=purchase_order.branch,
@@ -472,8 +497,8 @@ class PurchaseOrderReceiveView(CompanyScopedMixin, APIView):
                         object_id=item.object_id,
                         movement_type='purchase',
                         quantity=item.quantity_ordered,
-                        previous_quantity=product.quantity_in_stock - item.quantity_ordered,
-                        new_quantity=product.quantity_in_stock,
+                        previous_quantity=product.total_quantity_in_stock - item.quantity_ordered,
+                        new_quantity=product.total_quantity_in_stock,
                         reference_id=purchase_order.order_number,
                         reference_model='PurchaseOrder',
                         notes=f'Received from PO #{purchase_order.order_number}',
@@ -514,7 +539,6 @@ class WarrantyListCreateView(CompanyScopedMixin, generics.ListCreateAPIView):
         return queryset
 
     def perform_create(self, serializer):
-        # Generate warranty number
         import uuid
         warranty_number = f"WAR-{uuid.uuid4().hex[:8].upper()}"
         serializer.save(
@@ -558,7 +582,6 @@ class RepairListCreateView(CompanyScopedMixin, generics.ListCreateAPIView):
         return queryset
 
     def perform_create(self, serializer):
-        # Generate repair number
         import uuid
         repair_number = f"REP-{uuid.uuid4().hex[:8].upper()}"
         serializer.save(
@@ -614,7 +637,6 @@ class EPADashboardView(CompanyScopedMixin, APIView):
     def get(self, request):
         company = self.get_company()
 
-        # Sales stats
         today = timezone.now().date()
         week_ago = today - timedelta(days=7)
         month_ago = today - timedelta(days=30)
@@ -647,17 +669,20 @@ class EPADashboardView(CompanyScopedMixin, APIView):
             payment_status='paid'
         ).aggregate(total=Sum('net_amount'))['total'] or 0
 
-        # Product counts
         electronics_count = Electronic.objects.filter(company=company, is_active=True).count()
-        phones_count = Phone.objects.filter(company=company, is_active=True).count()
+        smartphones_count = Smartphone.objects.filter(company=company, is_active=True).count()
+        featurephones_count = FeaturePhone.objects.filter(company=company, is_active=True).count()
         accessories_count = Accessory.objects.filter(company=company, is_active=True).count()
 
-        # Total stock value
         electronic_value = Electronic.objects.filter(company=company).aggregate(
             total=Sum(F('total_quantity_in_stock') * F('purchase_price'))
         )['total'] or 0
 
-        phones_value = Phone.objects.filter(company=company).aggregate(
+        smartphones_value = Smartphone.objects.filter(company=company).aggregate(
+            total=Sum(F('total_quantity_in_stock') * F('purchase_price'))
+        )['total'] or 0
+
+        featurephones_value = FeaturePhone.objects.filter(company=company).aggregate(
             total=Sum(F('total_quantity_in_stock') * F('purchase_price'))
         )['total'] or 0
 
@@ -665,15 +690,19 @@ class EPADashboardView(CompanyScopedMixin, APIView):
             total=Sum(F('total_quantity_in_stock') * F('purchase_price'))
         )['total'] or 0
 
-        total_stock_value = electronic_value + phones_value + accessories_value
+        total_stock_value = electronic_value + smartphones_value + featurephones_value + accessories_value
 
-        # Low stock items
         low_stock_electronics = Electronic.objects.filter(
             company=company,
             total_quantity_in_stock__lte=5
         ).count()
 
-        low_stock_phones = Phone.objects.filter(
+        low_stock_smartphones = Smartphone.objects.filter(
+            company=company,
+            total_quantity_in_stock__lte=5
+        ).count()
+
+        low_stock_featurephones = FeaturePhone.objects.filter(
             company=company,
             total_quantity_in_stock__lte=5
         ).count()
@@ -683,12 +712,10 @@ class EPADashboardView(CompanyScopedMixin, APIView):
             total_quantity_in_stock__lte=5
         ).count()
 
-        # Recent sales
         recent_sales = Sale.objects.filter(
             company=company
         ).order_by('-sale_date')[:10]
 
-        # Branch statistics
         branches = Branch.objects.filter(company=company, is_active=True)
         branch_stats = []
         for branch in branches:
@@ -706,13 +733,11 @@ class EPADashboardView(CompanyScopedMixin, APIView):
                 'total_revenue': branch_sales
             })
 
-        # Pending repairs
         pending_repairs = Repair.objects.filter(
             company=company,
             status__in=['pending', 'in_progress', 'waiting_parts']
         ).count()
 
-        # Active warranties expiring soon (next 30 days)
         expiring_warranties = Warranty.objects.filter(
             company=company,
             status='active',
@@ -728,18 +753,21 @@ class EPADashboardView(CompanyScopedMixin, APIView):
             'month_revenue': month_revenue,
             'product_counts': {
                 'electronics': electronics_count,
-                'phones': phones_count,
+                'smartphones': smartphones_count,
+                'featurephones': featurephones_count,
                 'accessories': accessories_count,
             },
             'stock_value': {
                 'total': total_stock_value,
                 'electronics': electronic_value,
-                'phones': phones_value,
+                'smartphones': smartphones_value,
+                'featurephones': featurephones_value,
                 'accessories': accessories_value,
             },
             'low_stock': {
                 'electronics': low_stock_electronics,
-                'phones': low_stock_phones,
+                'smartphones': low_stock_smartphones,
+                'featurephones': low_stock_featurephones,
                 'accessories': low_stock_accessories,
             },
             'branches': branch_stats,
@@ -750,13 +778,14 @@ class EPADashboardView(CompanyScopedMixin, APIView):
         })
 
 
-
+# ============================================
+# BARCODE / LABEL VIEWS
+# ============================================
 
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, render
 from django.contrib.auth.decorators import login_required
 
-from .models import Phone, Electronic, Accessory
 from .barcode_utils import (
     build_label_pdf,
     build_label_sheet_pdf,
@@ -765,9 +794,10 @@ from .barcode_utils import (
 
 
 PRODUCT_MODELS = {
-    'phone':      Phone,
-    'electronic': Electronic,
-    'accessory':  Accessory,
+    'smartphone':   Smartphone,
+    'featurephone': FeaturePhone,
+    'electronic':   Electronic,
+    'accessory':    Accessory,
 }
 
 
@@ -838,7 +868,6 @@ def labels_bulk_pdf(request, kind):
     return FileResponse(pdf, content_type='application/pdf', filename=filename)
 
 
-
 @login_required
 def label_print_html(request, kind):
     ids = [int(i) for i in request.GET.get('ids', '').split(',') if i.strip().isdigit()]
@@ -848,12 +877,8 @@ def label_print_html(request, kind):
     return render(request, 'epa_shop/label_print.html', {
         'products': products,
         'kind': kind,
-    })   
+    })
 
-
-
-from django.shortcuts import render
-from django.contrib.auth.decorators import login_required
 
 @login_required
 def offline_price_checker(request):
@@ -862,6 +887,3 @@ def offline_price_checker(request):
     It reads products from the Dexie cache (offline_outbox.js).
     """
     return render(request, 'epa_shop/offline_price_checker.html')
-
-    
-    

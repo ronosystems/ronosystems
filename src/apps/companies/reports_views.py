@@ -10,7 +10,7 @@ from django.http import JsonResponse
 from django.core.paginator import Paginator
 
 from apps.companies.models import Branch
-from apps.epa_shop.models import Sale, SaleItem, Electronic, Phone, Accessory, StockMovement
+from apps.epa_shop.models import Sale, SaleItem, Electronic, Smartphone, FeaturePhone, Accessory, StockMovement
 from apps.companies.models import Company
 from apps.companies.models import Expense
 from apps.companies.support_utils import (
@@ -200,8 +200,10 @@ def get_profit_breakdown(sales_qs):
                 model_name = item.content_type.model
                 if model_name == 'electronic':
                     product_type = 'electronics'
-                elif model_name == 'phone':
-                    product_type = 'phones'
+                elif model_name in 'smartphone':
+                    product_type = 'smartphones'
+                elif model_name in 'featurephone':
+                    product_type = 'featurephones'
                 elif model_name == 'accessory':
                     product_type = 'accessories'
 

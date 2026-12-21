@@ -17,7 +17,7 @@ from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
 from django.http import JsonResponse, HttpResponse, Http404
 from django.utils import timezone
 from apps.companies.models import Branch
-from .models import Electronic, Phone, Accessory, DiscontinuedProduct, Category, Unit, Sale, SaleItem, Owner, ProductImage, BranchStock
+from .models import Electronic, Smartphone, FeaturePhone, Accessory, DiscontinuedProduct, Category, Unit, Sale, SaleItem, Owner, ProductImage, BranchStock
 from django.contrib.auth import get_user_model
 from .utils import record_stock_movement
 from django.db import transaction
@@ -87,10 +87,11 @@ from .barcode_utils import (
 )
 
 
-PRODUCT_KIND_MODELS = {
-    'phone':      Phone,
-    'electronic': Electronic,
-    'accessory':  Accessory,
+PRODUCT_MODELS = {
+    'smartphone':   Smartphone,
+    'featurephone': FeaturePhone,
+    'electronic':   Electronic,
+    'accessory':    Accessory,
 }
 
 
@@ -102,9 +103,15 @@ PRODUCT_KIND_MODELS = {
 def get_product_by_code(company, product_code):
     """Get a product by its product code across all models"""
     try:
-        product = Phone.objects.get(company=company, product_code=product_code)
-        return product, 'Phone'
-    except Phone.DoesNotExist:
+        product = Smartphone.objects.get(company=company, product_code=product_code)
+        return product, 'Smartphone'
+    except Smartphone.DoesNotExist:
+        pass
+
+    try:
+        product = FeaturePhone.objects.get(company=company, product_code=product_code)
+        return product, 'FeaturePhone'
+    except FeaturePhone.DoesNotExist:
         pass
     
     try:
@@ -304,25 +311,27 @@ def get_or_create_owner_from_user(user, company=None):
 
 
 # ============================================
-# ALL UNITS VIEW - Phones + Electronics
+# ALL UNITS VIEW - Smartphones + FeaturePhones + Electronics
 # ============================================
 
 @login_required
 def all_units_combined(request):
-    """View all units (both phones and electronics) in one page."""
+    """View all units (smartphones, featurephones, and electronics) in one page."""
     company, is_viewing_company = get_active_company(request)
-    
+
     if not company:
         if request.user.role == 'super_admin':
             return redirect('/api/support/select/')
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
-    
-    # 1. Fetch BOTH phones and electronics
+
+    # 1. Fetch BOTH phones (Smartphone/FeaturePhone) and electronics
     units = Unit.objects.filter(
-        Q(phone__company=company) | Q(electronic__company=company)
-    ).select_related('phone', 'electronic', 'branch').order_by('-created_at')
-    
+        Q(smartphone__company=company)
+        | Q(featurephone__company=company)
+        | Q(electronic__company=company)
+    ).select_related('smartphone', 'featurephone', 'electronic', 'branch').order_by('-created_at')
+
     if not is_viewing_company:
         if is_agent(request.user):
             owner = Owner.objects.filter(company=company, phone=request.user.phone).first()
@@ -332,7 +341,7 @@ def all_units_combined(request):
                 units = units.none()
         else:
             units = filter_units_by_user_access(units, request.user)
-    
+
     for unit in units:
         if unit.updated_at:
             delta = timezone.now() - unit.updated_at
@@ -343,19 +352,18 @@ def all_units_combined(request):
         # Attach sale if it exists (for the Sold tab)
         sale_item = SaleItem.objects.filter(unit=unit).select_related('sale').first()
         unit.sale = sale_item.sale if sale_item else None
-    
+
     total_units = units.count()
     available_units = units.filter(status='available').count()
     sold_units = units.filter(status='sold').count()
     reserved_units = units.filter(status='reserved').count()
     repair_units = units.filter(status='repair').count()
-    
-    # 👇 FETCH BRANCHES FOR THE DROPDOWN
+
     branches = Branch.objects.filter(company=company, is_active=True).order_by('name')
-    
+
     context = {
         'units': units,
-        'branches': branches,       # 👈 Added this line
+        'branches': branches,
         'unit_type': 'Combined',
         'unit_label': 'Identifier',
         'total_units': total_units,
@@ -366,6 +374,201 @@ def all_units_combined(request):
         'is_agent': is_agent(request.user) and not is_viewing_company,
         'page_title': 'All Units',
         'page_subtitle': 'All IMEIs and Serial numbers combined',
+    }
+    return render(request, 'epa_shop/all_units.html', context)
+
+
+# ============================================
+# ALL SMARTPHONE UNITS
+# ============================================
+
+@login_required
+def all_smartphone_units(request):
+    """View all smartphone units (IMEI numbers) across Smartphones."""
+    company, is_viewing_company = get_active_company(request)
+
+    if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
+        messages.warning(request, 'You are not assigned to any company.')
+        return redirect('/dashboard/')
+
+    units = Unit.objects.filter(
+        smartphone__company=company,
+        smartphone__is_active=True,
+    ).select_related('smartphone', 'branch').order_by('-created_at')
+
+    if not is_viewing_company:
+        if is_agent(request.user):
+            owner = Owner.objects.filter(company=company, phone=request.user.phone).first()
+            if owner:
+                units = units.filter(owner=owner, status='available')
+            else:
+                units = units.none()
+        else:
+            units = filter_units_by_user_access(units, request.user)
+
+    for unit in units:
+        if unit.updated_at:
+            delta = timezone.now() - unit.updated_at
+            unit.days_since_update = delta.days
+        else:
+            unit.days_since_update = 0
+
+        sale_item = SaleItem.objects.filter(unit=unit).select_related('sale').first()
+        unit.sale = sale_item.sale if sale_item else None
+
+    total_units = units.count()
+    available_units = units.filter(status='available').count()
+    sold_units = units.filter(status='sold').count()
+    reserved_units = units.filter(status='reserved').count()
+    repair_units = units.filter(status='repair').count()
+
+    branches = Branch.objects.filter(company=company, is_active=True).order_by('name')
+
+    context = {
+        'units': units,
+        'branches': branches,
+        'unit_type': 'Smartphone',
+        'unit_label': 'IMEI',
+        'total_units': total_units,
+        'available_units': available_units,
+        'sold_units': sold_units,
+        'reserved_units': reserved_units,
+        'repair_units': repair_units,
+        'is_agent': is_agent(request.user) and not is_viewing_company,
+        'page_title': 'Smartphone Units (IMEI)',
+        'page_subtitle': 'All IMEI numbers across all smartphone products',
+    }
+    return render(request, 'epa_shop/all_units.html', context)
+
+
+# ============================================
+# ALL FEATURE PHONE UNITS
+# ============================================
+
+@login_required
+def all_featurephone_units(request):
+    """View all feature phone units (IMEI numbers) across FeaturePhones."""
+    company, is_viewing_company = get_active_company(request)
+
+    if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
+        messages.warning(request, 'You are not assigned to any company.')
+        return redirect('/dashboard/')
+
+    units = Unit.objects.filter(
+        featurephone__company=company,
+        featurephone__is_active=True,
+    ).select_related('featurephone', 'branch').order_by('-created_at')
+
+    if not is_viewing_company:
+        if is_agent(request.user):
+            owner = Owner.objects.filter(company=company, phone=request.user.phone).first()
+            if owner:
+                units = units.filter(owner=owner, status='available')
+            else:
+                units = units.none()
+        else:
+            units = filter_units_by_user_access(units, request.user)
+
+    for unit in units:
+        if unit.updated_at:
+            delta = timezone.now() - unit.updated_at
+            unit.days_since_update = delta.days
+        else:
+            unit.days_since_update = 0
+
+        sale_item = SaleItem.objects.filter(unit=unit).select_related('sale').first()
+        unit.sale = sale_item.sale if sale_item else None
+
+    total_units = units.count()
+    available_units = units.filter(status='available').count()
+    sold_units = units.filter(status='sold').count()
+    reserved_units = units.filter(status='reserved').count()
+    repair_units = units.filter(status='repair').count()
+
+    branches = Branch.objects.filter(company=company, is_active=True).order_by('name')
+
+    context = {
+        'units': units,
+        'branches': branches,
+        'unit_type': 'FeaturePhone',
+        'unit_label': 'IMEI',
+        'total_units': total_units,
+        'available_units': available_units,
+        'sold_units': sold_units,
+        'reserved_units': reserved_units,
+        'repair_units': repair_units,
+        'is_agent': is_agent(request.user) and not is_viewing_company,
+        'page_title': 'Feature Phone Units (IMEI)',
+        'page_subtitle': 'All IMEI numbers across all feature phone products',
+    }
+    return render(request, 'epa_shop/all_units.html', context)
+
+
+# ============================================
+# ALL ELECTRONIC UNITS
+# ============================================
+
+@login_required
+def all_electronic_units(request):
+    """View all electronic units (Serial numbers) across all products."""
+    company, is_viewing_company = get_active_company(request)
+
+    if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
+        messages.warning(request, 'You are not assigned to any company.')
+        return redirect('/dashboard/')
+
+    units = Unit.objects.filter(
+        electronic__company=company,
+        electronic__is_active=True
+    ).select_related('electronic', 'branch').order_by('-created_at')
+
+    if not is_viewing_company:
+        if is_agent(request.user):
+            owner = Owner.objects.filter(company=company, phone=request.user.phone).first()
+            if owner:
+                units = units.filter(owner=owner, status='available')
+            else:
+                units = units.none()
+        else:
+            units = filter_units_by_user_access(units, request.user)
+
+    for unit in units:
+        if unit.updated_at:
+            delta = timezone.now() - unit.updated_at
+            unit.days_since_update = delta.days
+        else:
+            unit.days_since_update = 0
+
+        sale_item = SaleItem.objects.filter(unit=unit).select_related('sale').first()
+        unit.sale = sale_item.sale if sale_item else None
+
+    total_units = units.count()
+    available_units = units.filter(status='available').count()
+    sold_units = units.filter(status='sold').count()
+    reserved_units = units.filter(status='reserved').count()
+    repair_units = units.filter(status='repair').count()
+
+    branches = Branch.objects.filter(company=company, is_active=True).order_by('name')
+
+    context = {
+        'units': units,
+        'branches': branches,
+        'unit_type': 'Electronic',
+        'unit_label': 'Serial',
+        'total_units': total_units,
+        'available_units': available_units,
+        'sold_units': sold_units,
+        'reserved_units': reserved_units,
+        'repair_units': repair_units,
+        'is_agent': is_agent(request.user) and not is_viewing_company,
+        'page_title': 'Electronic Units (Serial)',
+        'page_subtitle': 'All serial numbers across all electronic products',
     }
     return render(request, 'epa_shop/all_units.html', context)
 
@@ -389,10 +592,13 @@ def unit_edit(request, unit_id):
     # Check if unit belongs to company
     product = None
     product_type = None
-    if unit.phone:
-        product = unit.phone
-        product_type = 'Phone'
-    elif unit.electronic:
+    if unit.smartphone_id:
+        product = unit.smartphone
+        product_type = 'Smartphone'
+    elif unit.featurephone_id:
+        product = unit.featurephone
+        product_type = 'FeaturePhone'
+    elif unit.electronic_id:
         product = unit.electronic
         product_type = 'Electronic'
     
@@ -476,11 +682,15 @@ def unit_edit(request, unit_id):
             unit.save()
             
             if status == 'available':
-                if unit.phone:
-                    available_count = Unit.objects.filter(phone=product, status='available').count()
+                if unit.smartphone_id:
+                    available_count = Unit.objects.filter(smartphone=product, status='available').count()
                     product.total_quantity_in_stock = available_count
                     product.save()
-                elif unit.electronic:
+                elif unit.featurephone_id:
+                    available_count = Unit.objects.filter(featurephone=product, status='available').count()
+                    product.total_quantity_in_stock = available_count
+                    product.save()
+                elif unit.electronic_id:
                     available_count = Unit.objects.filter(electronic=product, status='available').count()
                     product.total_quantity_in_stock = available_count
                     product.save()
@@ -522,10 +732,13 @@ def unit_transfer(request, unit_id):
     
     product = None
     product_type = None
-    if unit.phone:
-        product = unit.phone
-        product_type = 'Phone'
-    elif unit.electronic:
+    if unit.smartphone_id:
+        product = unit.smartphone
+        product_type = 'Smartphone'
+    elif unit.featurephone_id:
+        product = unit.featurephone
+        product_type = 'FeaturePhone'
+    elif unit.electronic_id:
         product = unit.electronic
         product_type = 'Electronic'
     
@@ -819,7 +1032,7 @@ def all_phone_units(request):
     units = Unit.objects.filter(
         phone__company=company,
         phone__is_active=True
-    ).select_related('phone', 'branch').order_by('-created_at')
+    ).select_related('smartphone', 'featurephone', 'branch').order_by('-created_at')
     
     if not is_viewing_company:
         if is_agent(request.user):
@@ -854,7 +1067,7 @@ def all_phone_units(request):
     context = {
         'units': units,
         'branches': branches,       # 👈 Added
-        'unit_type': 'Phone',
+        'unit_type': 'Smartphone',
         'unit_label': 'IMEI',
         'total_units': total_units,
         'available_units': available_units,
@@ -862,7 +1075,7 @@ def all_phone_units(request):
         'reserved_units': reserved_units,
         'repair_units': repair_units,
         'is_agent': is_agent(request.user) and not is_viewing_company,
-        'page_title': 'Phone Units (IMEI)',
+        'page_title': 'Smartphone Units (IMEI)',
         'page_subtitle': 'All IMEI numbers across all phone products',
     }
     return render(request, 'epa_shop/all_units.html', context)
@@ -954,10 +1167,13 @@ def unit_delete(request, product_code, identifier):
     
     product = None
     product_type = None
-    if unit.phone:
-        product = unit.phone
-        product_type = 'Phone'
-    elif unit.electronic:
+    if unit.smartphone_id:
+        product = unit.smartphone
+        product_type = 'Smartphone'
+    elif unit.featurephone_id:
+        product = unit.featurephone
+        product_type = 'FeaturePhone'
+    elif unit.electronic_id:
         product = unit.electronic
         product_type = 'Electronic'
     
@@ -995,8 +1211,10 @@ def unit_delete(request, product_code, identifier):
         
         messages.success(request, f'Unit "{identifier_value}" removed successfully!')
         
-        if product_type_value == 'Phone':
-            return redirect('/epa_shop/units/phones/')
+        if product_type_value == 'Smartphone':
+            return redirect('/epa_shop/units/smartphones/')
+        elif product_type_value == 'FeaturePhone':
+            return redirect('/epa_shop/units/featurephones/')
         elif product_type_value == 'Electronic':
             return redirect('/epa_shop/units/electronics/')
         else:
@@ -1038,7 +1256,7 @@ def scanner_lookup(request):
     ).first()
     
     if unit:
-        product = unit.phone or unit.electronic
+        product = unit.smartphone or unit.featurephone or unit.electronic
         if product and product.company_id == company.id:
             # Branch Check
             if not is_viewing_company:
@@ -1050,7 +1268,11 @@ def scanner_lookup(request):
                     if unit.branch != request.user.branch:
                         return JsonResponse({'success': False, 'error': 'Unit is not in your branch.'}, status=403)
 
-            product_type = 'Phone' if unit.phone else 'Electronic'
+            product_type = (
+                'Smartphone' if unit.smartphone_id
+                else 'FeaturePhone' if unit.featurephone_id
+                else 'Electronic'
+            )
             sale_item = SaleItem.objects.filter(unit=unit).select_related('sale').first()
             
             return JsonResponse({
@@ -1067,7 +1289,11 @@ def scanner_lookup(request):
                 'product': {
                     'id': product.id,
                     'pk': product.id,
-                    'kind': 'phone' if unit.phone else 'electronic',
+                    'kind': (
+                        'smartphone' if unit.smartphone_id
+                        else 'featurephone' if unit.featurephone_id
+                        else 'electronic'
+                    ),
                     'product_code': product.product_code,
                     'name': product.display_name,
                     'brand': getattr(product, 'brand', ''),
@@ -1088,8 +1314,7 @@ def scanner_lookup(request):
     product_type = None
     
     # Try Barcode first
-    for model_cls, type_label in [(Phone, 'Phone'), (Electronic, 'Electronic'), (Accessory, 'Accessory')]:
-        if hasattr(model_cls, 'barcode'):
+    for model_cls, type_label in [(Smartphone, 'Smartphone'), (FeaturePhone, 'FeaturePhone'), (Electronic, 'Electronic'), (Accessory, 'Accessory')]:
             obj = model_cls.objects.filter(company=company, barcode__iexact=query).first()
             if obj:
                 product = obj
@@ -1110,11 +1335,13 @@ def scanner_lookup(request):
                     return JsonResponse({'success': False, 'error': f'{product.name} is out of stock in your branch.'}, status=403)
             else:
                 # For phones/electronics, check if there are available units in the branch
-                if product_type == 'Phone':
-                    has_units = Unit.objects.filter(phone=product, branch=request.user.branch, status='available').exists()
-                else:
+                if product_type == 'Smartphone':
+                    has_units = Unit.objects.filter(smartphone=product, branch=request.user.branch, status='available').exists()
+                elif product_type == 'FeaturePhone':
+                    has_units = Unit.objects.filter(featurephone=product, branch=request.user.branch, status='available').exists()
+                else:  # Electronic
                     has_units = Unit.objects.filter(electronic=product, branch=request.user.branch, status='available').exists()
-                
+                    
                 if not has_units:
                     return JsonResponse({'success': False, 'error': f'{product.name} is out of stock in your branch.'}, status=403)
 
@@ -1150,6 +1377,7 @@ def scanner_lookup(request):
 LOW_STOCK_THRESHOLD = 2  # fallback when no BranchStock row exists
 
 
+
 @login_required
 def product_list(request):
     """List all products with proper data from database."""
@@ -1179,8 +1407,6 @@ def product_list(request):
 
     # ------------------------------------------------------------
     # Helper: resolve the minimum-stock level for a product
-    # Reads BranchStock.minimum_stock_level when available,
-    # otherwise falls back to LOW_STOCK_THRESHOLD (2).
     # ------------------------------------------------------------
     def _min_level_for(product, branch=None):
         ct = ContentType.objects.get_for_model(product)
@@ -1197,8 +1423,7 @@ def product_list(request):
         return LOW_STOCK_THRESHOLD
 
     # ------------------------------------------------------------
-    # Helper: classify stock into out/low flags using the
-    # product's real min level (not just the module constant).
+    # Helper: classify stock into out/low flags
     # ------------------------------------------------------------
     def _stock_flags(stock, product, branch=None):
         ct = ContentType.objects.get_for_model(product)
@@ -1218,16 +1443,21 @@ def product_list(request):
             'is_low_stock': 0 < stock <= min_level,
             'min_stock_level': min_level,
         }
+
     # ------------------------------------------------------------
     # Helper: get AVAILABLE stock for the selected branch
     # (or company-wide if no branch selected)
     # ------------------------------------------------------------
     def get_stock(product, product_type):
         if selected_branch:
-            if product_type in ('Phone', 'Electronic'):
-                if product_type == 'Phone':
+            if product_type in ('Smartphone', 'FeaturePhone', 'Electronic'):
+                if product_type == 'Smartphone':
                     return Unit.objects.filter(
-                        phone=product, branch=selected_branch, status='available'
+                        smartphone=product, branch=selected_branch, status='available'
+                    ).count()
+                if product_type == 'FeaturePhone':
+                    return Unit.objects.filter(
+                        featurephone=product, branch=selected_branch, status='available'
                     ).count()
                 return Unit.objects.filter(
                     electronic=product, branch=selected_branch, status='available'
@@ -1237,16 +1467,20 @@ def product_list(request):
             return stock_obj.quantity_in_stock if stock_obj else 0
 
         # No branch selected → company-wide
-        if product_type in ('Phone', 'Electronic'):
-            if product_type == 'Phone':
-                return Unit.objects.filter(phone=product, status='available').count()
+        if product_type in ('Smartphone', 'FeaturePhone', 'Electronic'):
+            if product_type == 'Smartphone':
+                return Unit.objects.filter(smartphone=product, status='available').count()
+            if product_type == 'FeaturePhone':
+                return Unit.objects.filter(featurephone=product, status='available').count()
             return Unit.objects.filter(electronic=product, status='available').count()
 
-        # Accessory — sum across all branches (consistent with per-branch path)
+        # Accessory — sum across all branches
         ct = ContentType.objects.get_for_model(product)
         agg = BranchStock.objects.filter(
             company=company, content_type=ct, object_id=product.id
-        ).aggregate(total=__import__('django.db.models', fromlist=['Sum']).Sum('quantity_in_stock'))
+        ).aggregate(
+            total=__import__('django.db.models', fromlist=['Sum']).Sum('quantity_in_stock')
+        )
         return agg['total'] or 0
 
     # ---------- Electronics ----------
@@ -1278,29 +1512,49 @@ def product_list(request):
             'created_at': item.created_at.isoformat() if item.created_at else None,
         })
 
-    # ---------- Phones ----------
-    for item in Phone.objects.filter(company=company):
-        stock = get_stock(item, 'Phone')
+    # ---------- Smartphones ----------
+    for item in Smartphone.objects.filter(company=company):
+        stock = get_stock(item, 'Smartphone')
         flags = _stock_flags(stock, item, branch=selected_branch)
-
-        phone_type = 'Smartphone'
-        if hasattr(item, 'phone_type'):
-            phone_type = 'Feature Phone' if item.phone_type == 'feature' else 'Smartphone'
-        else:
-            ram_empty = not item.ram or item.ram in ('N/A', '')
-            rom_empty = not item.storage_capacity or item.storage_capacity in ('N/A', '')
-            phone_type = 'Feature Phone' if (ram_empty and rom_empty) else 'Smartphone'
-
-        total_units = Unit.objects.filter(phone=item).count()
+        total_units = Unit.objects.filter(smartphone=item).count()
 
         all_products.append({
             'id': item.id,
             'pk': item.id,
-            'kind': 'phone',
+            'kind': 'smartphone',
             'product_code': item.product_code or '-',
-            'display_id': item.product_code or f"P{item.id}",
+            'display_id': item.product_code or f"SM{item.id}",
             'name': item.display_name,
-            'type': phone_type,
+            'type': 'Smartphone',
+            'brand': item.brand or '-',
+            'model': item.model or '-',
+            'specs': f"{item.ram} {item.storage_capacity}".strip() or '-',
+            'stock': stock,
+            'all_units': total_units,
+            'is_out_of_stock': flags['is_out_of_stock'],
+            'is_low_stock': flags['is_low_stock'],
+            'min_stock_level': flags['min_stock_level'],
+            'purchase_price': float(item.purchase_price),
+            'selling_price': float(item.selling_price),
+            'best_price': float(item.best_price) if item.best_price else 0,
+            'is_active': item.is_active,
+            'created_at': item.created_at.isoformat() if item.created_at else None,
+        })
+
+    # ---------- Feature Phones ----------
+    for item in FeaturePhone.objects.filter(company=company):
+        stock = get_stock(item, 'FeaturePhone')
+        flags = _stock_flags(stock, item, branch=selected_branch)
+        total_units = Unit.objects.filter(featurephone=item).count()
+
+        all_products.append({
+            'id': item.id,
+            'pk': item.id,
+            'kind': 'featurephone',
+            'product_code': item.product_code or '-',
+            'display_id': item.product_code or f"FP{item.id}",
+            'name': item.display_name,
+            'type': 'Feature Phone',
             'brand': item.brand or '-',
             'model': item.model or '-',
             'specs': f"{item.ram} {item.storage_capacity}".strip() or '-',
@@ -1352,13 +1606,18 @@ def product_list(request):
     # ============================================================
     total_products = len(all_products)
 
-    phone_ids = [p['id'] for p in all_products if p['type'] in ('Smartphone', 'Feature Phone')]
+    smartphone_ids = [p['id'] for p in all_products if p['type'] == 'Smartphone']
+    featurephone_ids = [p['id'] for p in all_products if p['type'] == 'Feature Phone']
     electronic_ids = [p['id'] for p in all_products if p['type'] == 'Electronic']
 
     total_unit_items = 0
-    if phone_ids:
+    if smartphone_ids:
         total_unit_items += Unit.objects.filter(
-            phone_id__in=phone_ids, status='available'
+            smartphone_id__in=smartphone_ids, status='available'
+        ).count()
+    if featurephone_ids:
+        total_unit_items += Unit.objects.filter(
+            featurephone_id__in=featurephone_ids, status='available'
         ).count()
     if electronic_ids:
         total_unit_items += Unit.objects.filter(
@@ -1402,6 +1661,7 @@ def product_list(request):
     }
     return render(request, 'epa_shop/products.html', context)
 
+
 @login_required
 @require_POST
 def update_product_prices(request, product_code):
@@ -1433,6 +1693,7 @@ def update_product_prices(request, product_code):
     except Exception as e:
         return JsonResponse({'success': False, 'error': str(e)})
 
+
 # ============================================
 # PRODUCT DETAIL
 # ============================================
@@ -1461,27 +1722,27 @@ def product_detail(request, product_code):
             if not owner or getattr(product, 'owner', None) != owner:
                 messages.error(request, 'You do not have permission to view this product.')
                 return redirect('/epa_shop/products/')
-        
-        # 👇 FIX: Allow cashiers and staff to view products in their branch
+
         elif request.user.role in ('company_cashier', 'company_staff', 'stock_controller', 'customer_care'):
             user_branch = get_user_branch(request.user)
             if user_branch:
-                # Check if product has units in this branch (for phones/electronics)
                 has_stock_in_branch = False
-                if product_type == 'Phone':
-                    has_stock_in_branch = Unit.objects.filter(phone=product, branch=user_branch).exists()
+                if product_type == 'Smartphone':
+                    has_stock_in_branch = Unit.objects.filter(
+                        smartphone=product, branch=user_branch
+                    ).exists()
+                elif product_type == 'FeaturePhone':
+                    has_stock_in_branch = Unit.objects.filter(
+                        featurephone=product, branch=user_branch
+                    ).exists()
                 elif product_type == 'Electronic':
-                    has_stock_in_branch = Unit.objects.filter(electronic=product, branch=user_branch).exists()
+                    has_stock_in_branch = Unit.objects.filter(
+                        electronic=product, branch=user_branch
+                    ).exists()
                 else:
-                    # For accessories
+                    # Accessory
                     has_stock_in_branch = product.branch_stocks.filter(branch=user_branch).exists()
-                
-                # If the product exists in their branch OR has stock somewhere, allow view
-                # (This prevents cashiers from seeing 404s for products that are out of stock but part of their catalog)
-                if not has_stock_in_branch and product.total_quantity_in_stock > 0:
-                    # Actually, let's be lenient. If it's in the product list, they should see details.
-                    pass 
-                    
+
     # ── 1. Determine the selected branch ──────────────────────────
     all_branches_qs = Branch.objects.filter(company=company, is_active=True)
     branch_id = request.GET.get('branch')
@@ -1495,11 +1756,19 @@ def product_detail(request, product_code):
     units = Unit.objects.none()
     total_units = available_count = reserved_count = repair_count = sold_count = 0
 
-    if selected_branch and product_type in ('Phone', 'Electronic'):
-        if product_type == 'Phone':
-            units = Unit.objects.filter(phone=product, branch=selected_branch).order_by('-created_at')
-        else:
-            units = Unit.objects.filter(electronic=product, branch=selected_branch).order_by('-created_at')
+    if selected_branch and product_type in ('Smartphone', 'FeaturePhone', 'Electronic'):
+        if product_type == 'Smartphone':
+            units = Unit.objects.filter(
+                smartphone=product, branch=selected_branch
+            ).order_by('-created_at')
+        elif product_type == 'FeaturePhone':
+            units = Unit.objects.filter(
+                featurephone=product, branch=selected_branch
+            ).order_by('-created_at')
+        else:  # Electronic
+            units = Unit.objects.filter(
+                electronic=product, branch=selected_branch
+            ).order_by('-created_at')
 
         if is_agent(request.user) and not is_viewing_company:
             owner = Owner.objects.filter(company=company, phone=request.user.phone).first()
@@ -1511,7 +1780,6 @@ def product_detail(request, product_code):
         repair_count    = units.filter(status='repair').count()
         sold_count      = units.filter(status='sold').count()
 
-        # Attach sale info (batched to avoid N+1)
         sale_map = {
             si.unit_id: si.sale
             for si in SaleItem.objects.filter(unit__in=units).select_related('sale')
@@ -1535,10 +1803,18 @@ def product_detail(request, product_code):
     actual_total_stock = 0
 
     for branch in branches:
-        if product_type == 'Phone':
-            live_count = Unit.objects.filter(phone=product, branch=branch, status='available').count()
+        if product_type == 'Smartphone':
+            live_count = Unit.objects.filter(
+                smartphone=product, branch=branch, status='available'
+            ).count()
+        elif product_type == 'FeaturePhone':
+            live_count = Unit.objects.filter(
+                featurephone=product, branch=branch, status='available'
+            ).count()
         elif product_type == 'Electronic':
-            live_count = Unit.objects.filter(electronic=product, branch=branch, status='available').count()
+            live_count = Unit.objects.filter(
+                electronic=product, branch=branch, status='available'
+            ).count()
         else:
             stock_obj = product.stock_at(branch)
             live_count = stock_obj.quantity_in_stock if stock_obj else 0
@@ -1565,8 +1841,6 @@ def product_detail(request, product_code):
                 break
 
     # ── 4. Discontinue guard ──────────────────────────────────────
-    # live_stock = company-wide available count (across ALL branches),
-    # because "discontinue" means the product is retired everywhere.
     live_stock = actual_total_stock
 
     can_discontinue = (
@@ -1580,24 +1854,24 @@ def product_detail(request, product_code):
         )
     )
 
-    # ── 5. Replacement-product suggestions (only when discontinue is possible) ──
+    # ── 5. Replacement-product suggestions ──────────────────────
     active_products_for_replacement = []
     if can_discontinue:
         candidate_models = (
-            ('Phone', Phone),
+            ('Smartphone', Smartphone),
+            ('FeaturePhone', FeaturePhone),
             ('Electronic', Electronic),
             ('Accessory', Accessory),
         )
         for model_name, model in candidate_models:
             qs = model.objects.filter(company=company, is_active=True)
-            # Never suggest the product being discontinued (only same-table match)
             if model_name == product_type:
                 qs = qs.exclude(pk=product.pk)
             active_products_for_replacement.extend(
                 qs.only('id', 'name', 'product_code')
             )
 
-    # ── 6. Existing discontinuation record (for "already discontinued" UI) ──
+    # ── 6. Existing discontinuation record ────────────────────────
     discontinued_record = None
     if not product.is_active:
         discontinued_record = (
@@ -1637,7 +1911,6 @@ def product_detail(request, product_code):
     return render(request, 'epa_shop/product_detail.html', context)
 
 
-
 # ============================================
 # PRODUCT CREATE
 # ============================================
@@ -1655,7 +1928,6 @@ def product_create(request):
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
 
-    # Only super admin, company admin, and stock controllers can create products
     if not is_admin_or_manager(request.user) and not is_viewing_company:
         messages.error(
             request,
@@ -1663,7 +1935,6 @@ def product_create(request):
         )
         return redirect('/epa_shop/products/')
 
-    # Filter branches
     branches = Branch.objects.filter(company=company, is_active=True)
     if not is_viewing_company and not request.user.is_super_admin and not request.user.is_company_admin:
         user_branch = get_user_branch(request.user)
@@ -1740,14 +2011,15 @@ def product_create(request):
             except (ValueError, TypeError):
                 quantity = 0
 
-            # --- Determine whether stock/units are being added ---
             adding_units = category_type in ('smartphone', 'feature_phone', 'electronics') and len(units) > 0
             adding_accessory_stock = category_type == 'accessory' and quantity > 0
             needs_branch = adding_units or adding_accessory_stock
 
             # --- Upload to Cloudinary ---
-            if category_type in ('smartphone', 'feature_phone'):
-                _folder_root = 'epa_shop/phones'
+            if category_type == 'smartphone':
+                _folder_root = 'epa_shop/smartphones'
+            elif category_type == 'feature_phone':
+                _folder_root = 'epa_shop/featurephones'
             elif category_type == 'electronics':
                 _folder_root = 'epa_shop/electronics'
             elif category_type == 'accessory':
@@ -1789,48 +2061,36 @@ def product_create(request):
             if not category_type:
                 return _render_form_with_error(
                     'Please select a category.',
-                    category_val=category_type,
-                    units_list=units,
-                    units_json_val=units_json,
+                    category_val=category_type, units_list=units, units_json_val=units_json,
                 )
 
             if not brand:
                 return _render_form_with_error(
                     'Brand is required.',
-                    category_val=category_type,
-                    units_list=units,
-                    units_json_val=units_json,
+                    category_val=category_type, units_list=units, units_json_val=units_json,
                 )
 
             if not model:
                 return _render_form_with_error(
                     'Model is required.',
-                    category_val=category_type,
-                    units_list=units,
-                    units_json_val=units_json,
+                    category_val=category_type, units_list=units, units_json_val=units_json,
                 )
 
-            # Branch is ONLY required when adding stock/units
             branch = None
             if needs_branch:
                 if not branch_id:
                     return _render_form_with_error(
                         'Please select a branch because you are adding stock/units.',
-                        category_val=category_type,
-                        units_list=units,
-                        units_json_val=units_json,
+                        category_val=category_type, units_list=units, units_json_val=units_json,
                     )
                 try:
                     branch = Branch.objects.get(id=branch_id, company=company, is_active=True)
                 except Branch.DoesNotExist:
                     return _render_form_with_error(
                         'Selected branch is invalid or inactive.',
-                        category_val=category_type,
-                        units_list=units,
-                        units_json_val=units_json,
+                        category_val=category_type, units_list=units, units_json_val=units_json,
                     )
             else:
-                # Optional branch: if provided, validate it; otherwise None
                 if branch_id:
                     try:
                         branch = Branch.objects.get(id=branch_id, company=company, is_active=True)
@@ -1840,17 +2100,13 @@ def product_create(request):
             if purchase_price <= 0:
                 return _render_form_with_error(
                     'Buying price must be greater than 0.',
-                    category_val=category_type,
-                    units_list=units,
-                    units_json_val=units_json,
+                    category_val=category_type, units_list=units, units_json_val=units_json,
                 )
 
             if selling_price <= 0:
                 return _render_form_with_error(
                     'Selling price must be greater than 0.',
-                    category_val=category_type,
-                    units_list=units,
-                    units_json_val=units_json,
+                    category_val=category_type, units_list=units, units_json_val=units_json,
                 )
 
             # Category-specific validations
@@ -1889,73 +2145,83 @@ def product_create(request):
                         'Accessory type is required.',
                         category_val=category_type, units_list=units, units_json_val=units_json,
                     )
-                # NOTE: quantity <= 0 is now ALLOWED (stock can be added later)
 
             # ------------------------------------------------------------
-            # Check for existing product (duplicate detection)
+            # Duplicate detection
             # ------------------------------------------------------------
             existing_product = None
             existing_product_type = None
 
-            if category_type in ['smartphone', 'feature_phone']:
-                existing_phones = Phone.objects.filter(
+            if category_type == 'smartphone':
+                existing = Smartphone.objects.filter(
                     company=company, brand__iexact=brand, model__iexact=model,
                     ram=ram, storage_capacity=rom, is_active=True
-                )
-                if existing_phones.exists():
-                    existing_product = existing_phones.first()
-                    existing_product_type = 'Phone'
+                ).first()
+                if existing:
+                    existing_product = existing
+                    existing_product_type = 'Smartphone'
+
+            elif category_type == 'feature_phone':
+                existing = FeaturePhone.objects.filter(
+                    company=company, brand__iexact=brand, model__iexact=model,
+                    is_active=True
+                ).first()
+                if existing:
+                    existing_product = existing
+                    existing_product_type = 'FeaturePhone'
 
             elif category_type == 'electronics':
-                existing_electronics = Electronic.objects.filter(
+                existing = Electronic.objects.filter(
                     company=company, brand__iexact=brand, model_number__iexact=model,
                     ram=ram, storage=storage, processor=processor, is_active=True
-                )
-                if existing_electronics.exists():
-                    existing_product = existing_electronics.first()
+                ).first()
+                if existing:
+                    existing_product = existing
                     existing_product_type = 'Electronic'
 
             elif category_type == 'accessory':
-                existing_accessories = Accessory.objects.filter(
+                existing = Accessory.objects.filter(
                     company=company, brand__iexact=brand, model__iexact=model,
                     accessory_type=accessory_type, is_active=True
-                )
-                if existing_accessories.exists():
-                    existing_product = existing_accessories.first()
+                ).first()
+                if existing:
+                    existing_product = existing
                     existing_product_type = 'Accessory'
 
-            # If existing, add stock to this specific branch via services
+            # If existing, add stock to this branch
             if existing_product and existing_product_type:
                 from apps.epa_shop.services.stock import receive_stock
 
                 added_count = 0
                 skipped_count = 0
 
-                if existing_product_type in ['Phone', 'Electronic']:
+                if existing_product_type in ['Smartphone', 'FeaturePhone', 'Electronic']:
                     if units:
-                        # Units require a branch
                         if not branch:
                             return _render_form_with_error(
                                 'Please select a branch because you are adding units.',
-                                category_val=category_type,
-                                units_list=units,
-                                units_json_val=units_json,
+                                category_val=category_type, units_list=units, units_json_val=units_json,
                             )
                         for unit_data in units:
                             identifier = unit_data.get('identifier', '').strip()
                             status = unit_data.get('status', 'available')
                             if not identifier:
                                 continue
-                            if Unit.objects.filter(identifier=identifier).exists():
+                            if Unit.objects.filter(identifier=identifier, unit_type='imei').exists():
                                 skipped_count += 1
                                 continue
 
-                            if existing_product_type == 'Phone':
+                            if existing_product_type == 'Smartphone':
                                 Unit.objects.create(
-                                    phone=existing_product, identifier=identifier,
+                                    smartphone=existing_product, identifier=identifier,
                                     unit_type='imei', status=status, branch=branch
                                 )
-                            else:
+                            elif existing_product_type == 'FeaturePhone':
+                                Unit.objects.create(
+                                    featurephone=existing_product, identifier=identifier,
+                                    unit_type='imei', status=status, branch=branch
+                                )
+                            else:  # Electronic
                                 Unit.objects.create(
                                     electronic=existing_product, identifier=identifier,
                                     unit_type='serial', status=status, branch=branch
@@ -1973,9 +2239,7 @@ def product_create(request):
                         if not branch:
                             return _render_form_with_error(
                                 'Please select a branch because you are adding stock.',
-                                category_val=category_type,
-                                units_list=units,
-                                units_json_val=units_json,
+                                category_val=category_type, units_list=units, units_json_val=units_json,
                             )
                         receive_stock(
                             existing_product, branch, quantity, request.user,
@@ -2041,57 +2305,71 @@ def product_create(request):
 
             from apps.epa_shop.services.stock import receive_stock
 
-            if category_type in ['smartphone', 'feature_phone']:
-                if category_type == 'feature_phone':
-                    ram_value = ram or 'N/A'
-                    rom_value = rom or 'N/A'
-                    phone_type_value = 'feature'
-                    network_type_value = network_type if network_type else None
-                    memory_card_value = memory_card
-                    features_value = features if features else None
-                else:
-                    ram_value = ram
-                    rom_value = rom
-                    phone_type_value = 'smartphone'
-                    network_type_value = None
-                    memory_card_value = 'no'
-                    features_value = None
-
-                product = Phone.objects.create(
+            if category_type == 'smartphone':
+                product = Smartphone.objects.create(
                     company=company, category=category,
-                    name=name, brand=brand, model=model, imei=None,
-                    barcode=barcode,
-                    color=color or '', storage_capacity=rom_value, ram=ram_value,
+                    name=name, brand=brand, model=model, imei=None, barcode=barcode,
+                    color=color or '', storage_capacity=rom, ram=ram,
                     screen_size=screen_size or '', battery_capacity=battery_capacity or '',
                     condition=condition, purchase_price=purchase_price,
                     selling_price=selling_price, best_price=best_price,
                     image=image_public_id, owner=owner,
-                    phone_type=phone_type_value, network_type=network_type_value,
-                    memory_card=memory_card_value, features=features_value
+                    network_type=network_type or None,
+                    memory_card=memory_card,
+                    features=features or None,
                 )
 
-                # Only create units if provided (branch is guaranteed if units exist)
                 if units:
                     for unit_data in units:
                         Unit.objects.create(
-                            phone=product, identifier=unit_data['identifier'],
+                            smartphone=product, identifier=unit_data['identifier'],
                             unit_type='imei', status=unit_data.get('status', 'available'),
                             owner=owner, branch=branch
                         )
                     receive_stock(product, branch, len(units), request.user, notes="Initial Stock")
 
-                product_type_label = "Feature Phone" if category_type == 'feature_phone' else "Smartphone"
                 branch_text = f" in {branch.name}" if branch else " (company-wide, no stock yet)"
                 messages.success(
                     request,
-                    f'✅ New {product_type_label} "{product.name}" created{branch_text}! Code: {product.product_code}'
+                    f'✅ New Smartphone "{product.name}" created{branch_text}! Code: {product.product_code}'
+                )
+
+            elif category_type == 'feature_phone':
+                product = FeaturePhone.objects.create(
+                    company=company, category=category,
+                    name=name, brand=brand, model=model, imei=None, barcode=barcode,
+                    color=color or '',
+                    storage_capacity=rom or 'N/A',
+                    ram=ram or 'N/A',
+                    screen_size=screen_size or '', battery_capacity=battery_capacity or '',
+                    condition=condition, purchase_price=purchase_price,
+                    selling_price=selling_price, best_price=best_price,
+                    image=image_public_id, owner=owner,
+                    network_type=network_type or None,
+                    features=features or None,
+                )
+
+                if units:
+                    for unit_data in units:
+                        Unit.objects.create(
+                            featurephone=product, identifier=unit_data['identifier'],
+                            unit_type='imei', status=unit_data.get('status', 'available'),
+                            owner=owner, branch=branch
+                        )
+                    receive_stock(product, branch, len(units), request.user, notes="Initial Stock")
+
+                branch_text = f" in {branch.name}" if branch else " (company-wide, no stock yet)"
+                messages.success(
+                    request,
+                    f'✅ New Feature Phone "{product.name}" created{branch_text}! Code: {product.product_code}'
                 )
 
             elif category_type == 'electronics':
                 product = Electronic.objects.create(
                     company=company, category=category,
                     name=name, brand=brand, model_number=model, serial_number=None,
-                    barcode=barcode, device_type=device_type, processor=processor, ram=ram, storage=storage,
+                    barcode=barcode, device_type=device_type, processor=processor,
+                    ram=ram, storage=storage,
                     screen_size=screen_size or '', color=color or '',
                     purchase_price=purchase_price, selling_price=selling_price,
                     best_price=best_price, image=image_public_id, owner=owner
@@ -2133,9 +2411,7 @@ def product_create(request):
             else:
                 return _render_form_with_error(
                     f'Unknown category: {category_type}',
-                    category_val=category_type,
-                    units_list=units,
-                    units_json_val=units_json,
+                    category_val=category_type, units_list=units, units_json_val=units_json,
                 )
 
             return redirect('/epa_shop/products/')
@@ -2235,50 +2511,100 @@ def bulk_import_products(request):
                     name = f"{brand} {model} {specs_str}".strip()
 
                     try:
-                        if category in ['smartphone', 'feature_phone']:
-                            if Phone.objects.filter(company=company, brand__iexact=brand, model__iexact=model, ram__iexact=ram, storage_capacity__iexact=storage).exists():
-                                errors.append(f"Row {row_idx}: Phone '{name}' already exists.")
+                        if category == 'smartphone':
+                            if Smartphone.objects.filter(
+                                company=company, brand__iexact=brand, model__iexact=model,
+                                ram__iexact=ram, storage_capacity__iexact=storage
+                            ).exists():
+                                errors.append(f"Row {row_idx}: Smartphone '{name}' already exists.")
                                 continue
 
-                            cat_obj, _ = Category.objects.get_or_create(company=company, name='Phones', defaults={'category_type': 'phones'})
+                            cat_obj, _ = Category.objects.get_or_create(
+                                company=company, name='Phones',
+                                defaults={'category_type': 'phones'}
+                            )
 
-                            Phone.objects.create(
-                                company=company, category=cat_obj, name=name, brand=brand, model=model,
-                                purchase_price=Decimal(str(purchase_price)), selling_price=Decimal(str(selling_price)),
-                                best_price=Decimal(str(best_price)), ram=ram, storage_capacity=storage,
+                            Smartphone.objects.create(
+                                company=company, category=cat_obj, name=name,
+                                brand=brand, model=model,
+                                purchase_price=Decimal(str(purchase_price)),
+                                selling_price=Decimal(str(selling_price)),
+                                best_price=Decimal(str(best_price)),
+                                ram=ram, storage_capacity=storage,
+                                color=color, condition='new'
+                            )
+                            created_count += 1
+
+                        elif category == 'feature_phone':
+                            if FeaturePhone.objects.filter(
+                                company=company, brand__iexact=brand, model__iexact=model
+                            ).exists():
+                                errors.append(f"Row {row_idx}: Feature Phone '{name}' already exists.")
+                                continue
+
+                            cat_obj, _ = Category.objects.get_or_create(
+                                company=company, name='Phones',
+                                defaults={'category_type': 'phones'}
+                            )
+
+                            FeaturePhone.objects.create(
+                                company=company, category=cat_obj, name=name,
+                                brand=brand, model=model,
+                                purchase_price=Decimal(str(purchase_price)),
+                                selling_price=Decimal(str(selling_price)),
+                                best_price=Decimal(str(best_price)),
+                                ram=ram or 'N/A', storage_capacity=storage or 'N/A',
                                 color=color, condition='new'
                             )
                             created_count += 1
 
                         elif category == 'electronics':
-                            if Electronic.objects.filter(company=company, brand__iexact=brand, model_number__iexact=model, ram__iexact=ram, storage__iexact=storage).exists():
+                            if Electronic.objects.filter(
+                                company=company, brand__iexact=brand, model_number__iexact=model,
+                                ram__iexact=ram, storage__iexact=storage
+                            ).exists():
                                 errors.append(f"Row {row_idx}: Electronic '{name}' already exists.")
                                 continue
 
-                            cat_obj, _ = Category.objects.get_or_create(company=company, name='Electronics', defaults={'category_type': 'electronics'})
+                            cat_obj, _ = Category.objects.get_or_create(
+                                company=company, name='Electronics',
+                                defaults={'category_type': 'electronics'}
+                            )
 
                             Electronic.objects.create(
-                                company=company, category=cat_obj, name=name, brand=brand, model_number=model,
-                                purchase_price=Decimal(str(purchase_price)), selling_price=Decimal(str(selling_price)),
-                                best_price=Decimal(str(best_price)), ram=ram, storage=storage, processor=processor,
+                                company=company, category=cat_obj, name=name,
+                                brand=brand, model_number=model,
+                                purchase_price=Decimal(str(purchase_price)),
+                                selling_price=Decimal(str(selling_price)),
+                                best_price=Decimal(str(best_price)),
+                                ram=ram, storage=storage, processor=processor,
                                 device_type='laptop'
                             )
                             created_count += 1
 
                         elif category == 'accessory':
-                            if Accessory.objects.filter(company=company, brand__iexact=brand, model__iexact=model).exists():
+                            if Accessory.objects.filter(
+                                company=company, brand__iexact=brand, model__iexact=model
+                            ).exists():
                                 errors.append(f"Row {row_idx}: Accessory '{name}' already exists.")
                                 continue
 
-                            cat_obj, _ = Category.objects.get_or_create(company=company, name='Accessories', defaults={'category_type': 'accessories'})
+                            cat_obj, _ = Category.objects.get_or_create(
+                                company=company, name='Accessories',
+                                defaults={'category_type': 'accessories'}
+                            )
 
                             Accessory.objects.create(
-                                company=company, category=cat_obj, name=name, brand=brand, model=model,
+                                company=company, category=cat_obj, name=name,
+                                brand=brand, model=model,
                                 accessory_type='phone accessory',
-                                purchase_price=Decimal(str(purchase_price)), selling_price=Decimal(str(selling_price)),
-                                best_price=Decimal(str(best_price)), compatible_phone_models=color
+                                purchase_price=Decimal(str(purchase_price)),
+                                selling_price=Decimal(str(selling_price)),
+                                best_price=Decimal(str(best_price)),
+                                compatible_phone_models=color
                             )
                             created_count += 1
+
                         else:
                             errors.append(f"Row {row_idx}: Unknown category '{category}'.")
 
@@ -2320,6 +2646,7 @@ def download_product_template(request):
         cell.fill = PatternFill(start_color="4F81BD", end_color="4F81BD", fill_type="solid")
 
     ws.append(['smartphone', 'Apple', 'iPhone 13', '8GB 256GB', 50000, 65000, 60000])
+    ws.append(['feature_phone', 'Nokia', '105', '4MB 4MB', 1500, 2000, 1800])
     ws.append(['electronics', 'HP', '15-dw', '16GB 512GB i7', 45000, 55000, 50000])
     ws.append(['accessory', 'Oraimo', 'Type-C', 'Black Braided', 500, 1000, 800])
 
@@ -2341,6 +2668,7 @@ def download_product_template(request):
     response['Content-Disposition'] = 'attachment; filename="products_template.xlsx"'
     wb.save(response)
     return response
+
 
 
 # ============================================
@@ -2373,6 +2701,27 @@ def product_edit(request, product_code):
         messages.error(request, f'Product with code "{product_code}" not found.')
         return redirect('/epa_shop/products/')
 
+    # ------------------------------------------------------------
+    # Guard: cannot switch between Smartphone and FeaturePhone
+    # in place (they live in different tables). Delete + recreate.
+    # ------------------------------------------------------------
+    if request.method == 'POST':
+        new_cat = (request.POST.get('category') or '').strip()
+        if product_type == 'Smartphone' and new_cat == 'feature_phone':
+            messages.error(
+                request,
+                'Cannot convert a Smartphone to a Feature Phone. '
+                'Delete the product and create a new one instead.'
+            )
+            return redirect(request.path)
+        if product_type == 'FeaturePhone' and new_cat == 'smartphone':
+            messages.error(
+                request,
+                'Cannot convert a Feature Phone to a Smartphone. '
+                'Delete the product and create a new one instead.'
+            )
+            return redirect(request.path)
+
     branches = Branch.objects.filter(company=company, is_active=True)
     if not is_viewing_company and not request.user.is_super_admin and not request.user.is_company_admin:
         user_branch = get_user_branch(request.user)
@@ -2397,21 +2746,28 @@ def product_edit(request, product_code):
         stock_record = product.stock_at(current_branch)
         current_quantity = stock_record.quantity_in_stock if stock_record else 0
 
-        if product_type == 'Phone':
-            units = Unit.objects.filter(phone=product, branch=current_branch).order_by('-created_at')
+        if product_type == 'Smartphone':
+            units = Unit.objects.filter(
+                smartphone=product, branch=current_branch
+            ).order_by('-created_at')
+        elif product_type == 'FeaturePhone':
+            units = Unit.objects.filter(
+                featurephone=product, branch=current_branch
+            ).order_by('-created_at')
         elif product_type == 'Electronic':
-            units = Unit.objects.filter(electronic=product, branch=current_branch).order_by('-created_at')
+            units = Unit.objects.filter(
+                electronic=product, branch=current_branch
+            ).order_by('-created_at')
 
-        units_json = json.dumps([{'identifier': u.identifier, 'status': u.status} for u in units])
+        units_json = json.dumps([
+            {'identifier': u.identifier, 'status': u.status} for u in units
+        ])
 
     # 3. Determine category_value based on product type
-    if product_type == 'Phone':
-        if hasattr(product, 'phone_type') and product.phone_type == 'feature':
-            category_value = 'feature_phone'
-        else:
-            ram_empty = not product.ram or product.ram in ('N/A', '')
-            rom_empty = not product.storage_capacity or product.storage_capacity in ('N/A', '')
-            category_value = 'feature_phone' if (ram_empty and rom_empty) else 'smartphone'
+    if product_type == 'Smartphone':
+        category_value = 'smartphone'
+    elif product_type == 'FeaturePhone':
+        category_value = 'feature_phone'
     elif product_type == 'Electronic':
         category_value = 'electronics'
     elif product_type == 'Accessory':
@@ -2446,7 +2802,8 @@ def product_edit(request, product_code):
             # --- Cloudinary Image Handling ---
             if image:
                 new_public_id = _upload_product_image_to_cloudinary(
-                    image, folder=f"epa/{product_type.lower()}s/{timezone.now().strftime('%Y/%m')}",
+                    image,
+                    folder=f"epa/{product_type.lower()}s/{timezone.now().strftime('%Y/%m')}",
                 )
                 if not new_public_id:
                     messages.error(request, 'Image upload failed. Keeping the previous image.')
@@ -2499,7 +2856,7 @@ def product_edit(request, product_code):
                 return redirect(request.path + (f'?branch={branch_id}' if branch_id else ''))
 
             if not name:
-                if product_type == 'Phone':
+                if product_type in ('Smartphone', 'FeaturePhone'):
                     name = f"{brand} {model} {rom} {ram}".strip()
                 elif product_type == 'Electronic':
                     name = f"{brand} {model} {ram} {storage}".strip()
@@ -2519,7 +2876,7 @@ def product_edit(request, product_code):
             if hasattr(product, 'barcode'):
                 product.barcode = barcode
 
-            if product_type == 'Phone':
+            if product_type == 'Smartphone':
                 product.model = model
                 product.ram = ram or ''
                 product.storage_capacity = rom or ''
@@ -2527,17 +2884,22 @@ def product_edit(request, product_code):
                 product.color = color or ''
                 product.battery_capacity = battery_capacity or ''
                 product.condition = condition
+                product.network_type = network_type if network_type else None
+                product.memory_card = memory_card
+                product.features = features if features else None
+                product.save()
 
-                if category_type == 'feature_phone':
-                    product.phone_type = 'feature'
-                    product.network_type = network_type if network_type else None
-                    product.memory_card = memory_card
-                    product.features = features if features else None
-                else:
-                    product.phone_type = 'smartphone'
-                    product.network_type = None
-                    product.memory_card = 'no'
-                    product.features = None
+            elif product_type == 'FeaturePhone':
+                product.model = model
+                product.ram = ram or 'N/A'
+                product.storage_capacity = rom or 'N/A'
+                product.screen_size = screen_size or ''
+                product.color = color or ''
+                product.battery_capacity = battery_capacity or ''
+                product.condition = condition
+                product.network_type = network_type if network_type else None
+                product.features = features if features else None
+                # NOTE: FeaturePhone has no memory_card field
                 product.save()
 
             elif product_type == 'Electronic':
@@ -2563,12 +2925,10 @@ def product_edit(request, product_code):
             if post_branch_id:
                 target_branch = branches.filter(id=post_branch_id).first()
                 if not target_branch:
-                    # Allow any active branch in company even if user's branch filter excludes it
                     target_branch = Branch.objects.filter(
                         id=post_branch_id, company=company, is_active=True
                     ).first()
 
-            # Fallback to current_branch if no POST branch
             if not target_branch:
                 target_branch = current_branch
 
@@ -2584,15 +2944,25 @@ def product_edit(request, product_code):
             # --- Update Branch Specific Stock ---
             from apps.epa_shop.services.stock import adjust_stock
 
-            if product_type in ['Phone', 'Electronic']:
+            if product_type in ['Smartphone', 'FeaturePhone', 'Electronic']:
                 if target_branch:
-                    if product_type == 'Phone':
-                        existing_units = Unit.objects.filter(phone=product, branch=target_branch)
-                    else:
-                        existing_units = Unit.objects.filter(electronic=product, branch=target_branch)
+                    if product_type == 'Smartphone':
+                        existing_units = Unit.objects.filter(
+                            smartphone=product, branch=target_branch
+                        )
+                    elif product_type == 'FeaturePhone':
+                        existing_units = Unit.objects.filter(
+                            featurephone=product, branch=target_branch
+                        )
+                    else:  # Electronic
+                        existing_units = Unit.objects.filter(
+                            electronic=product, branch=target_branch
+                        )
 
                     existing_identifiers = set(existing_units.values_list('identifier', flat=True))
-                    new_identifiers = set([u.get('identifier') for u in new_units if u.get('identifier')])
+                    new_identifiers = set([
+                        u.get('identifier') for u in new_units if u.get('identifier')
+                    ])
 
                     # Delete removed units
                     units_to_delete = existing_identifiers - new_identifiers
@@ -2620,18 +2990,33 @@ def product_edit(request, product_code):
                             existing_unit.status = status
                             existing_unit.save()
                         else:
-                            # Check global uniqueness
-                            if Unit.objects.filter(identifier=identifier).exists():
+                            # Global uniqueness check for IMEI units (unit_type='imei').
+                            # For serials, duplicates across products are allowed.
+                            unit_type_value = (
+                                'imei' if product_type in ('Smartphone', 'FeaturePhone') else 'serial'
+                            )
+                            if unit_type_value == 'imei' and Unit.objects.filter(
+                                identifier=identifier, unit_type='imei'
+                            ).exists():
                                 continue
-                            if product_type == 'Phone':
+
+                            if product_type == 'Smartphone':
                                 Unit.objects.create(
-                                    phone=product, identifier=identifier, unit_type='imei',
-                                    status=status, owner=owner, branch=target_branch
+                                    smartphone=product, identifier=identifier,
+                                    unit_type=unit_type_value, status=status,
+                                    owner=owner, branch=target_branch
                                 )
-                            else:
+                            elif product_type == 'FeaturePhone':
                                 Unit.objects.create(
-                                    electronic=product, identifier=identifier, unit_type='serial',
-                                    status=status, owner=owner, branch=target_branch
+                                    featurephone=product, identifier=identifier,
+                                    unit_type=unit_type_value, status=status,
+                                    owner=owner, branch=target_branch
+                                )
+                            else:  # Electronic
+                                Unit.objects.create(
+                                    electronic=product, identifier=identifier,
+                                    unit_type=unit_type_value, status=status,
+                                    owner=owner, branch=target_branch
                                 )
                             added_count += 1
 
@@ -2641,14 +3026,12 @@ def product_edit(request, product_code):
                             movement_type='adjustment', notes="Added via Edit Form"
                         )
                 else:
-                    # No branch selected but units were submitted -> error
                     if new_units:
                         messages.error(request, 'Please select a branch for the units you are adding.')
                         return redirect(request.path + (f'?branch={branch_id}' if branch_id else ''))
 
             elif product_type == 'Accessory':
                 if target_branch:
-                    # Reload quantity for target_branch (in case it differs from current_branch)
                     stock_record = product.stock_at(target_branch)
                     branch_current_qty = stock_record.quantity_in_stock if stock_record else 0
                     diff = quantity - branch_current_qty
@@ -2691,68 +3074,14 @@ def product_edit(request, product_code):
             'network_type': getattr(product, 'network_type', ''),
             'features': getattr(product, 'features', ''),
             'memory_card': getattr(product, 'memory_card', 'no'),
-            'phone_type': getattr(product, 'phone_type', 'smartphone'),
+            'phone_type': (
+                'feature_phone' if product_type == 'FeaturePhone' else 'smartphone'
+            ),
         }
     }
     return render(request, 'epa_shop/product_form.html', context)
 
 
-# ============================================
-# PRODUCT DELETE
-# ============================================
-
-@login_required
-def product_delete(request, product_code):
-    """Delete a product using product code"""
-    company, is_viewing_company = get_active_company(request)
-    
-    if not company:
-        if request.user.role == 'super_admin':
-            return redirect('/api/support/select/')
-        messages.warning(request, 'You are not assigned to any company.')
-        return redirect('/dashboard/')
-    
-    if not is_admin_or_manager(request.user) and not is_viewing_company:
-        messages.error(request, 'You do not have permission to delete products. Only administrators and stock controllers can manage products.')
-        return redirect('/epa_shop/products/')
-    
-    product, product_type = get_product_by_code(company, product_code)
-    
-    if not product:
-        messages.error(request, f'Product with code "{product_code}" not found.')
-        return redirect('/epa_shop/products/')
-    
-    if not is_admin_or_manager(request.user) and not is_viewing_company:
-        user_branch = get_user_branch(request.user)
-        product_branch = product.branch if product else None
-        if user_branch and product_branch and product_branch.id != user_branch.id:
-            messages.error(request, 'You do not have permission to delete products from other branches.')
-            return redirect('/epa_shop/products/')
-    
-    if request.method == 'POST':
-        try:
-            product_name = product.name
-            
-            if product_type == 'Phone':
-                Unit.objects.filter(phone=product).delete()
-            elif product_type == 'Electronic':
-                Unit.objects.filter(electronic=product).delete()
-            
-            product.delete()
-            messages.success(request, f'Product "{product_name}" deleted successfully!')
-            return redirect('/epa_shop/products/')
-            
-        except Exception as e:
-            messages.error(request, f'Error deleting product: {str(e)}')
-            return redirect('/epa_shop/products/')
-    
-    context = {
-        'product': product,
-        'product_type': product_type,
-        'page_title': f'Delete {product.name}',
-        'page_subtitle': f'Code: {product.product_code}',
-    }
-    return render(request, 'epa_shop/product_delete_confirm.html', context)
 
 
 # ============================================
@@ -2779,7 +3108,8 @@ def product_image_add(request, product_code):
         return JsonResponse({'success': False, 'error': 'No image file provided.'}, status=400)
 
     folder_root = {
-        'Phone': 'epa_shop/phones',
+        'Smartphone': 'epa_shop/smartphones',
+        'Featurephone': 'epa_shop/featurephones',
         'Electronic': 'epa_shop/electronics',
         'Accessory': 'epa_shop/accessories',
     }.get(product_type, 'epa_shop/products')
@@ -2791,8 +3121,7 @@ def product_image_add(request, product_code):
     if not public_id:
         return JsonResponse({'success': False, 'error': 'Cloudinary upload failed.'}, status=500)
 
-    model_cls = {'Phone': Phone, 'Electronic': Electronic, 'Accessory': Accessory}[product_type]
-    ctype = ContentType.objects.get_for_model(model_cls)
+    model_cls = {'Smartphone': Smartphone, 'FeaturePhone': FeaturePhone, 'Electronic': Electronic, 'Accessory': Accessory}[product_type]
 
     # 🔥 CRITICAL FIX: Force this new image to the front
     next_order = 0
@@ -2846,7 +3175,7 @@ def product_image_delete(request, product_code, image_id):
     if not product:
         return JsonResponse({'success': False, 'error': 'Product not found.'}, status=404)
 
-    model_cls = {'Phone': Phone, 'Electronic': Electronic, 'Accessory': Accessory}[product_type]
+    model_cls = {'Smartphone': Smartphone, 'FeaturePhone': FeaturePhone, 'Electronic': Electronic, 'Accessory': Accessory}[product_type]
     ctype = ContentType.objects.get_for_model(model_cls)
 
     img = ProductImage.objects.filter(
@@ -2918,7 +3247,7 @@ def product_image_cover_delete(request, product_code):
     from apps.epa_shop.models import HomepageFeaturedProduct
     from django.contrib.contenttypes.models import ContentType
     
-    model_cls = {'Phone': Phone, 'Electronic': Electronic, 'Accessory': Accessory}[product_type]
+    model_cls = {'Smartphone': Smartphone, 'FeaturePhone': FeaturePhone, 'Electronic': Electronic, 'Accessory': Accessory}[product_type]
     ctype = ContentType.objects.get_for_model(model_cls)
     
     featured_items = HomepageFeaturedProduct.objects.filter(
@@ -2939,7 +3268,6 @@ def product_image_cover_delete(request, product_code):
             item.save(update_fields=['image'])
 
     return JsonResponse({'success': True, 'message': 'Cover image deleted.'})
-
 
 # ============================================
 # PRODUCT TRANSFER
@@ -2967,15 +3295,19 @@ def product_transfer(request, product_code):
 
     # ───────────────────────────────────────────────────────
     # Compute branch stock from Unit records
-    # (phones/electronics) or BranchStock (accessories)
+    # (smartphone/featurephone/electronics) or BranchStock (accessories)
     # ───────────────────────────────────────────────────────
     branches_with_stock = []
     all_branches = Branch.objects.filter(company=company, is_active=True)
 
     for b in all_branches:
-        if product_type == 'Phone':
+        if product_type == 'Smartphone':
             available_qty = Unit.objects.filter(
-                phone=product, branch=b, status='available'
+                smartphone=product, branch=b, status='available'
+            ).count()
+        elif product_type == 'FeaturePhone':
+            available_qty = Unit.objects.filter(
+                featurephone=product, branch=b, status='available'
             ).count()
         elif product_type == 'Electronic':
             available_qty = Unit.objects.filter(
@@ -2991,7 +3323,6 @@ def product_transfer(request, product_code):
                 'quantity': available_qty,
             })
 
-    # 👇 Compute total AFTER the list has been populated
     total_branch_stock = sum(item['quantity'] for item in branches_with_stock)
 
     if request.method == 'POST':
@@ -3030,7 +3361,7 @@ def product_transfer(request, product_code):
                     units_json = request.POST.get('selected_units', '[]')
                     try:
                         unit_identifiers = json.loads(units_json)
-                    except:
+                    except Exception:
                         unit_identifiers = []
 
                     if not unit_identifiers:
@@ -3039,9 +3370,14 @@ def product_transfer(request, product_code):
                         success_count = 0
                         for ident in unit_identifiers:
                             # Only query the correct FK field for this product type
-                            if product_type == 'Phone':
+                            if product_type == 'Smartphone':
                                 unit = Unit.objects.filter(
-                                    phone=product,
+                                    smartphone=product,
+                                    identifier=ident,
+                                ).first()
+                            elif product_type == 'FeaturePhone':
+                                unit = Unit.objects.filter(
+                                    featurephone=product,
                                     identifier=ident,
                                 ).first()
                             else:  # Electronic
@@ -3065,7 +3401,6 @@ def product_transfer(request, product_code):
                             success_count += 1
 
                         if success_count > 0:
-                            # Deduct from source and mark as in-transit
                             initiate_transfer(
                                 product=product, from_branch=from_branch, to_branch=to_branch,
                                 quantity=success_count, user=request.user, notes="Transferred via Product Actions"
@@ -3085,6 +3420,68 @@ def product_transfer(request, product_code):
         'page_subtitle': f'Code: {product.product_code}',
     }
     return render(request, 'epa_shop/product_transfer.html', context)
+
+
+# ============================================
+# PRODUCT DELETE
+# ============================================
+
+@login_required
+def product_delete(request, product_code):
+    """Delete a product using product code"""
+    company, is_viewing_company = get_active_company(request)
+
+    if not company:
+        if request.user.role == 'super_admin':
+            return redirect('/api/support/select/')
+        messages.warning(request, 'You are not assigned to any company.')
+        return redirect('/dashboard/')
+
+    if not is_admin_or_manager(request.user) and not is_viewing_company:
+        messages.error(request, 'You do not have permission to delete products. Only administrators and stock controllers can manage products.')
+        return redirect('/epa_shop/products/')
+
+    product, product_type = get_product_by_code(company, product_code)
+
+    if not product:
+        messages.error(request, f'Product with code "{product_code}" not found.')
+        return redirect('/epa_shop/products/')
+
+    if not is_admin_or_manager(request.user) and not is_viewing_company:
+        user_branch = get_user_branch(request.user)
+        product_branch = product.branch if product else None
+        if user_branch and product_branch and product_branch.id != user_branch.id:
+            messages.error(request, 'You do not have permission to delete products from other branches.')
+            return redirect('/epa_shop/products/')
+
+    if request.method == 'POST':
+        try:
+            product_name = product.name
+
+            if product_type == 'Smartphone':
+                Unit.objects.filter(smartphone=product).delete()
+            elif product_type == 'FeaturePhone':
+                Unit.objects.filter(featurephone=product).delete()
+            elif product_type == 'Electronic':
+                Unit.objects.filter(electronic=product).delete()
+
+            product.delete()
+            messages.success(request, f'Product "{product_name}" deleted successfully!')
+            return redirect('/epa_shop/products/')
+
+        except Exception as e:
+            messages.error(request, f'Error deleting product: {str(e)}')
+            return redirect('/epa_shop/products/')
+
+    context = {
+        'product': product,
+        'product_type': product_type,
+        'page_title': f'Delete {product.name}',
+        'page_subtitle': f'Code: {product.product_code}',
+    }
+    return render(request, 'epa_shop/product_delete_confirm.html', context)
+
+
 
     
 # ============================================
@@ -3114,17 +3511,23 @@ def product_search_units(request):
         status='available',
         identifier__icontains=query,
         branch_id=branch_id
-    ).select_related('phone', 'electronic', 'branch')
+    ).select_related('smartphone', 'featurephone', 'electronic', 'branch')
 
     if product_id:
-        units = units.filter(Q(phone_id=product_id) | Q(electronic_id=product_id))
+        units = units.filter(
+            Q(smartphone_id=product_id) |
+            Q(featurephone_id=product_id) |
+            Q(electronic_id=product_id)
+        )
 
     units = units.filter(
-        Q(phone__company=company) | Q(electronic__company=company)
+        Q(smartphone__company=company) |
+        Q(featurephone__company=company) |
+        Q(electronic__company=company)
     )
 
     for unit in units[:20]:
-        product = unit.phone or unit.electronic
+        product = unit.smartphone or unit.featurephone or unit.electronic
         if not product:
             continue
 
@@ -3134,6 +3537,8 @@ def product_search_units(request):
         })
 
     return JsonResponse({'units': results})
+
+
 
 
 
@@ -3168,7 +3573,7 @@ def stock_restock_scanner(request):
 
     if query:
         # ---------- 1. Exact match on barcode ----------
-        for model_cls in (Phone, Electronic, Accessory):
+        for model_cls in (Smartphone, FeaturePhone, Electronic, Accessory):
             if hasattr(model_cls, 'barcode'):
                 obj = model_cls.objects.filter(
                     company=company, barcode__iexact=query
@@ -3187,9 +3592,9 @@ def stock_restock_scanner(request):
         if direct_product:
             return redirect(f'/epa_shop/products/{direct_product.product_code}/restock/')
 
-        # ---------- 3. Fallback: fuzzy search on name / brand / model ----------
-        phone_qs = (
-            Phone.objects
+        # ---------- 3a. Smartphone fuzzy match ----------
+        smartphone_qs = (
+            Smartphone.objects
             .filter(company=company, is_active=True)
             .filter(
                 Q(name__icontains=query) |
@@ -3198,19 +3603,44 @@ def stock_restock_scanner(request):
                 Q(product_code__icontains=query)
             )[:15]
         )
-        for p in phone_qs:
+        for p in smartphone_qs:
             results.append({
                 'pk': p.pk,
-                'kind': 'phone',
+                'kind': 'smartphone',
                 'product_code': p.product_code,
                 'name': p.display_name,
                 'brand': p.brand,
                 'model': p.model,
-                'type_label': 'Smartphone' if getattr(p, 'phone_type', '') != 'feature' else 'Feature Phone',
+                'type_label': 'Smartphone',
                 'stock': p.total_quantity_in_stock,
-                'branch': p.branch.name if p.branch else '-',
+                'branch': '-',
             })
 
+        # ---------- 3b. FeaturePhone fuzzy match ----------
+        featurephone_qs = (
+            FeaturePhone.objects
+            .filter(company=company, is_active=True)
+            .filter(
+                Q(name__icontains=query) |
+                Q(brand__icontains=query) |
+                Q(model__icontains=query) |
+                Q(product_code__icontains=query)
+            )[:15]
+        )
+        for p in featurephone_qs:
+            results.append({
+                'pk': p.pk,
+                'kind': 'featurephone',
+                'product_code': p.product_code,
+                'name': p.display_name,
+                'brand': p.brand,
+                'model': p.model,
+                'type_label': 'Feature Phone',
+                'stock': p.total_quantity_in_stock,
+                'branch': '-',
+            })
+
+        # ---------- 3c. Electronic fuzzy match ----------
         elec_qs = (
             Electronic.objects
             .filter(company=company, is_active=True)
@@ -3231,9 +3661,10 @@ def stock_restock_scanner(request):
                 'model': p.model_number,
                 'type_label': 'Electronic',
                 'stock': p.total_quantity_in_stock,
-                'branch': p.branch.name if p.branch else '-',
+                'branch': '-',
             })
 
+        # ---------- 3d. Accessory fuzzy match ----------
         acc_qs = (
             Accessory.objects
             .filter(company=company, is_active=True)
@@ -3254,7 +3685,7 @@ def stock_restock_scanner(request):
                 'model': p.model,
                 'type_label': 'Accessory',
                 'stock': p.total_quantity_in_stock,
-                'branch': p.branch.name if p.branch else '-',
+                'branch': '-',
             })
 
     context = {
@@ -3284,9 +3715,9 @@ def stock_restock_suggestions(request):
 
     results = []
 
-    # 1. Phones
-    phones = (
-        Phone.objects
+    # 1a. Smartphones
+    smartphones = (
+        Smartphone.objects
         .filter(company=company, is_active=True)
         .filter(
             Q(name__icontains=query) |
@@ -3296,10 +3727,34 @@ def stock_restock_suggestions(request):
             Q(barcode__icontains=query)
         )[:5]
     )
-    for p in phones:
+    for p in smartphones:
         results.append({
-            'kind': 'phone',
-            'type_label': 'Smartphone' if getattr(p, 'phone_type', '') != 'feature' else 'Feature Phone',
+            'kind': 'smartphone',
+            'type_label': 'Smartphone',
+            'name': p.display_name,
+            'brand': p.brand,
+            'model': p.model or '',
+            'product_code': p.product_code,
+            'stock': p.total_quantity_in_stock,
+            'restock_url': f'/epa_shop/products/{p.product_code}/restock/'
+        })
+
+    # 1b. Feature Phones
+    featurephones = (
+        FeaturePhone.objects
+        .filter(company=company, is_active=True)
+        .filter(
+            Q(name__icontains=query) |
+            Q(brand__icontains=query) |
+            Q(model__icontains=query) |
+            Q(product_code__icontains=query) |
+            Q(barcode__icontains=query)
+        )[:5]
+    )
+    for p in featurephones:
+        results.append({
+            'kind': 'featurephone',
+            'type_label': 'Feature Phone',
             'name': p.display_name,
             'brand': p.brand,
             'model': p.model or '',
@@ -3362,16 +3817,18 @@ def stock_restock_suggestions(request):
     return JsonResponse({'results': results})
 
 
+
+
+
 # ============================================
 # PRODUCT RESTOCK
 # ============================================
-
 @login_required
 def product_restock(request, product_code):
     """Restock a product using product code"""
     from apps.epa_shop.services.stock import receive_stock
     from apps.companies.models import Branch
-    
+
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -3386,22 +3843,22 @@ def product_restock(request, product_code):
         return redirect('/epa_shop/products/')
 
     existing_units = []
-    if product_type in ['Phone', 'Electronic']:
-        if product_type == 'Phone':
-            existing_units = Unit.objects.filter(phone=product).order_by('-created_at')
-        else:
-            existing_units = Unit.objects.filter(electronic=product).order_by('-created_at')
+    if product_type == 'Smartphone':
+        existing_units = Unit.objects.filter(smartphone=product).order_by('-created_at')
+    elif product_type == 'FeaturePhone':
+        existing_units = Unit.objects.filter(featurephone=product).order_by('-created_at')
+    else:
+        existing_units = Unit.objects.filter(electronic=product).order_by('-created_at')
 
     if request.method == 'POST':
         try:
             # 1. Get Branch from the dropdown (or fallback)
             branch_id = request.POST.get('branch_id')
             branch = Branch.objects.filter(id=branch_id, company=company).first()
-            
+
             if not branch:
-                # Fallback: If user forgot to select, grab the first branch
                 branch = Branch.objects.filter(company=company, is_active=True).first()
-                
+
             if not branch:
                 messages.error(request, "No active branches found for this company. Cannot restock.")
                 return redirect(request.path)
@@ -3413,83 +3870,95 @@ def product_restock(request, product_code):
                     return Decimal(raw) if raw else None
                 except InvalidOperation:
                     return None
-                
+
             new_purchase = _parse_dec(request.POST.get('purchase_price'))
             new_selling = _parse_dec(request.POST.get('selling_price'))
             new_best = _parse_dec(request.POST.get('best_price'))
-            
+
             if request.POST.get('best_price_cleared') == '1':
                 product.best_price = None
             elif new_best is not None:
                 product.best_price = new_best
-            if new_purchase is not None: product.purchase_price = new_purchase
-            if new_selling is not None: product.selling_price = new_selling
+            if new_purchase is not None:
+                product.purchase_price = new_purchase
+            if new_selling is not None:
+                product.selling_price = new_selling
 
             added_count = 0
 
             # 3. Handle Phones/Electronics
-            if product_type in ['Phone', 'Electronic']:
-                # --- NEW BULK UPLOAD LOGIC START ---
-                identifiers_to_add = set() # Using a set to prevent duplicates in the upload itself
-                
+            if product_type in ['Smartphone', 'FeaturePhone', 'Electronic']:
+                identifiers_to_add = set()
+
                 # A. Check if a file was uploaded
                 excel_file = request.FILES.get('excel_file')
                 if excel_file:
                     file_name = excel_file.name.lower()
-                    
+
                     if file_name.endswith('.csv'):
-                        # Parse CSV
                         decoded_file = excel_file.read().decode('utf-8').splitlines()
                         reader = csv.reader(decoded_file)
                         for row in reader:
                             if row and row[0].strip():
                                 val = row[0].strip()
-                                # Skip headers if they exist
                                 if val.lower() not in ['imei', 'serial', 'identifier', 'imei/serial']:
                                     identifiers_to_add.add(val)
-                                    
+
                     elif file_name.endswith(('.xlsx', '.xls')):
-                        # Parse Excel
                         wb = openpyxl.load_workbook(excel_file, data_only=True)
                         sheet = wb.active
                         for row in sheet.iter_rows(values_only=True):
                             if row and row[0]:
                                 val = str(row[0]).strip()
-                                # Skip headers
                                 if val.lower() not in ['imei', 'serial', 'identifier', 'imei/serial']:
                                     identifiers_to_add.add(val)
                     else:
                         messages.warning(request, "Unsupported file format. Please upload .xlsx, .xls, or .csv")
 
-                # B. Check if manual input (textarea or single input) was provided
+                # B. Check if manual input was provided
                 units_json = request.POST.get('units', '[]')
-                try: 
+                try:
                     parsed_units = json.loads(units_json)
                     for u in parsed_units:
                         if u.get('identifier'):
                             identifiers_to_add.add(u['identifier'].strip())
                 except Exception:
                     pass
-                
+
                 # C. Save the combined identifiers to the database
                 for identifier in identifiers_to_add:
-                    if not identifier or Unit.objects.filter(identifier=identifier).exists(): 
+                    if not identifier:
                         continue
-                        
-                    if product_type == 'Phone':
-                        Unit.objects.create(phone=product, identifier=identifier, unit_type='imei', status='available', branch=branch)
-                    else:
-                        Unit.objects.create(electronic=product, identifier=identifier, unit_type='serial', status='available', branch=branch)
+
+                    if product_type == 'Smartphone':
+                        if Unit.objects.filter(identifier=identifier, unit_type='imei').exists():
+                            continue
+                        Unit.objects.create(
+                            smartphone=product, identifier=identifier,
+                            unit_type='imei', status='available', branch=branch
+                        )
+                    elif product_type == 'FeaturePhone':
+                        if Unit.objects.filter(identifier=identifier, unit_type='imei').exists():
+                            continue
+                        Unit.objects.create(
+                            featurephone=product, identifier=identifier,
+                            unit_type='imei', status='available', branch=branch
+                        )
+                    else:  # Electronic
+                        Unit.objects.create(
+                            electronic=product, identifier=identifier,
+                            unit_type='serial', status='available', branch=branch
+                        )
+
                     added_count += 1
-                # --- NEW BULK UPLOAD LOGIC END ---
 
             # 4. Handle Accessories
             elif product_type == 'Accessory':
-                try: 
+                try:
                     qty = int(float(request.POST.get('quantity', 0)))
-                except: 
+                except Exception:
                     qty = 0
-                    
+
                 if qty > 0:
                     added_count = qty
 
@@ -3499,16 +3968,16 @@ def product_restock(request, product_code):
                 messages.success(request, f'✅ Successfully added {added_count} unit(s) to {product.name} at {branch.name}.')
             else:
                 messages.warning(request, 'No valid quantity or units provided. Please paste IMEIs or upload a valid file.')
-                
+
             product.save()
             return redirect('epa_shop:epa-stock-restock-scanner')
 
         except Exception as e:
+    
             messages.error(request, f'Error restocking product: {str(e)}')
             import traceback
             traceback.print_exc()
 
-    # Pass branches to the template
     branches = Branch.objects.filter(company=company, is_active=True)
 
     context = {
@@ -3520,7 +3989,6 @@ def product_restock(request, product_code):
         'page_subtitle': f'Code: {product.product_code}',
     }
     return render(request, 'epa_shop/product_restock.html', context)
-
 
 # ============================================
 # PRODUCT UNIT
@@ -3564,29 +4032,55 @@ def product_units(request, product_code):
     reserved_count = 0
     repair_count = 0
     
-    if product_type == 'Phone':
-        # 👇 CHANGED: select_related('branch') instead of 'phone__branch'
-        units = Unit.objects.filter(phone=product).select_related('branch').order_by('-created_at')
-        
+    if product_type == 'Smartphone':
+        units = Unit.objects.filter(smartphone=product).select_related('branch').order_by('-created_at')
+
         if is_agent(request.user) and not is_viewing_company:
             owner = Owner.objects.filter(company=company, phone=request.user.phone).first()
             if owner:
                 units = units.filter(owner=owner).exclude(status='sold')
             else:
                 units = units.none()
-        
+
         unit_count = units.count()
-        
+
         for unit in units:
             sale_item = SaleItem.objects.filter(unit=unit).select_related('sale').first()
             unit.sale = sale_item.sale if sale_item else None
-            
+
             if unit.updated_at:
                 delta = timezone.now() - unit.updated_at
                 unit.days_since_update = delta.days
             else:
                 unit.days_since_update = 0
-            
+
+        available_count = units.filter(status='available').count()
+        sold_count = units.filter(status='sold').count()
+        reserved_count = units.filter(status='reserved').count()
+        repair_count = units.filter(status='repair').count()
+
+    elif product_type == 'FeaturePhone':
+        units = Unit.objects.filter(featurephone=product).select_related('branch').order_by('-created_at')
+
+        if is_agent(request.user) and not is_viewing_company:
+            owner = Owner.objects.filter(company=company, phone=request.user.phone).first()
+            if owner:
+                units = units.filter(owner=owner).exclude(status='sold')
+            else:
+                units = units.none()
+
+        unit_count = units.count()
+
+        for unit in units:
+            sale_item = SaleItem.objects.filter(unit=unit).select_related('sale').first()
+            unit.sale = sale_item.sale if sale_item else None
+
+            if unit.updated_at:
+                delta = timezone.now() - unit.updated_at
+                unit.days_since_update = delta.days
+            else:
+                unit.days_since_update = 0
+
         available_count = units.filter(status='available').count()
         sold_count = units.filter(status='sold').count()
         reserved_count = units.filter(status='reserved').count()
@@ -3765,17 +4259,29 @@ def product_export_excel(request):
             'Active' if item.is_active else 'Inactive'
         ])
 
-    # --- Fetch Phones ---
-    phones = Phone.objects.filter(company=company)
+    # --- Fetch Smartphones ---
+    smartphones = Smartphone.objects.filter(company=company)
     if not is_viewing_company:
-        phones = filter_by_user_access(phones, request.user, 'product')
-    for item in phones:
-        phone_type = 'Feature Phone' if getattr(item, 'phone_type', '') == 'feature' else 'Smartphone'
+        smartphones = filter_by_user_access(smartphones, request.user, 'product')
+    for item in smartphones:
         ws.append([
-            item.product_code, item.name, phone_type, item.brand, item.model,
+            item.product_code, item.name, 'Smartphone', item.brand, item.model,
             f"{item.ram} {item.storage_capacity}".strip(), item.total_quantity_in_stock,
-            get_buying_price(item),  # <--- Added here
-            float(item.selling_price), float(item.best_price) if item.best_price else 0, 
+            get_buying_price(item),
+            float(item.selling_price), float(item.best_price) if item.best_price else 0,
+            'Active' if item.is_active else 'Inactive'
+        ])
+
+    # --- Fetch Feature Phones ---
+    featurephones = FeaturePhone.objects.filter(company=company)
+    if not is_viewing_company:
+        featurephones = filter_by_user_access(featurephones, request.user, 'product')
+    for item in featurephones:
+        ws.append([
+            item.product_code, item.name, 'Feature Phone', item.brand, item.model,
+            f"{item.ram} {item.storage_capacity}".strip(), item.total_quantity_in_stock,
+            get_buying_price(item),
+            float(item.selling_price), float(item.best_price) if item.best_price else 0,
             'Active' if item.is_active else 'Inactive'
         ])
 
@@ -4009,22 +4515,26 @@ def labels_print_page(request):
             'model': item.model_number or '-',
         })
 
-    phones = Phone.objects.filter(company=company, is_active=True)
-    for item in phones:
-        phone_type = 'Smartphone'
-        if hasattr(item, 'phone_type'):
-            phone_type = 'Feature Phone' if item.phone_type == 'feature' else 'Smartphone'
-        else:
-            ram_empty = not item.ram or item.ram in ('N/A', '')
-            rom_empty = not item.storage_capacity or item.storage_capacity in ('N/A', '')
-            phone_type = 'Feature Phone' if (ram_empty and rom_empty) else 'Smartphone'
-
+    smartphones = Smartphone.objects.filter(company=company, is_active=True)
+    for item in smartphones:
         all_products.append({
             'pk': item.id,
-            'kind': 'phone',
+            'kind': 'smartphone',
             'product_code': item.product_code or '-',
             'name': item.display_name,
-            'type': phone_type,
+            'type': 'Smartphone',
+            'brand': item.brand or '-',
+            'model': item.model or '-',
+        })
+
+    featurephones = FeaturePhone.objects.filter(company=company, is_active=True)
+    for item in featurephones:
+        all_products.append({
+            'pk': item.id,
+            'kind': 'featurephone',
+            'product_code': item.product_code or '-',
+            'name': item.display_name,
+            'type': 'Feature Phone',
             'brand': item.brand or '-',
             'model': item.model or '-',
         })

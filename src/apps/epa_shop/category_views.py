@@ -1,7 +1,8 @@
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from .models import Category, Electronic, Phone, Accessory, Unit
+from django.db.models import Q
+from .models import Category, Electronic, FeaturePhone, Smartphone, Accessory, Unit
 from apps.companies.support_utils import get_active_company
 
 
@@ -20,7 +21,7 @@ def is_admin_or_manager(user):
 
 @login_required
 def category_list(request):
-    """List all categories"""
+    """List all categories with product counts per type."""
     company, is_viewing_company = get_active_company(request)
 
     if not company:
@@ -31,16 +32,34 @@ def category_list(request):
 
     categories = Category.objects.filter(company=company)
 
-    electronics_count = categories.filter(category_type='electronics').count()
-    phones_count = categories.filter(category_type='phones').count()
-    accessories_count = categories.filter(category_type='accessories').count()
+    # Count actual PRODUCTS under categories of each type
+    # (Include legacy 'phones' category type in smartphone/phone count if any remain)
+    smartphone_cats = categories.filter(category_type__in=['smartphone', 'phones'])
+    featurephone_cats = categories.filter(category_type='featurephone')
+    electronics_cats = categories.filter(category_type='electronics')
+    accessories_cats = categories.filter(category_type='accessories')
+
+    smartphones_count = Smartphone.objects.filter(
+        company=company, category__in=smartphone_cats, is_active=True
+    ).count()
+    featurephones_count = FeaturePhone.objects.filter(
+        company=company, category__in=featurephone_cats, is_active=True
+    ).count()
+    electronics_count = Electronic.objects.filter(
+        company=company, category__in=electronics_cats, is_active=True
+    ).count()
+    accessories_count = Accessory.objects.filter(
+        company=company, category__in=accessories_cats, is_active=True
+    ).count()
+
     active_count = categories.filter(is_active=True).count()
 
     context = {
         'categories': categories,
         'electronics_count': electronics_count,
-        'phones_count': phones_count,
-        'accessories_count': accessories_count,
+        'phones_count': smartphones_count,          # template shows "SMARTPHONES"
+        'featurephones_count': featurephones_count, # template shows "FEATURE PHONES"
+        'accessories_count': accessories_count,     # template shows "ACCESSORIES"
         'active_count': active_count,
         'page_title': 'Categories',
         'page_subtitle': 'Product categories',
@@ -59,8 +78,6 @@ def category_create(request):
         messages.warning(request, 'You are not assigned to any company.')
         return redirect('/dashboard/')
 
-    # Only admins / managers / stock controllers can create categories.
-    # Support mode bypasses this gate.
     if not is_admin_or_manager(request.user) and not is_viewing_company:
         messages.error(request, 'You do not have permission to create categories.')
         return redirect('epa-categories')
@@ -224,10 +241,12 @@ def category_products(request, pk):
     category = get_object_or_404(Category, pk=pk, company=company)
     products = []
 
-    if category.category_type == 'phones':
-        items = Phone.objects.filter(company=company, category=category, is_active=True)
-        for item in items:
-            stock = Unit.objects.filter(phone=item, status='available').count()
+    if category.category_type in ('phones', 'smartphone', 'featurephone'):
+        smartphones = Smartphone.objects.filter(
+            company=company, category=category, is_active=True
+        )
+        for item in smartphones:
+            stock = Unit.objects.filter(smartphone=item, status='available').count()
             products.append({
                 'id': item.id,
                 'name': item.display_name,
@@ -235,7 +254,25 @@ def category_products(request, pk):
                 'model': item.model,
                 'stock': stock,
                 'price': item.selling_price,
-                'type': 'Phone',
+                'type': 'Smartphone',
+                'product_code': item.product_code if item.product_code else f"P{item.id}",
+                'has_units': True,
+                'has_code': bool(item.product_code),
+            })
+
+        featurephones = FeaturePhone.objects.filter(
+            company=company, category=category, is_active=True
+        )
+        for item in featurephones:
+            stock = Unit.objects.filter(featurephone=item, status='available').count()
+            products.append({
+                'id': item.id,
+                'name': item.display_name,
+                'brand': item.brand,
+                'model': item.model,
+                'stock': stock,
+                'price': item.selling_price,
+                'type': 'Feature Phone',
                 'product_code': item.product_code if item.product_code else f"P{item.id}",
                 'has_units': True,
                 'has_code': bool(item.product_code),

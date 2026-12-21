@@ -115,7 +115,7 @@ class OrderItem(models.Model):
         ContentType, on_delete=models.CASCADE,
         limit_choices_to={
             'app_label': 'epa_shop',
-            'model__in': ['phone', 'electronic', 'accessory'],
+            'model__in': ['smartphone', 'featurephone', 'electronic', 'accessory'],
         },
     )
     object_id = models.PositiveIntegerField(db_index=True)

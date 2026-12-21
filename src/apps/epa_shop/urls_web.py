@@ -82,11 +82,12 @@ urlpatterns = [
 
 
 
-    path('units/', product_views.all_units_combined, name='epa-all-units'),
+    path('units/', product_views.all_units_combined, name='all-units'),
+    path('units/smartphones/', product_views.all_smartphone_units, name='all-smartphone-units'),
+    path('units/featurephones/', product_views.all_featurephone_units, name='all-featurephone-units'),
+    path('units/electronics/', product_views.all_electronic_units, name='all-electronic-units'),
     path('unit/<int:unit_id>/edit/', product_views.unit_edit, name='epa-unit-edit'),
     path('unit/<int:unit_id>/transfer/', product_views.unit_transfer, name='epa-unit-transfer'),
-    path('units/phones/', product_views.all_phone_units, name='epa-all-phone-units'),
-    path('units/electronics/', product_views.all_electronic_units, name='epa-all-electronic-units'),
 
 
 

@@ -504,11 +504,13 @@ class Membership(models.Model):
 
 
 class WebAuthnCredential(models.Model):
-    """One row per fingerprint/passkey a user has enrolled."""
     user = models.ForeignKey(
-        'accounts.User',
-        on_delete=models.CASCADE,
+        'accounts.User', on_delete=models.CASCADE,
         related_name='webauthn_credentials',
+    )
+    company = models.ForeignKey(
+        'companies.Company', on_delete=models.CASCADE,
+        null=True, blank=True, related_name='webauthn_credentials',
     )
     credential_id   = models.CharField(max_length=500, unique=True)
     public_key      = models.TextField()
@@ -522,6 +524,9 @@ class WebAuthnCredential(models.Model):
     class Meta:
         db_table = 'accounts_webauthn_credentials'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['company', 'user']),
+        ]
 
     def __str__(self):
         return f"{self.user.username} — {self.label} ({self.rp_id or 'old'}) ({self.credential_id[:12]}…)"

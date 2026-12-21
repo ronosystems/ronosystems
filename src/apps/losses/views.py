@@ -516,14 +516,14 @@ def api_product_lookup(request):
     if not company:
         return JsonResponse({'error': 'No company'}, status=400)
 
-    from apps.epa_shop.models import Phone, Electronic, Accessory
+    from apps.epa_shop.models import Smartphone, FeaturePhone, Electronic, Accessory
 
     q = request.GET.get('q', '').strip()
     exact = request.GET.get('name', '').strip()
 
     # Single lookup
     if exact:
-        for Model in (Phone, Electronic, Accessory):
+        for Model in (Smartphone, FeaturePhone, Electronic, Accessory):
             obj = Model.objects.filter(
                 company=company, name__iexact=exact, is_active=True
             ).first()
@@ -540,7 +540,7 @@ def api_product_lookup(request):
     # Search
     results = []
     if q:
-        for Model in (Phone, Electronic, Accessory):
+        for Model in (Smartphone, FeaturePhone, Electronic, Accessory):
             for obj in Model.objects.filter(
                 company=company, name__icontains=q, is_active=True
             )[:5]:

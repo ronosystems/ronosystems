@@ -3,9 +3,9 @@ from django.db.models import Sum
 from django.conf import settings
 import cloudinary
 import cloudinary.uploader
-from django.db.models import Q 
+from django.db.models import Q
 from .models import (
-    Phone, Electronic, Accessory, SaleItem,
+    Smartphone, FeaturePhone, Electronic, Accessory, SaleItem,
     HomepageFeaturedProduct, ProductImage,
 )
 from django.contrib import messages
@@ -26,7 +26,7 @@ def _cloudinary_configure():
 
 
 # ============================================
-# HOMEPAGE / STOREFRONT FETCHER 
+# HOMEPAGE / STOREFRONT FETCHER
 # ============================================
 def get_epa_products(company):
     if not company:
@@ -41,31 +41,28 @@ def get_epa_products(company):
                     product.display_price = item.custom_price
                 else:
                     product.display_price = product.selling_price
-                    
+
                 if item.section in ['discounted', 'flash_sale', 'amazing_deals']:
                     product.original_price = product.selling_price
-                
-                # 🚀 FIX: Explicitly reject the string "None"
+
                 img_url = None
                 raw_url = item.image_url if item.image else None
-                
+
                 if raw_url and raw_url != "None":
                     img_url = raw_url
                 else:
-                    # Fallback to gallery
                     gallery_img = ProductImage.objects.filter(
                         company=company,
                         content_type=item.content_type,
                         object_id=item.object_id,
                         is_active=True
                     ).order_by('-is_primary', 'display_order', 'id').first()
-                    
+
                     if gallery_img:
                         gal_url = gallery_img.image_url
                         if gal_url and gal_url != "None":
                             img_url = gal_url
-                            
-                    # Fallback to product image
+
                     if not img_url and getattr(product, 'image', None):
                         prod_url = product.image_url
                         if prod_url and prod_url != "None":
@@ -73,7 +70,7 @@ def get_epa_products(company):
 
                 product.override_image_url = img_url
                 product.model_type = item.content_type.model
-                
+
                 items.append(product)
         return items
 
@@ -92,14 +89,13 @@ def get_epa_products(company):
     ).select_related('content_type')
     flash_sales = build_list(flash_query)
 
-    # 🚀 NEW: Amazing Deals
     amazing_query = HomepageFeaturedProduct.objects.filter(
         company=company, section='amazing_deals', is_active=True
     ).select_related('content_type')
     amazing_deals = build_list(amazing_query)
 
     top_selling_data = SaleItem.objects.filter(sale__company=company).values('content_type', 'object_id').annotate(total_sold=Sum('quantity')).order_by('-total_sold')[:6]
-    
+
     top_selling = []
     for data in top_selling_data:
         try:
@@ -119,7 +115,7 @@ def get_epa_products(company):
     for item in banner_query:
         img_url = None
         raw_url = item.image_url if item.image else None
-        
+
         if raw_url and raw_url != "None":
             img_url = raw_url
         else:
@@ -129,12 +125,12 @@ def get_epa_products(company):
                 object_id=item.object_id,
                 is_active=True
             ).order_by('-is_primary', 'display_order', 'id').first()
-            
+
             if gallery_img:
                 gal_url = gallery_img.image_url
                 if gal_url and gal_url != "None":
                     img_url = gal_url
-                    
+
             if not img_url:
                 product = item.product
                 if product and getattr(product, 'image', None):
@@ -143,8 +139,8 @@ def get_epa_products(company):
                         img_url = prod_url
 
         if img_url:
-            product = item.product 
-            
+            product = item.product
+
             if product and hasattr(product, 'name'):
                 real_product_name = product.display_name
             else:
@@ -159,10 +155,10 @@ def get_epa_products(company):
 
             banner_items.append({
                 'image_url': img_url,
-                'product_name': real_product_name, 
-                'section': item.section, 
-                'display_price': display_price,   
-                'original_price': original_price, 
+                'product_name': real_product_name,
+                'section': item.section,
+                'display_price': display_price,
+                'original_price': original_price,
                 'product_url': f"/epa_shop/shop/product/{product.product_code}/" if product and getattr(product, 'product_code', None) else "#"
             })
 
@@ -170,7 +166,7 @@ def get_epa_products(company):
         'new_arrivals': new_arrivals,
         'discounted_products': discounted_products,
         'flash_sales': flash_sales,
-        'amazing_deals': amazing_deals,   # 👈 NEW
+        'amazing_deals': amazing_deals,
         'top_selling': top_selling,
         'banner_items': banner_items,
     }
@@ -178,9 +174,9 @@ def get_epa_products(company):
 
 def epa_storefront(request):
     """Public storefront: shows ALL products with search and cart count"""
-    
+
     company = getattr(request, 'current_company', None)
-    
+
     if not company:
         return render(request, 'epa_shop/storefront.html', {
             'error': 'No company specified. Please access this store via a valid company domain.'
@@ -189,12 +185,19 @@ def epa_storefront(request):
     # 1. Search logic
     search_query = request.GET.get('q', '').strip()
 
-    phones = Phone.objects.filter(company=company, is_active=True)
+    smartphones = Smartphone.objects.filter(company=company, is_active=True)
+    featurephones = FeaturePhone.objects.filter(company=company, is_active=True)
     electronics = Electronic.objects.filter(company=company, is_active=True)
     accessories = Accessory.objects.filter(company=company, is_active=True)
 
     if search_query:
-        phones = phones.filter(
+        smartphones = smartphones.filter(
+            Q(name__icontains=search_query) |
+            Q(brand__icontains=search_query) |
+            Q(model__icontains=search_query) |
+            Q(product_code__icontains=search_query)
+        )
+        featurephones = featurephones.filter(
             Q(name__icontains=search_query) |
             Q(brand__icontains=search_query) |
             Q(model__icontains=search_query) |
@@ -213,28 +216,38 @@ def epa_storefront(request):
             Q(product_code__icontains=search_query)
         )
 
-    all_products = list(phones) + list(electronics) + list(accessories)
+    all_products = (
+        list(smartphones) +
+        list(featurephones) +
+        list(electronics) +
+        list(accessories)
+    )
     all_products.sort(key=lambda p: p.name)
 
-    # 🚀 DYNAMIC IMAGE RESOLUTION
-    # Attach the first available gallery image (or fallback to product.image)
+    # DYNAMIC IMAGE RESOLUTION
     for p in all_products:
         img_url = None
-        
-        # 1. Check main product image (rejecting the string "None")
+
         raw_url = p.image_url if getattr(p, 'image', None) else None
         if raw_url and raw_url != "None":
             img_url = raw_url
         else:
-            # 2. Fallback to ProductImage gallery
-            ctype_model = 'phone' if isinstance(p, Phone) else 'electronic' if isinstance(p, Electronic) else 'accessory'
+            if isinstance(p, Smartphone):
+                ctype_model = 'smartphone'
+            elif isinstance(p, FeaturePhone):
+                ctype_model = 'featurephone'
+            elif isinstance(p, Electronic):
+                ctype_model = 'electronic'
+            else:
+                ctype_model = 'accessory'
+
             gallery_img = ProductImage.objects.filter(
                 company=company,
                 content_type__model=ctype_model,
                 object_id=p.id,
                 is_active=True
             ).order_by('-is_primary', 'display_order', 'id').first()
-            
+
             if gallery_img:
                 gal_url = gallery_img.image_url
                 if gal_url and gal_url != "None":
@@ -242,11 +255,11 @@ def epa_storefront(request):
 
         p.gallery_image_url = img_url
 
-    # 2. HESABU YA CART
+    # 2. CART COUNT
     cart = request.session.get('cart_orders_cart', {})
     cart_count = sum(item['quantity'] for item in cart.values())
 
-    # 3. Fetch homepage-featured sections
+    # 3. Homepage sections
     homepage_data = get_epa_products(company)
 
     context = {
@@ -258,7 +271,7 @@ def epa_storefront(request):
         'can_manage_images': can_manage_product_images(request.user),
         **homepage_data,
     }
-    
+
     return render(request, 'epa_shop/storefront.html', context)
 
 
@@ -272,10 +285,16 @@ def public_product_detail(request, product_code):
     product = None
     model_name = None
     try:
-        product = Phone.objects.get(company=company, product_code=product_code, is_active=True)
-        model_name = 'phone'
-    except Phone.DoesNotExist:
+        product = Smartphone.objects.get(company=company, product_code=product_code, is_active=True)
+        model_name = 'smartphone'
+    except Smartphone.DoesNotExist:
         pass
+    if not product:
+        try:
+            product = FeaturePhone.objects.get(company=company, product_code=product_code, is_active=True)
+            model_name = 'featurephone'
+        except FeaturePhone.DoesNotExist:
+            pass
     if not product:
         try:
             product = Electronic.objects.get(company=company, product_code=product_code, is_active=True)
@@ -315,7 +334,6 @@ def public_product_detail(request, product_code):
     # ------------------------------------------------------------------
     gallery = []
 
-    # 1. Fetch all images from the ProductImage table
     extra_images = ProductImage.objects.filter(
         company=company,
         content_type__model=model_name,
@@ -328,12 +346,11 @@ def public_product_detail(request, product_code):
         if not url:
             continue
         gallery.append({
-            'id': img.id,  
+            'id': img.id,
             'url': url,
             'alt': img.alt_text or product.name,
         })
 
-    # 2. Fallback to original product.image ONLY if gallery is empty
     if not gallery and getattr(product, 'image', None):
         fallback_url = product.image_url
         if fallback_url:
@@ -343,7 +360,6 @@ def public_product_detail(request, product_code):
                 'alt': product.name,
             })
 
-    # 3. Homepage featured image takes priority
     if featured_item and featured_item.image:
         feat_url = featured_item.image_url
         if feat_url:
@@ -365,14 +381,15 @@ def public_product_detail(request, product_code):
     similar_products = []
     raw_similar = []
 
-    if model_name == 'phone':
-        raw_similar = list(Phone.objects.filter(company=company, brand__iexact=product.brand, is_active=True).exclude(id=product.id)[:4])
+    if model_name == 'smartphone':
+        raw_similar = list(Smartphone.objects.filter(company=company, brand__iexact=product.brand, is_active=True).exclude(id=product.id)[:4])
+    elif model_name == 'featurephone':
+        raw_similar = list(FeaturePhone.objects.filter(company=company, brand__iexact=product.brand, is_active=True).exclude(id=product.id)[:4])
     elif model_name == 'electronic':
         raw_similar = list(Electronic.objects.filter(company=company, brand__iexact=product.brand, is_active=True).exclude(id=product.id)[:4])
     elif model_name == 'accessory':
         raw_similar = list(Accessory.objects.filter(company=company, brand__iexact=product.brand, is_active=True).exclude(id=product.id)[:4])
 
-    # Attach dynamic gallery image to each similar product
     for sp in raw_similar:
         gallery_img = ProductImage.objects.filter(
             company=company,
@@ -380,14 +397,14 @@ def public_product_detail(request, product_code):
             object_id=sp.id,
             is_active=True
         ).order_by('-is_primary', 'display_order', 'id').first()
-        
+
         if gallery_img:
             sp.similar_image_url = gallery_img.image_url
         elif getattr(sp, 'image', None):
             sp.similar_image_url = sp.image_url
         else:
             sp.similar_image_url = None
-            
+
         similar_products.append(sp)
 
     context = {
@@ -399,7 +416,7 @@ def public_product_detail(request, product_code):
         'display_image': display_image,
         'gallery': gallery,
         'cart_count': cart_count,
-        'similar_products': similar_products, 
+        'similar_products': similar_products,
         'can_manage_images': can_manage_product_images(request.user),
     }
 

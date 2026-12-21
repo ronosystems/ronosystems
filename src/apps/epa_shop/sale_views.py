@@ -8,7 +8,7 @@ from django.http import JsonResponse
 from django.db import transaction
 from apps.companies.models import Branch
 from .models import (
-    Phone, Electronic, Accessory, Unit, Sale, SaleItem,
+    Smartphone, FeaturePhone, Electronic, Accessory, Unit, Sale, SaleItem,
     Customer, Owner, ReturnItem, BranchStock,
 )
 from django.contrib.contenttypes.models import ContentType
@@ -68,9 +68,9 @@ def _bump_product_stock(product, delta, branch=None):
     """
     Adjust `total_quantity_in_stock` and `BranchStock` by `delta` (+ or -).
 
-    For unit-tracked products (Phone/Electronic), total is recomputed from
-    the actual count of available units — for accessories it's incremented
-    directly.
+    For unit-tracked products (Smartphone/FeaturePhone/Electronic), total is
+    recomputed from the actual count of available units — for accessories
+    it's incremented directly.
 
     Returns the new total_quantity_in_stock.
     """
@@ -78,7 +78,7 @@ def _bump_product_stock(product, delta, branch=None):
         return 0
 
     if hasattr(product, 'units'):
-        # Phone / Electronic — total = count of available units
+        # Smartphone / FeaturePhone / Electronic — total = count of available units
         product.total_quantity_in_stock = (
             product.units.filter(status='available').count()
         )
@@ -301,7 +301,6 @@ def process_sale(request):
             unit_identifier=item.get('unit_identifier') or None,
         ))
 
-    # POS cashier aliye-unlock — sio Django login
     pos_user = request.user
     pos_cashier = request.session.get('pos_cashier') or {}
     pos_cashier_id = pos_cashier.get('id')
@@ -331,7 +330,6 @@ def process_sale(request):
         traceback.print_exc()
         return JsonResponse({'error': str(e)}, status=500)
 
-    # --- Persist paid_amount / balance_due / final payment_status ---
     try:
         total = Decimal(str(sale.net_amount or 0))
         if paid_now is None:
@@ -496,9 +494,6 @@ def _update_customer_fields(customer, customer_name, customer_phone, customer_em
     customer.save()
 
 
-
-
-
 # ============================================
 # SALE LIST
 # ============================================
@@ -567,13 +562,6 @@ def sale_list(request):
     week_start = today - timedelta(days=today.weekday())
     month_start = today.replace(day=1)
 
-    # ------------------------------------------------------------------
-    # REVENUE STATS — EXCLUDE REFUNDED / PENDING / REVERTED
-    #   • paid            -> count full net_amount
-    #   • partially_paid  -> count only paid_amount
-    #   • pending         -> 0 (no money yet)
-    #   • refunded        -> 0 (money was returned)
-    # ------------------------------------------------------------------
     def _revenue(qs):
         paid_full = qs.filter(payment_status='paid').aggregate(
             s=Sum('net_amount')
@@ -588,7 +576,6 @@ def sale_list(request):
         'today_revenue': _revenue(sales_queryset.filter(sale_date__date=today)),
         'week_revenue':  _revenue(sales_queryset.filter(sale_date__date__gte=week_start)),
         'month_revenue': _revenue(sales_queryset.filter(sale_date__date__gte=month_start)),
-        # count only paid + partially_paid as real sales (not refunded/pending)
         'total_sales_count': sales_queryset.filter(
             payment_status__in=['paid', 'partially_paid']
         ).count(),
@@ -643,8 +630,6 @@ def sale_list(request):
     return render(request, 'epa_shop/sales.html', context)
 
 
-
-
 # ============================================
 # SINGLE ITEM SALE — Create page
 # ============================================
@@ -691,7 +676,6 @@ def sale_search_units(request):
     query        = request.GET.get('q', '').strip()
     product_code = request.GET.get('product_code', '').strip()
 
-    # Allow empty q ONLY when product_code is present
     if not query and not product_code:
         return JsonResponse({'results': []})
 
@@ -705,32 +689,37 @@ def sale_search_units(request):
     )
 
     units_qs = Unit.objects.filter(status='available').select_related(
-        'phone', 'electronic', 'branch'
+        'smartphone', 'featurephone', 'electronic', 'branch'
     )
 
     if is_admin:
         units_qs = units_qs.filter(
-            models.Q(phone__company=company) | models.Q(electronic__company=company)
+            models.Q(smartphone__company=company)
+            | models.Q(featurephone__company=company)
+            | models.Q(electronic__company=company)
         )
     else:
         if getattr(request.user, 'branch', None):
             units_qs = units_qs.filter(branch=request.user.branch)
 
-    # Product code filter — strict
     if product_code:
         units_qs = units_qs.filter(
-            models.Q(phone__product_code=product_code) |
+            models.Q(smartphone__product_code=product_code) |
+            models.Q(featurephone__product_code=product_code) |
             models.Q(electronic__product_code=product_code)
         )
 
-    # Text query filter — only if user typed something
     if query:
         units_qs = units_qs.filter(
             models.Q(identifier__icontains=query)
-            | models.Q(phone__name__icontains=query)
-            | models.Q(phone__brand__icontains=query)
-            | models.Q(phone__model__icontains=query)
-            | models.Q(phone__product_code__icontains=query)
+            | models.Q(smartphone__name__icontains=query)
+            | models.Q(smartphone__brand__icontains=query)
+            | models.Q(smartphone__model__icontains=query)
+            | models.Q(smartphone__product_code__icontains=query)
+            | models.Q(featurephone__name__icontains=query)
+            | models.Q(featurephone__brand__icontains=query)
+            | models.Q(featurephone__model__icontains=query)
+            | models.Q(featurephone__product_code__icontains=query)
             | models.Q(electronic__name__icontains=query)
             | models.Q(electronic__brand__icontains=query)
             | models.Q(electronic__model_number__icontains=query)
@@ -742,9 +731,21 @@ def sale_search_units(request):
     results = []
     for unit in units:
         branch_name = unit.branch.name if getattr(unit, 'branch', None) else ''
-        if unit.phone:
-            product = unit.phone
-            product_type = 'Phone'
+        if unit.smartphone:
+            product = unit.smartphone
+            product_type = 'Smartphone'
+            product_info = {
+                'name': product.display_name,
+                'brand': product.brand,
+                'model': product.model,
+                'product_code': product.product_code,
+                'selling_price': float(product.selling_price or 0),
+                'specs': f"{product.ram} RAM, {product.storage_capacity} Storage",
+                'branch_name': branch_name,
+            }
+        elif unit.featurephone:
+            product = unit.featurephone
+            product_type = 'FeaturePhone'
             product_info = {
                 'name': product.display_name,
                 'brand': product.brand,
@@ -781,6 +782,7 @@ def sale_search_units(request):
         })
 
     return JsonResponse({'results': results})
+
 
 # ============================================
 # SINGLE ITEM SALE — Process
@@ -829,15 +831,17 @@ def sale_process_single(request):
 
     try:
         unit = Unit.objects.filter(id=unit_id).select_related(
-            'phone', 'electronic', 'branch',
+            'smartphone', 'featurephone', 'electronic', 'branch',
         ).first()
         if not unit:
             raise SaleCreationError(f'Unit "{unit_id}" not found.', status=404)
         if unit.status != 'available':
             raise SaleCreationError(f'Unit "{unit.identifier}" is not available.')
 
-        if unit.phone:
-            product = unit.phone
+        if unit.smartphone:
+            product = unit.smartphone
+        elif unit.featurephone:
+            product = unit.featurephone
         elif unit.electronic:
             product = unit.electronic
         else:
@@ -856,7 +860,6 @@ def sale_process_single(request):
         if not branch:
             raise SaleCreationError('No branch assigned to this product.')
 
-        # Pre-create or update customer + owner so the field extras are preserved.
         existing_customer = _lookup_customer(company, customer_phone)
         if not existing_customer:
             c_kwargs = _customer_kwargs(
@@ -899,7 +902,12 @@ def sale_process_single(request):
         paid_methods = {'cash', 'm-pesa', 'mpesa', 'bank_transfer', 'card'}
         payment_status = 'paid' if sale_type in paid_methods else 'pending'
 
-        kind = 'phone' if unit.phone else 'electronic'
+        if unit.smartphone_id:
+            kind = 'smartphone'
+        elif unit.featurephone_id:
+            kind = 'featurephone'
+        else:
+            kind = 'electronic'
 
         sale = create_sale(SaleInput(
             company=company,
@@ -921,7 +929,6 @@ def sale_process_single(request):
             sale_date=timezone.now(),
         ))
 
-        # Link the unit to the owner record
         unit.owner = owner
         unit.save(update_fields=['owner'])
 
@@ -963,8 +970,6 @@ def sale_receipt_2(request, pk):
         'receipt_settings': receipt_settings,
         'is_viewing_company': is_viewing_company,
     })
-
-
 
 
 # ============================================
@@ -1171,7 +1176,6 @@ def sale_history(request):
 
     sales = Sale.objects.filter(company=company).order_by('-sale_date')
 
-    # Only count real revenue: paid + partially_paid (paid portion only)
     paid_total = sales.filter(payment_status='paid').aggregate(
         s=Sum('net_amount'))['s'] or 0
     partial_total = sales.filter(payment_status='partially_paid').aggregate(
@@ -1186,7 +1190,6 @@ def sale_history(request):
     }
     return render(request, 'epa_shop/sale_history.html', context)
 
-    
 
 @login_required
 def sale_lookup_by_barcode(request):
@@ -1405,7 +1408,7 @@ def sale_get_unit_by_identifier(request):
         unit = Unit.objects.filter(
             identifier=identifier
         ).select_related(
-            'phone', 'electronic', 'branch'
+            'smartphone', 'featurephone', 'electronic', 'branch'
         ).first()
 
         if not unit:
@@ -1414,8 +1417,11 @@ def sale_get_unit_by_identifier(request):
         unit_company = None
         unit_branch = None
 
-        if unit.phone:
-            unit_company = unit.phone.company
+        if unit.smartphone:
+            unit_company = unit.smartphone.company
+            unit_branch = unit.branch
+        elif unit.featurephone:
+            unit_company = unit.featurephone.company
             unit_branch = unit.branch
         elif unit.electronic:
             unit_company = unit.electronic.company
@@ -1444,9 +1450,26 @@ def sale_get_unit_by_identifier(request):
         product_type = None
         product_data = {}
 
-        if unit.phone:
-            product = unit.phone
-            product_type = 'Phone'
+        if unit.smartphone:
+            product = unit.smartphone
+            product_type = 'Smartphone'
+            product_data = {
+                'product_code': product.product_code,
+                'name': product.display_name,
+                'brand': product.brand,
+                'model': product.model,
+                'specs': f"{product.ram} RAM, {product.storage_capacity} Storage",
+                'color': product.color,
+                'selling_price': float(product.selling_price),
+                'purchase_price': float(product.purchase_price),
+                'branch_id': unit.branch_id if unit else None,
+                'branch_name': unit.branch.name if getattr(unit, 'branch', None) else '',
+                'stock': 1,
+                'image': product.image.url if product.image else None,
+            }
+        elif unit.featurephone:
+            product = unit.featurephone
+            product_type = 'FeaturePhone'
             product_data = {
                 'product_code': product.product_code,
                 'name': product.display_name,
@@ -1515,9 +1538,6 @@ def sale_get_unit_by_identifier(request):
 # ============================================
 # CREATE SALE FROM UNIT (Legacy — DEPRECATED)
 # ============================================
-# NOTE: Kept for backwards-compat with old links. Delegates stock
-# handling to the shared helpers. New code should call process_sale
-# or sale_process_single instead.
 
 @login_required
 def sale_create(request):
@@ -1539,9 +1559,12 @@ def sale_create(request):
 
     if unit_id:
         unit = get_object_or_404(Unit, id=unit_id)
-        if unit.phone:
-            product = unit.phone
-            product_type = 'Phone'
+        if unit.smartphone:
+            product = unit.smartphone
+            product_type = 'Smartphone'
+        elif unit.featurephone:
+            product = unit.featurephone
+            product_type = 'FeaturePhone'
         elif unit.electronic:
             product = unit.electronic
             product_type = 'Electronic'
@@ -1632,7 +1655,6 @@ def sale_create(request):
                         is_active=True
                     )
 
-            # POS cashier aliye-unlock
             pos_cashier_user = request.user
             pos_cashier = request.session.get('pos_cashier') or {}
             pos_cashier_id = pos_cashier.get('id')
@@ -1659,7 +1681,6 @@ def sale_create(request):
                     sale_date=timezone.now()
                 )
 
-                # Mark the specific unit as sold
                 unit_to_sell.status = 'sold'
                 unit_to_sell.sold_date = timezone.now()
                 unit_to_sell.owner_name = customer_name
@@ -1668,7 +1689,6 @@ def sale_create(request):
                     'status', 'sold_date', 'owner_name', 'owner_phone',
                 ])
 
-                # Decrement both total_quantity_in_stock AND BranchStock
                 previous_quantity = _bump_product_stock(product, -1, branch=branch)
 
                 record_stock_movement(
@@ -1703,8 +1723,6 @@ def sale_create(request):
                     cogs_amount=line_cogs,
                 )
 
-                # Write cogs WITHOUT firing post_save signal (avoid COGS
-                # double-credit / stock overwrite).
                 Sale.objects.filter(pk=sale.pk).update(cogs_amount=line_cogs)
                 sale.cogs_amount = line_cogs
 
@@ -1769,15 +1787,12 @@ def sale_edit(request, pk):
 
     sale_items = list(sale.items.select_related('unit').all())
 
-    # Pre-populate edit form with current values (used both for GET and for
-    # POST error re-renders so the user doesn't lose their typing).
     first_item = sale_items[0] if sale_items else None
     initial_product_code = (first_item.item_sku or '') if first_item else ''
     initial_unit_identifier = ''
     if first_item and first_item.unit:
         initial_unit_identifier = first_item.unit.identifier
 
-    # Build base context once
     def _ctx(extra=None):
         ctx = {
             'sale': sale,
@@ -1808,7 +1823,6 @@ def sale_edit(request, pk):
             new_product_code = (request.POST.get('product_code') or '').strip()
             new_unit_identifier = (request.POST.get('unit_identifier') or '').strip()
 
-            # Preserve user's typed values on any error re-render
             def _keep():
                 return {
                     'edit_product_code': new_product_code or initial_product_code,
@@ -1833,9 +1847,6 @@ def sale_edit(request, pk):
 
             branch = get_object_or_404(Branch, id=branch_id, company=company)
 
-            # ------------------------------------------------------------------
-            # 1. Resolve the target product (if provided)
-            # ------------------------------------------------------------------
             from apps.epa_shop.services.sale_service import _resolve_product
             target_product = None
             target_kind = None
@@ -1850,20 +1861,16 @@ def sale_edit(request, pk):
                 target_product = prod
                 target_kind = kind
 
-            # ------------------------------------------------------------------
-            # 2. Resolve the target unit (if provided)
-            # ------------------------------------------------------------------
             target_unit = None
             if new_unit_identifier:
                 target_unit = (
-                    Unit.objects.select_related('phone', 'electronic')
+                    Unit.objects.select_related('smartphone', 'featurephone', 'electronic')
                     .filter(identifier=new_unit_identifier, status='available')
                     .first()
                 )
                 if not target_unit:
-                    # Could be the unit already attached to this sale (unchanged)
                     existing = (
-                        Unit.objects.select_related('phone', 'electronic')
+                        Unit.objects.select_related('smartphone', 'featurephone', 'electronic')
                         .filter(identifier=new_unit_identifier)
                         .first()
                     )
@@ -1876,9 +1883,12 @@ def sale_edit(request, pk):
                         )
                         return render(request, 'epa_shop/sale_form.html', _ctx(_keep()))
 
-                # If a product_code was also provided, ensure the unit matches it
                 if target_product:
-                    unit_product_id = target_unit.phone_id or target_unit.electronic_id
+                    unit_product_id = (
+                        target_unit.smartphone_id
+                        or target_unit.featurephone_id
+                        or target_unit.electronic_id
+                    )
                     if unit_product_id != target_product.id:
                         messages.error(
                             request,
@@ -1887,16 +1897,17 @@ def sale_edit(request, pk):
                         )
                         return render(request, 'epa_shop/sale_form.html', _ctx(_keep()))
 
-                # If no product_code given, derive it from the unit
                 if not target_product:
-                    unit_prod = target_unit.phone or target_unit.electronic
+                    unit_prod = target_unit.smartphone or target_unit.featurephone or target_unit.electronic
                     if unit_prod:
                         target_product = unit_prod
-                        target_kind = 'Phone' if target_unit.phone_id else 'Electronic'
+                        if target_unit.smartphone_id:
+                            target_kind = 'Smartphone'
+                        elif target_unit.featurephone_id:
+                            target_kind = 'FeaturePhone'
+                        else:
+                            target_kind = 'Electronic'
 
-            # ------------------------------------------------------------------
-            # 3. Persist the Sale-level changes
-            # ------------------------------------------------------------------
             sale.branch = branch
             sale.customer_name = customer_name
             sale.customer_phone = customer_phone
@@ -1907,16 +1918,11 @@ def sale_edit(request, pk):
             sale.net_amount = Decimal(str(selling_price))
             sale.save()
 
-            # ------------------------------------------------------------------
-            # 4. Apply unit / product changes to SaleItems
-            # ------------------------------------------------------------------
             old_unit = sale_items[0].unit if sale_items and sale_items[0].unit else None
 
             if target_unit and old_unit and target_unit.id != old_unit.id:
-                # Release the old unit back to available
                 _restore_unit_stock(old_unit)
 
-                # Claim the new unit
                 target_unit.status = 'sold'
                 target_unit.sold_date = timezone.now()
                 target_unit.owner_name = customer_name
@@ -1925,25 +1931,26 @@ def sale_edit(request, pk):
                     'status', 'sold_date', 'owner_name', 'owner_phone',
                 ])
 
-                # Point the SaleItem to the new unit
                 for item in sale_items:
                     if item.unit_id == old_unit.id:
                         item.unit = target_unit
                         item.save(update_fields=['unit'])
 
-                # Adjust BranchStock + total stock for both old and new products
-                if old_unit.phone_id:
-                    _bump_product_stock(old_unit.phone, +1, branch=sale.branch)
+                if old_unit.smartphone_id:
+                    _bump_product_stock(old_unit.smartphone, +1, branch=sale.branch)
+                elif old_unit.featurephone_id:
+                    _bump_product_stock(old_unit.featurephone, +1, branch=sale.branch)
                 elif old_unit.electronic_id:
                     _bump_product_stock(old_unit.electronic, +1, branch=sale.branch)
 
-                if target_unit.phone_id:
-                    _bump_product_stock(target_unit.phone, -1, branch=sale.branch)
+                if target_unit.smartphone_id:
+                    _bump_product_stock(target_unit.smartphone, -1, branch=sale.branch)
+                elif target_unit.featurephone_id:
+                    _bump_product_stock(target_unit.featurephone, -1, branch=sale.branch)
                 elif target_unit.electronic_id:
                     _bump_product_stock(target_unit.electronic, -1, branch=sale.branch)
 
             elif target_unit and not old_unit:
-                # Sale had no unit before — attach a unit now
                 target_unit.status = 'sold'
                 target_unit.sold_date = timezone.now()
                 target_unit.owner_name = customer_name
@@ -1956,12 +1963,13 @@ def sale_edit(request, pk):
                     item.unit = target_unit
                     item.save(update_fields=['unit'])
 
-                if target_unit.phone_id:
-                    _bump_product_stock(target_unit.phone, -1, branch=sale.branch)
+                if target_unit.smartphone_id:
+                    _bump_product_stock(target_unit.smartphone, -1, branch=sale.branch)
+                elif target_unit.featurephone_id:
+                    _bump_product_stock(target_unit.featurephone, -1, branch=sale.branch)
                 elif target_unit.electronic_id:
                     _bump_product_stock(target_unit.electronic, -1, branch=sale.branch)
 
-            # If the product changed, rewrite SaleItem content_type/object_id/name/sku
             if target_product:
                 ct = ContentType.objects.get_for_model(target_product)
                 for item in sale_items:
@@ -1973,17 +1981,11 @@ def sale_edit(request, pk):
                         'content_type', 'object_id', 'item_name', 'item_sku',
                     ])
 
-            # ------------------------------------------------------------------
-            # 5. Update SaleItem prices
-            # ------------------------------------------------------------------
             for item in sale_items:
                 item.unit_price = Decimal(str(selling_price))
                 item.total_price = Decimal(str(selling_price)) * item.quantity
                 item.save(update_fields=['unit_price', 'total_price'])
 
-            # ------------------------------------------------------------------
-            # 6. Update the linked Customer
-            # ------------------------------------------------------------------
             if sale.customer:
                 _update_customer_fields(
                     sale.customer,
@@ -2003,10 +2005,7 @@ def sale_edit(request, pk):
             traceback.print_exc()
             messages.error(request, f'Error updating sale: {str(e)}')
 
-    # GET or POST-with-errors
     return render(request, 'epa_shop/sale_form.html', _ctx())
-
-
 
 
 # ============================================
@@ -2363,7 +2362,6 @@ def sale_delete_pending(request, pk):
                 if item.unit:
                     _restore_unit_stock(item.unit)
 
-                # Restore product + branch stock
                 _bump_product_stock(item.item, +item.quantity, branch=sale.branch)
 
             sale.items.all().delete()
@@ -2762,11 +2760,9 @@ def sale_process_return(request):
                 )
                 created_returns.append(r)
 
-                # Full return of a unit-tracked line → put the unit back on the shelf
                 if sale_item.unit and (already_returned + qty >= sale_item.quantity):
                     _restore_unit_stock(sale_item.unit)
 
-                # Restore product + branch stock (uses shared helper)
                 product = sale_item.item
                 if product:
                     previous_qty = product.total_quantity_in_stock
@@ -2815,7 +2811,6 @@ def sale_process_return(request):
         return JsonResponse({'error': str(e)}, status=500)
 
 
-
 # ============================================
 # SALE REVERSE — Restore stock + mark refunded
 # ============================================
@@ -2823,39 +2818,23 @@ def sale_process_return(request):
 def _restore_sale_stock(sale, performed_by=None):
     """
     Restore stock for every line item on a reversed/refunded sale.
-
-    - Unit-tracked products (Phone / Electronic):
-        1. Mark the specific Unit back to 'available'
-        2. Clear owner fields
-        3. Recompute total_quantity_in_stock from available units
-        4. Increment BranchStock.quantity_in_stock by +1 for that branch
-    - Accessory (non-unit) products:
-        1. Increment product.total_quantity_in_stock by +qty
-        2. Increment BranchStock.quantity_in_stock by +qty
-
-    Also records a StockMovement of type 'return' for audit trail.
     """
     from apps.epa_shop.models import StockMovement
     restored_units = 0
     restored_accessory_qty = 0
 
     for item in sale.items.select_related('unit', 'content_type').all():
-        product = item.item  # GenericForeignKey -> Phone / Electronic / Accessory
+        product = item.item
         if product is None:
             continue
 
-        # Determine branch — prefer the unit's branch, fall back to sale.branch
         branch = sale.branch
         if item.unit and getattr(item.unit, 'branch_id', None):
             branch = item.unit.branch
 
-        # ------------------------------------------------------------
-        # 1. Unit-tracked product (Phone / Electronic)
-        # ------------------------------------------------------------
         if item.unit:
             unit = item.unit
             if unit.status != 'available':
-                # Mark unit back to available and clear owner
                 unit.status = 'available'
                 unit.owner = None
                 unit.owner_name = ''
@@ -2865,11 +2844,9 @@ def _restore_sale_stock(sale, performed_by=None):
                     'status', 'owner', 'owner_name', 'owner_phone', 'sold_date',
                 ])
 
-                # Recompute product total from available units
                 prev_total = product.total_quantity_in_stock or 0
                 new_total = _bump_product_stock(product, +1, branch=branch)
 
-                # Log stock movement
                 try:
                     record_stock_movement(
                         product=product,
@@ -2890,9 +2867,6 @@ def _restore_sale_stock(sale, performed_by=None):
 
                 restored_units += 1
         else:
-            # ------------------------------------------------------------
-            # 2. Accessory (non-unit tracked)
-            # ------------------------------------------------------------
             qty = int(item.quantity or 0)
             if qty > 0:
                 prev_total = product.total_quantity_in_stock or 0
@@ -2940,7 +2914,6 @@ def sale_reverse(request, pk):
 
     sale = get_object_or_404(Sale, pk=pk, company=company)
 
-    # Only paid or partially_paid sales can be reversed
     if sale.payment_status == 'refunded':
         messages.info(request, f'Sale #{sale.company_sale_id} is already refunded.')
         return redirect('/epa_shop/sales/')
@@ -2964,11 +2937,9 @@ def sale_reverse(request, pk):
                     sale, performed_by=request.user
                 )
 
-                # Mark the sale refunded
                 sale.payment_status = 'refunded'
                 sale.save(update_fields=['payment_status'])
 
-                # If linked to an owner, roll back owner stats (best-effort)
                 for item in sale.items.select_related('unit').all():
                     if item.unit and item.unit.owner:
                         owner = item.unit.owner
@@ -3000,7 +2971,6 @@ def sale_reverse(request, pk):
 
         return redirect('/epa_shop/sales/')
 
-    # GET → show confirmation page
     context = {
         'sale': sale,
         'page_title': 'Reverse Sale',

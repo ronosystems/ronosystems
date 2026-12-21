@@ -12,7 +12,9 @@ from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST, require_GET
 
-from .models import Electronic, Phone, Accessory, Sale, Unit, SaleItem, Owner
+from .models import (
+    Electronic, Smartphone, FeaturePhone, Accessory, Sale, Unit, SaleItem, Owner
+)
 from apps.companies.models import Company
 
 logger = logging.getLogger(__name__)
@@ -70,9 +72,6 @@ def get_active_sales(company):
     """
     Return Sale queryset for `company` excluding refunded, returned,
     reversed, and reverted sales.
-
-    Adapts to whichever status/flag fields exist on the Sale model,
-    so it won't raise FieldError if some fields are missing.
     """
     qs = Sale.objects.filter(company=company)
     field_names = {f.name for f in Sale._meta.get_fields()}
@@ -183,7 +182,7 @@ def epa_dashboard(request):
     user = request.user
 
     # ------------------------------------------------------------
-    # RECENT STOCK MOVEMENTS (dashboard right column)
+    # RECENT STOCK MOVEMENTS
     # ------------------------------------------------------------
     recent_movements = []
     try:
@@ -197,7 +196,7 @@ def epa_dashboard(request):
         recent_movements = []
 
     # ------------------------------------------------------------
-    # EPA DASHBOARD LOCK GATE (only for this dashboard)
+    # EPA DASHBOARD LOCK GATE
     # ------------------------------------------------------------
     if effective_role in DASHBOARD_LOCK_ROLES and not is_viewing_company:
         has_pin = bool(getattr(user, 'dashboard_pin', None))
@@ -227,30 +226,39 @@ def epa_dashboard(request):
         user_branch = user.branch if not is_admin else None
 
     electronics = Electronic.objects.filter(company=company)
-    phones = Phone.objects.filter(company=company)
+    smartphones = Smartphone.objects.filter(company=company)
+    featurephones = FeaturePhone.objects.filter(company=company)
     accessories = Accessory.objects.filter(company=company)
 
     electronics_count = electronics.count()
-    phones_count = phones.count()
+    smartphones_count = smartphones.count()
+    featurephones_count = featurephones.count()
+    phones_count = smartphones_count + featurephones_count
     accessories_count = accessories.count()
     total_products = electronics_count + phones_count + accessories_count
 
     total_units = Unit.objects.filter(
-        Q(phone__company=company) | Q(electronic__company=company)
+        Q(smartphone__company=company)
+        | Q(featurephone__company=company)
+        | Q(electronic__company=company)
     )
     total_unit_items = total_units.count()
 
-    phones_unit_count = Unit.objects.filter(phone__company=company).count()
+    phones_unit_count = Unit.objects.filter(
+        Q(smartphone__company=company) | Q(featurephone__company=company)
+    ).count()
     electronics_unit_count = Unit.objects.filter(electronic__company=company).count()
 
-    total_phone_stock = phones.aggregate(total=Sum('total_quantity_in_stock'))['total'] or 0
+    total_smartphone_stock = smartphones.aggregate(total=Sum('total_quantity_in_stock'))['total'] or 0
+    total_featurephone_stock = featurephones.aggregate(total=Sum('total_quantity_in_stock'))['total'] or 0
+    total_phone_stock = total_smartphone_stock + total_featurephone_stock
     total_electronic_stock = electronics.aggregate(total=Sum('total_quantity_in_stock'))['total'] or 0
     total_accessory_stock = accessories.aggregate(total=Sum('total_quantity_in_stock'))['total'] or 0
     total_stock_items = total_phone_stock + total_electronic_stock + total_accessory_stock
     accessories_unit_count = total_accessory_stock
 
     # ------------------------------------------------------------
-    # ACTIVE SALES (excludes refunded / returned / reversed / reverted)
+    # ACTIVE SALES
     # ------------------------------------------------------------
     sales = get_active_sales(company)
 
@@ -266,13 +274,18 @@ def epa_dashboard(request):
     total_sales = sales.count()
     total_revenue = sales.aggregate(total=Sum('net_amount'))['total'] or 0
 
-    phone_ct = ContentType.objects.get_for_model(Phone)
+    smartphone_ct = ContentType.objects.get_for_model(Smartphone)
+    featurephone_ct = ContentType.objects.get_for_model(FeaturePhone)
     electronic_ct = ContentType.objects.get_for_model(Electronic)
     accessory_ct = ContentType.objects.get_for_model(Accessory)
 
-    phones_revenue = SaleItem.objects.filter(
-        sale__in=sales, content_type=phone_ct
-    ).aggregate(total=Sum('total_price'))['total'] or 0
+    phones_revenue = (
+        SaleItem.objects.filter(sale__in=sales, content_type=smartphone_ct)
+        .aggregate(total=Sum('total_price'))['total'] or 0
+    ) + (
+        SaleItem.objects.filter(sale__in=sales, content_type=featurephone_ct)
+        .aggregate(total=Sum('total_price'))['total'] or 0
+    )
 
     electronics_revenue = SaleItem.objects.filter(
         sale__in=sales, content_type=electronic_ct
@@ -337,11 +350,18 @@ def epa_dashboard(request):
             'type': 'Electronic',
             'branch': 'N/A',
         })
-    for item in phones.filter(total_quantity_in_stock__lte=5)[:5]:
+    for item in smartphones.filter(total_quantity_in_stock__lte=5)[:5]:
         low_stock_products.append({
             'name': item.display_name,
             'quantity': item.total_quantity_in_stock,
-            'type': 'Phone',
+            'type': 'Smartphone',
+            'branch': 'N/A',
+        })
+    for item in featurephones.filter(total_quantity_in_stock__lte=5)[:5]:
+        low_stock_products.append({
+            'name': item.display_name,
+            'quantity': item.total_quantity_in_stock,
+            'type': 'Feature Phone',
             'branch': 'N/A',
         })
     for item in accessories.filter(total_quantity_in_stock__lte=5)[:5]:
@@ -384,6 +404,8 @@ def epa_dashboard(request):
         'total_products': total_products,
         'electronics': electronics_count,
         'phones': phones_count,
+        'smartphones': smartphones_count,
+        'featurephones': featurephones_count,
         'accessories': accessories_count,
         'total_unit_items': total_unit_items,
         'total_stock_items': total_stock_items,

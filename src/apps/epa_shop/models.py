@@ -2,16 +2,15 @@ from django.db import models
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
 from django.contrib.contenttypes.models import ContentType
-from django.contrib.contenttypes.fields import GenericForeignKey
-from django.contrib.contenttypes.models import ContentType
 from django.utils import timezone
 from django.conf import settings
 from django.conf import settings as django_settings
 from apps.companies.models import Company
 from apps.customers.models import Customer
-from django.db import models, IntegrityError
+from django.db import IntegrityError
 from django.db.models import Sum
 from decimal import Decimal
+from django.db import models, transaction
 
 
 User = get_user_model()
@@ -40,7 +39,6 @@ def _build_cloudinary_url(field_value, resource_type='image'):
     return f"{media_url}{key}"
 
 
-
 # ============================================
 # HOME PAGE FEATURED PRODUCT
 # ============================================
@@ -52,27 +50,25 @@ class HomepageFeaturedProduct(models.Model):
         ('flash_sale', 'Flash Sale'),
         ('amazing_deals', 'Amazing Deals'),
     )
-    
+
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='homepage_featured_products')
     section = models.CharField(max_length=20, choices=SECTION_CHOICES)
-    
-    # Link to ANY product model (Phone, Electronic, Accessory)
+
+    # Link to ANY product model (Smartphone, FeaturePhone, Electronic, Accessory)
     content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
     object_id = models.PositiveIntegerField()
     product = GenericForeignKey('content_type', 'object_id')
-    
-    # Custom Pricing for this section
+
     custom_price = models.DecimalField(
         max_digits=10, decimal_places=2, null=True, blank=True,
         help_text="Override the selling price for this section. Leave blank to use the product's default selling price."
     )
     image = models.ImageField(
-        upload_to='homepage/%Y/%m/', 
-        blank=True, null=True, 
+        upload_to='homepage/%Y/%m/',
+        blank=True, null=True,
         help_text="Upload a specific image for the homepage. If empty, the product's default image will be used."
     )
-    
-    # Display Control
+
     is_active = models.BooleanField(default=True)
     display_order = models.PositiveIntegerField(default=0, help_text="Order to show on the homepage")
 
@@ -81,7 +77,6 @@ class HomepageFeaturedProduct(models.Model):
     class Meta:
         db_table = 'companies_homepage_featured_products'
         ordering = ['section', 'display_order', '-created_at']
-        # Prevent adding the same product to the same section twice
         unique_together = ['company', 'section', 'content_type', 'object_id']
 
     def __str__(self):
@@ -90,7 +85,7 @@ class HomepageFeaturedProduct(models.Model):
     @property
     def image_url(self):
         return _build_cloudinary_url(self.image, resource_type='image')
-        
+
     @property
     def product_name(self):
         try:
@@ -106,10 +101,12 @@ class HomepageFeaturedProduct(models.Model):
 class Category(models.Model):
     CATEGORY_TYPES = (
         ('electronics', 'Electronics'),
-        ('phones', 'Phones'),
+        ('smartphone', 'Smartphone'),
+        ('featurephone', 'Feature Phone'),
         ('accessories', 'Accessories'),
         ('parts', 'Parts & Components'),
     )
+    
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='epa_categories')
     branch = models.ForeignKey('companies.Branch', on_delete=models.CASCADE, related_name='categories', null=True, blank=True)
     name = models.CharField(max_length=100)
@@ -189,6 +186,7 @@ class Owner(models.Model):
 # ============================================
 # BASE PRODUCT
 # ============================================
+
 class BaseProduct(models.Model):
     company = models.ForeignKey(Company, on_delete=models.CASCADE)
     product_code = models.CharField(max_length=20, db_index=True, unique=False, null=True, blank=True)
@@ -202,12 +200,21 @@ class BaseProduct(models.Model):
             return self.company.name[0].upper()
         return "X"
 
+    def _product_models(self):
+        from .models import Smartphone, FeaturePhone, Electronic, Accessory
+        return [Smartphone, FeaturePhone, Electronic, Accessory]
+
     def generate_unique_product_code(self):
-        from .models import Phone, Electronic, Accessory
         prefix = self.get_company_prefix()
         all_existing_codes = set()
-        for model in [Phone, Electronic, Accessory]:
-            codes = model.objects.filter(company=self.company).exclude(product_code__isnull=True).exclude(product_code='').values_list('product_code', flat=True)
+        for model in self._product_models():
+            codes = (
+                model.objects
+                .filter(company=self.company)
+                .exclude(product_code__isnull=True)
+                .exclude(product_code='')
+                .values_list('product_code', flat=True)
+            )
             all_existing_codes.update(codes)
         existing_numbers = []
         for code in all_existing_codes:
@@ -231,33 +238,24 @@ class BaseProduct(models.Model):
         return f"{prefix}{str(next_number).zfill(6)}"
 
     def save(self, *args, **kwargs):
-        # Normalize empty barcode to None so unique_together
-        # (company, barcode) does not collide for products without a barcode.
         if self.barcode == '':
             self.barcode = None
 
         skip_auto_generate = kwargs.pop('skip_auto_generate', False)
 
-        # 1. If skipping, just save normally
         if skip_auto_generate:
             super().save(*args, **kwargs)
             return
 
-        # 2. If we already have a product_code, save normally
         if self.product_code:
             super().save(*args, **kwargs)
             return
 
-        from .models import Phone, Electronic, Accessory
-
-        # 3. Retry loop to handle concurrent saves (race conditions)
         for attempt in range(20):
-            # Generate the next sequential code
             new_code = self.generate_unique_product_code()
 
-            # Quick check to prevent obvious duplicates
             code_exists = False
-            for model in [Phone, Electronic, Accessory]:
+            for model in self._product_models():
                 if model.objects.filter(company=self.company, product_code=new_code).exclude(pk=self.pk).exists():
                     code_exists = True
                     break
@@ -268,18 +266,13 @@ class BaseProduct(models.Model):
             self.product_code = new_code
 
             try:
-                # Try to save. The DB will throw IntegrityError if another thread grabbed it.
                 super().save(*args, **kwargs)
-                return  # Success!
+                return
             except IntegrityError:
-                # Race condition caught!
-                # Clear the code and loop again to get the new highest number.
                 self.product_code = None
                 if attempt == 19:
-                    # If we failed 20 times, throw the error up.
                     raise
 
-        # 4. Fallback (Extreme edge case)
         import time
         timestamp = int(time.time() * 1000) % 1000000
         self.product_code = f"{self.get_company_prefix()}{str(timestamp).zfill(6)}"
@@ -297,16 +290,12 @@ class BaseProduct(models.Model):
         return s.quantity_in_stock if s else 0
 
     def total_stock(self):
-        from django.db.models import Sum
         return self.branch_stocks.aggregate(t=Sum('quantity_in_stock'))['t'] or 0
 
     @property
     def display_name(self):
-        # Ensure we don't have "None" or empty strings
-        b = (self.brand or '').strip()
-        m = (self.model or self.model_number or '').strip()
-
-        # If both exist, combine them. If only one exists, use that.
+        b = (getattr(self, 'brand', '') or '').strip()
+        m = (getattr(self, 'model', '') or getattr(self, 'model_number', '') or '').strip()
         if b and m:
             return f"{b} {m}"
         return b or m or self.name
@@ -321,13 +310,12 @@ class ProductImage(models.Model):
         Company, on_delete=models.CASCADE, related_name='product_images'
     )
 
-    # Generic link to Phone / Electronic / Accessory
     content_type = models.ForeignKey(
         ContentType,
         on_delete=models.CASCADE,
         limit_choices_to={
             'app_label': 'epa_shop',
-            'model__in': ['phone', 'electronic', 'accessory'],
+            'model__in': ['smartphone', 'featurephone', 'electronic', 'accessory'],
         },
     )
     object_id = models.PositiveIntegerField(db_index=True)
@@ -372,7 +360,6 @@ class ProductImage(models.Model):
             return "Product"
 
     def save(self, *args, **kwargs):
-        # Ensure only one primary image per product
         if self.is_primary and self.content_type_id and self.object_id:
             ProductImage.objects.filter(
                 content_type=self.content_type,
@@ -380,10 +367,10 @@ class ProductImage(models.Model):
                 is_primary=True,
             ).exclude(pk=self.pk).update(is_primary=False)
         super().save(*args, **kwargs)
-        
+
 
 # ============================================
-# BRANCH STOCK (Fully fixed for SQLite)
+# BRANCH STOCK
 # ============================================
 
 class BranchStock(models.Model):
@@ -403,10 +390,10 @@ class BranchStock(models.Model):
     def __str__(self):
         return f"{self.product} @ {self.branch}: {self.quantity_in_stock}"
 
-# ============================================
-# STOCK TRANSFER (Fully fixed for SQLite)
-# ============================================
 
+# ============================================
+# STOCK TRANSFER
+# ============================================
 
 class StockTransfer(models.Model):
     STATUS_CHOICES = (
@@ -434,9 +421,7 @@ class StockTransfer(models.Model):
     status = models.CharField(
         max_length=20, choices=STATUS_CHOICES, default='pending'
     )
-    transfer_number = models.CharField(
-        max_length=50, unique=True, blank=True
-    )
+    transfer_number = models.CharField(max_length=50, blank=True)
     notes = models.TextField(blank=True)
     created_by = models.ForeignKey(
         User, on_delete=models.SET_NULL, null=True,
@@ -452,6 +437,7 @@ class StockTransfer(models.Model):
     class Meta:
         db_table = 'epa_stock_transfers'
         ordering = ['-created_at']
+        unique_together = [['company', 'transfer_number']]
 
     def __str__(self):
         return (
@@ -459,25 +445,11 @@ class StockTransfer(models.Model):
             f"{self.quantity}× {self.product} → {self.to_branch}"
         )
 
-    # ------------------------------------------------------------
-    # Auto-generate transfer_number
-    # ------------------------------------------------------------
-    # Mirrors PurchaseRecord.save(): a per-company, per-day sequence
-    # like TRF-20260112-0001, TRF-20260112-0002, ...
-    #
-    # Wrapped in a bounded retry loop because two concurrent saves
-    # can read the same "last" row and compute the same next number.
-    # The UNIQUE constraint catches the loser and we retry with the
-    # next number. This is the only reliable approach on SQLite,
-    # which has no row-level locking for select_for_update().
-    # ------------------------------------------------------------
     def save(self, *args, **kwargs):
         if self.transfer_number:
-            # Already set — normal save, no generation needed.
             return super().save(*args, **kwargs)
 
         from datetime import datetime
-        from django.db import IntegrityError
 
         date_str = datetime.now().strftime('%Y%m%d')
         prefix = f'TRF-{date_str}-'
@@ -501,7 +473,6 @@ class StockTransfer(models.Model):
                         int(last.transfer_number.rsplit('-', 1)[-1]) + 1 + attempt
                     )
                 except (ValueError, IndexError):
-                    # Malformed existing number — start from attempt+1
                     next_num = 1 + attempt
 
             self.transfer_number = f"{prefix}{str(next_num).zfill(4)}"
@@ -509,28 +480,25 @@ class StockTransfer(models.Model):
             try:
                 return super().save(*args, **kwargs)
             except IntegrityError as exc:
-                # Another worker grabbed this number; try the next one.
                 last_error = exc
                 self.transfer_number = ''
                 continue
 
-        # Exhausted retries — surface the last error cleanly.
         raise last_error
 
-        
+
 # ============================================
-# PHONE
+# SMARTPHONE
 # ============================================
 
-class Phone(BaseProduct):
+class Smartphone(BaseProduct):
     CONDITION_CHOICES = (('new', 'New'), ('used', 'Used'), ('refurbished', 'Refurbished'))
-    PHONE_TYPE_CHOICES = (('smartphone', 'Smartphone'), ('feature', 'Feature Phone'))
     NETWORK_CHOICES = (('2g', '2G'), ('3g', '3G'), ('4g', '4G'), ('dual_sim', 'Dual SIM'))
     MEMORY_CARD_CHOICES = (('yes', 'Yes'), ('no', 'No'))
 
-    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='epa_phone_products')
-    category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name='phones')
-    supplier = models.ForeignKey(Supplier, on_delete=models.SET_NULL, null=True, blank=True, related_name='phones')
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='epa_smartphone_products')
+    category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name='smartphones')
+    supplier = models.ForeignKey(Supplier, on_delete=models.SET_NULL, null=True, blank=True, related_name='smartphones')
 
     name = models.CharField(max_length=200)
     brand = models.CharField(max_length=100)
@@ -548,11 +516,10 @@ class Phone(BaseProduct):
 
     total_quantity_in_stock = models.IntegerField(default=0)
 
-    image = models.ImageField(upload_to='epa_shop/phones/%Y/%m/', blank=True, null=True, max_length=500)
+    image = models.ImageField(upload_to='epa_shop/smartphones/%Y/%m/', blank=True, null=True, max_length=500)
     warranty_period_months = models.IntegerField(default=12)
     warranty_expiry = models.DateField(null=True, blank=True)
-    owner = models.ForeignKey(Owner, on_delete=models.SET_NULL, null=True, blank=True, related_name='phones')
-    phone_type = models.CharField(max_length=20, choices=PHONE_TYPE_CHOICES, default='smartphone')
+    owner = models.ForeignKey(Owner, on_delete=models.SET_NULL, null=True, blank=True, related_name='smartphones')
     network_type = models.CharField(max_length=20, choices=NETWORK_CHOICES, blank=True, null=True)
     memory_card = models.CharField(max_length=10, choices=MEMORY_CARD_CHOICES, default='no')
     features = models.TextField(blank=True, null=True)
@@ -561,16 +528,13 @@ class Phone(BaseProduct):
     updated_at = models.DateTimeField(auto_now=True)
 
     sale_items = GenericRelation('SaleItem', content_type_field='content_type', object_id_field='object_id')
-    branch_stocks = GenericRelation('BranchStock', content_type_field='content_type', object_id_field='object_id', related_query_name='phone')
-    gallery_images = GenericRelation('ProductImage',content_type_field='content_type',object_id_field='object_id',related_query_name='gallery_phone',)
+    branch_stocks = GenericRelation('BranchStock', content_type_field='content_type', object_id_field='object_id', related_query_name='smartphone')
+    gallery_images = GenericRelation('ProductImage', content_type_field='content_type', object_id_field='object_id', related_query_name='gallery_smartphone')
 
     class Meta:
-        db_table = 'epa_phones'
+        db_table = 'epa_smartphones'
         ordering = ['-created_at']
-        unique_together = [
-            ['company', 'product_code'],
-            ['company', 'barcode'],
-        ]
+        unique_together = [['company', 'product_code'], ['company', 'barcode']]
         indexes = [
             models.Index(fields=['company', 'is_active']),
             models.Index(fields=['imei']),
@@ -580,7 +544,7 @@ class Phone(BaseProduct):
         ]
 
     def __str__(self):
-        return f"{self.product_code} - {self.brand} {self.model or self.model_number}"
+        return f"{self.product_code} - {self.brand} {self.model}"
 
     @property
     def image_url(self):
@@ -588,14 +552,77 @@ class Phone(BaseProduct):
 
     @property
     def display_name(self):
-        # Ensure we don't have "None" or empty strings
         b = (self.brand or '').strip()
-        m = (self.model or self.model_number or '').strip()
-        
-        # If both exist, combine them. If only one exists, use that.
-        if b and m:
-            return f"{b} {m}"
-        return b or m or self.name
+        m = (self.model or '').strip()
+        return f"{b} {m}" if b and m else (b or m or self.name)
+
+
+# ============================================
+# FEATURE PHONE
+# ============================================
+
+class FeaturePhone(BaseProduct):
+    CONDITION_CHOICES = (('new', 'New'), ('used', 'Used'), ('refurbished', 'Refurbished'))
+    NETWORK_CHOICES = (('2g', '2G'), ('3g', '3G'), ('4g', '4G'), ('dual_sim', 'Dual SIM'))
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='epa_featurephone_products')
+    category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name='featurephones')
+    supplier = models.ForeignKey(Supplier, on_delete=models.SET_NULL, null=True, blank=True, related_name='featurephones')
+
+    name = models.CharField(max_length=200)
+    brand = models.CharField(max_length=100)
+    model = models.CharField(max_length=100)
+    imei = models.CharField(max_length=15, db_index=True, null=True, blank=True)
+    color = models.CharField(max_length=50)
+    storage_capacity = models.CharField(max_length=50)
+    ram = models.CharField(max_length=20, blank=True)
+    screen_size = models.CharField(max_length=20)
+    battery_capacity = models.CharField(max_length=20)
+    condition = models.CharField(max_length=20, choices=CONDITION_CHOICES, default='new')
+    purchase_price = models.DecimalField(max_digits=10, decimal_places=2)
+    selling_price = models.DecimalField(max_digits=10, decimal_places=2)
+    best_price = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
+
+    total_quantity_in_stock = models.IntegerField(default=0)
+
+    image = models.ImageField(upload_to='epa_shop/featurephones/%Y/%m/', blank=True, null=True, max_length=500)
+    warranty_period_months = models.IntegerField(default=12)
+    warranty_expiry = models.DateField(null=True, blank=True)
+    owner = models.ForeignKey(Owner, on_delete=models.SET_NULL, null=True, blank=True, related_name='featurephones')
+    network_type = models.CharField(max_length=20, choices=NETWORK_CHOICES, blank=True, null=True)
+    features = models.TextField(blank=True, null=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    sale_items = GenericRelation('SaleItem', content_type_field='content_type', object_id_field='object_id')
+    branch_stocks = GenericRelation('BranchStock', content_type_field='content_type', object_id_field='object_id', related_query_name='featurephone')
+    gallery_images = GenericRelation('ProductImage', content_type_field='content_type', object_id_field='object_id', related_query_name='gallery_featurephone')
+
+    class Meta:
+        db_table = 'epa_featurephones'
+        ordering = ['-created_at']
+        unique_together = [['company', 'product_code'], ['company', 'barcode']]
+        indexes = [
+            models.Index(fields=['company', 'is_active']),
+            models.Index(fields=['imei']),
+            models.Index(fields=['owner']),
+            models.Index(fields=['product_code']),
+            models.Index(fields=['company', 'barcode']),
+        ]
+
+    def __str__(self):
+        return f"{self.product_code} - {self.brand} {self.model}"
+
+    @property
+    def image_url(self):
+        return _build_cloudinary_url(self.image, resource_type='image')
+
+    @property
+    def display_name(self):
+        b = (self.brand or '').strip()
+        m = (self.model or '').strip()
+        return f"{b} {m}" if b and m else (b or m or self.name)
 
 
 # ============================================
@@ -637,7 +664,7 @@ class Electronic(BaseProduct):
 
     sale_items = GenericRelation('SaleItem', content_type_field='content_type', object_id_field='object_id')
     branch_stocks = GenericRelation('BranchStock', content_type_field='content_type', object_id_field='object_id', related_query_name='electronic')
-    gallery_images = GenericRelation('ProductImage',content_type_field='content_type',object_id_field='object_id',related_query_name='gallery_electronic',)
+    gallery_images = GenericRelation('ProductImage', content_type_field='content_type', object_id_field='object_id', related_query_name='gallery_electronic')
 
     class Meta:
         db_table = 'epa_electronics'
@@ -655,29 +682,17 @@ class Electronic(BaseProduct):
         ]
 
     def __str__(self):
-        return f"{self.product_code} - {self.brand} {self.model or self.model_number}"
+        return f"{self.product_code} - {self.brand} {self.model_number}"
 
     @property
     def image_url(self):
         return _build_cloudinary_url(self.image, resource_type='image')
 
-
     @property
     def display_name(self):
-        # Get brand, fallback to empty string
         b = (getattr(self, 'brand', '') or '').strip()
-        
-        # Get model or model_number safely
-        m = ''
-        if hasattr(self, 'model'):
-            m = (self.model or '').strip()
-        elif hasattr(self, 'model_number'):
-            m = (self.model_number or '').strip()
-            
-        # Combine them
-        if b and m:
-            return f"{b} {m}"
-        return b or m or self.name
+        m = (getattr(self, 'model_number', '') or '').strip()
+        return f"{b} {m}" if b and m else (b or m or self.name)
 
 
 # ============================================
@@ -710,7 +725,7 @@ class Accessory(BaseProduct):
 
     sale_items = GenericRelation('SaleItem', content_type_field='content_type', object_id_field='object_id')
     branch_stocks = GenericRelation('BranchStock', content_type_field='content_type', object_id_field='object_id', related_query_name='accessory')
-    gallery_images = GenericRelation('ProductImage',content_type_field='content_type',object_id_field='object_id',related_query_name='gallery_accessory',)
+    gallery_images = GenericRelation('ProductImage', content_type_field='content_type', object_id_field='object_id', related_query_name='gallery_accessory')
 
     class Meta:
         db_table = 'epa_accessories'
@@ -733,15 +748,11 @@ class Accessory(BaseProduct):
     def image_url(self):
         return _build_cloudinary_url(self.image, resource_type='image')
 
-
     @property
     def display_name(self):
         b = (self.brand or '').strip()
         m = (self.model or '').strip()
-        if b and m:
-            return f"{b} {m}"
-        return b or m or self.name
-
+        return f"{b} {m}" if b and m else (b or m or self.name)
 
 
 # ============================================
@@ -749,15 +760,6 @@ class Accessory(BaseProduct):
 # ============================================
 
 class DiscontinuedProduct(models.Model):
-    """
-    Marks a product as discontinued (e.g. Samsung A02 — replaced by A07).
-    The product row itself is NOT deleted: all units, sales, stock movements,
-    warranties and repairs remain intact and queryable.
-
-    Discontinuing sets product.is_active = False automatically, so the product
-    disappears from normal inventory / POS / storefront lists, but still shows
-    up under 'Discontinued' filters and its history stays reachable.
-    """
     REASON_CHOICES = (
         ('end_of_life',       'End of Life (manufacturer stopped)'),
         ('superseded',        'Superseded by a newer model'),
@@ -775,12 +777,10 @@ class DiscontinuedProduct(models.Model):
         help_text="Optional: only discontinue for this branch.",
     )
 
-    # Link to ANY product model (Phone / Electronic / Accessory)
     content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
     object_id = models.PositiveIntegerField(db_index=True)
     product = GenericForeignKey('content_type', 'object_id')
 
-    # Snapshot the name so it survives even if the product row is hard-deleted
     product_name = models.CharField(max_length=200, editable=False)
     product_code = models.CharField(max_length=50, blank=True, editable=False)
 
@@ -790,7 +790,6 @@ class DiscontinuedProduct(models.Model):
         help_text="e.g. 'Manufacturer discontinued this model; replaced by A07.'"
     )
 
-    # Optional replacement product (same generic-link pattern)
     replacement_content_type = models.ForeignKey(
         ContentType, on_delete=models.SET_NULL, null=True, blank=True,
         related_name='+',
@@ -813,21 +812,17 @@ class DiscontinuedProduct(models.Model):
             models.Index(fields=['company', 'discontinued_at']),
             models.Index(fields=['content_type', 'object_id']),
         ]
-        # A product can only be discontinued once per company (or per branch)
         unique_together = [['company', 'branch', 'content_type', 'object_id']]
 
     def __str__(self):
         return f"{self.product_name} — discontinued ({self.get_reason_display()})"
 
     def save(self, *args, **kwargs):
-        # Snapshot name/code
         if self.product:
             self.product_name = getattr(self.product, 'name', '') or str(self.product)
             self.product_code = getattr(self.product, 'product_code', '') or ''
         super().save(*args, **kwargs)
 
-
-    # ── Replacement product helpers ──────────────────────────────
     @property
     def replacement_product_name(self):
         obj = self.replacement_product
@@ -839,7 +834,6 @@ class DiscontinuedProduct(models.Model):
         return getattr(obj, 'product_code', '') or '' if obj else ''
 
     def set_replacement(self, product):
-        """Attach a replacement product (or clear it with None)."""
         if product is None:
             self.replacement_content_type = None
             self.replacement_object_id = None
@@ -851,7 +845,6 @@ class DiscontinuedProduct(models.Model):
         ])
 
 
-
 # ============================================
 # UNIT
 # ============================================
@@ -860,15 +853,19 @@ class Unit(models.Model):
     UNIT_TYPES = (('imei', 'IMEI Number'), ('serial', 'Serial Number'))
     STATUS_CHOICES = (('available', 'Available'), ('sold', 'Sold'), ('reserved', 'Reserved'), ('repair', 'Repair'))
 
+    company = models.ForeignKey(
+        Company, on_delete=models.CASCADE, related_name='units', null=True, blank=True,
+    )
     content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE, null=True, blank=True)
     object_id = models.PositiveIntegerField(null=True, blank=True)
     product = GenericForeignKey('content_type', 'object_id')
 
-    phone = models.ForeignKey(Phone, on_delete=models.CASCADE, null=True, blank=True, related_name='units')
+    smartphone = models.ForeignKey(Smartphone, on_delete=models.CASCADE, null=True, blank=True, related_name='units')
+    featurephone = models.ForeignKey(FeaturePhone, on_delete=models.CASCADE, null=True, blank=True, related_name='units')
     electronic = models.ForeignKey(Electronic, on_delete=models.CASCADE, null=True, blank=True, related_name='units')
     branch = models.ForeignKey('companies.Branch', on_delete=models.SET_NULL, null=True, blank=True, related_name='units')
 
-    identifier = models.CharField(max_length=100, unique=True, db_index=True)
+    identifier = models.CharField(max_length=100, db_index=True)
     unit_type = models.CharField(max_length=20, choices=UNIT_TYPES, default='imei')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='available')
     owner = models.ForeignKey(Owner, on_delete=models.SET_NULL, null=True, blank=True, related_name='units')
@@ -881,9 +878,18 @@ class Unit(models.Model):
     class Meta:
         db_table = 'epa_units'
         ordering = ['-created_at']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['identifier'],
+                condition=models.Q(unit_type='imei'),
+                name='unique_imei_globally',
+            ),
+        ]
         indexes = [
             models.Index(fields=['identifier']),
-            models.Index(fields=['phone', 'status']),
+            models.Index(fields=['company', 'identifier']),
+            models.Index(fields=['smartphone', 'status']),
+            models.Index(fields=['featurephone', 'status']),
             models.Index(fields=['electronic', 'status']),
             models.Index(fields=['owner']),
             models.Index(fields=['branch', 'status']),
@@ -892,26 +898,32 @@ class Unit(models.Model):
     def __str__(self):
         return f"{self.identifier} ({self.status})"
 
-
     def save(self, *args, **kwargs):
-        # Keep the generic FK in sync with the explicit FKs.
-        # Whichever explicit FK is set wins.
-        if self.phone_id:
-            self.content_type = ContentType.objects.get_for_model(Phone)
-            self.object_id = self.phone_id
+        if not self.company_id:
+            if self.smartphone_id:
+                self.company_id = self.smartphone.company_id
+            elif self.featurephone_id:
+                self.company_id = self.featurephone.company_id
+            elif self.electronic_id:
+                self.company_id = self.electronic.company_id
+
+        if self.smartphone_id:
+            self.content_type = ContentType.objects.get_for_model(Smartphone)
+            self.object_id = self.smartphone_id
+        elif self.featurephone_id:
+            self.content_type = ContentType.objects.get_for_model(FeaturePhone)
+            self.object_id = self.featurephone_id
         elif self.electronic_id:
             self.content_type = ContentType.objects.get_for_model(Electronic)
             self.object_id = self.electronic_id
         elif self.content_type_id and self.object_id:
-            # Generic fields already set manually — resolve the explicit FK
-            # so phone/electronic are never out of sync either.
-            if self.content_type.model == 'phone' and not self.phone_id:
-                self.phone_id = self.object_id
+            if self.content_type.model == 'smartphone' and not self.smartphone_id:
+                self.smartphone_id = self.object_id
+            elif self.content_type.model == 'featurephone' and not self.featurephone_id:
+                self.featurephone_id = self.object_id
             elif self.content_type.model == 'electronic' and not self.electronic_id:
                 self.electronic_id = self.object_id
         super().save(*args, **kwargs)
-
-
 
 
 # ============================================
@@ -998,21 +1010,16 @@ class Sale(models.Model):
         return f"Sale #{self.company_sale_id} - {self.customer_name}"
 
     def save(self, *args, **kwargs):
-        from django.db import IntegrityError, transaction
         from django.db.models import Max
 
         if self._state.adding:
             with transaction.atomic():
-                # Lock the company row to serialize sale number generation
-                # per company, avoiding race conditions.
                 last_sale = (
                     Sale.objects.select_for_update()
                     .filter(company=self.company)
                     .aggregate(max_num=Max('sale_number'))
                 )
                 self.sale_number = (last_sale['max_num'] or 0) + 1
-
-                # Per-company sale id + barcode derived from sale_number
                 self.company_sale_id = f"SALE-{str(self.sale_number).zfill(5)}"
                 if not self.barcode_number:
                     self.barcode_number = f"BAR-{str(self.sale_number).zfill(6)}"
@@ -1032,14 +1039,18 @@ class Sale(models.Model):
 
     @property
     def item_count(self):
-        """Total number of items (sum of quantities) across all sale lines."""
-        from django.db.models import Sum
         return self.items.aggregate(total=Sum('quantity'))['total'] or 0
 
 
 class SaleItem(models.Model):
+    company = models.ForeignKey(
+        Company, on_delete=models.CASCADE, related_name='sale_items', null=True, blank=True,
+    )
     sale = models.ForeignKey(Sale, on_delete=models.CASCADE, related_name='items')
-    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE, limit_choices_to={'app_label': 'epa_shop', 'model__in': ['electronic', 'phone', 'accessory']})
+    content_type = models.ForeignKey(
+        ContentType, on_delete=models.CASCADE,
+        limit_choices_to={'app_label': 'epa_shop', 'model__in': ['electronic', 'smartphone', 'featurephone', 'accessory']},
+    )
     object_id = models.PositiveIntegerField(db_index=True)
     item = GenericForeignKey('content_type', 'object_id')
     unit = models.ForeignKey(Unit, on_delete=models.SET_NULL, null=True, blank=True, related_name='sale_items')
@@ -1055,10 +1066,22 @@ class SaleItem(models.Model):
 
     class Meta:
         db_table = 'epa_sale_items'
-        indexes = [models.Index(fields=['content_type', 'object_id']), models.Index(fields=['unit'])]
+        indexes = [
+            models.Index(fields=['company', 'sale']),
+            models.Index(fields=['content_type', 'object_id']),
+            models.Index(fields=['unit']),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self.company_id and self.sale_id:
+            self.company_id = self.sale.company_id
+        super().save(*args, **kwargs)
 
 
 class ReturnItem(models.Model):
+    company = models.ForeignKey(
+        Company, on_delete=models.CASCADE, related_name='return_items', null=True, blank=True,
+    )
     sale = models.ForeignKey(Sale, on_delete=models.CASCADE, related_name='returns')
     sale_item = models.ForeignKey(SaleItem, on_delete=models.CASCADE, related_name='return_items')
     quantity = models.PositiveIntegerField()
@@ -1072,9 +1095,16 @@ class ReturnItem(models.Model):
 
     class Meta:
         ordering = ['-processed_at']
+        indexes = [models.Index(fields=['company', 'sale'])]
 
     def __str__(self):
         return f'Return #{self.id} — Sale #{self.sale_id} — {self.quantity}×'
+
+    def save(self, *args, **kwargs):
+        if not self.company_id and self.sale_id:
+            self.company_id = self.sale.company_id
+        super().save(*args, **kwargs)
+
 
 # ============================================
 # STOCK MOVEMENT
@@ -1126,8 +1156,6 @@ class StockMovement(models.Model):
             models.Index(fields=['company', 'movement_type', 'created_at']),
             models.Index(fields=['content_type', 'object_id']),
         ]
-        # Prevent double-posting the same movement for the same reference
-        # within the same company (e.g. stock being decremented twice for one sale).
         unique_together = [
             ['company', 'reference_model', 'reference_id', 'movement_type', 'content_type', 'object_id'],
         ]
@@ -1150,6 +1178,7 @@ class StockMovement(models.Model):
             return f"ID: {self.object_id}"
         return "-"
 
+
 # ============================================
 # PURCHASE ORDER
 # ============================================
@@ -1159,7 +1188,7 @@ class PurchaseOrder(models.Model):
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='purchase_orders')
     branch = models.ForeignKey('companies.Branch', on_delete=models.CASCADE, related_name='purchase_orders')
     supplier = models.ForeignKey(Supplier, on_delete=models.CASCADE, related_name='purchase_orders')
-    order_number = models.CharField(max_length=50, unique=True)
+    order_number = models.CharField(max_length=50)
     order_date = models.DateField(default=timezone.now)
     expected_delivery_date = models.DateField(null=True, blank=True)
     received_date = models.DateField(null=True, blank=True)
@@ -1174,10 +1203,15 @@ class PurchaseOrder(models.Model):
 
     class Meta:
         db_table = 'epa_purchase_orders'
+        unique_together = [['company', 'order_number']]
 
 
 class PurchaseOrderItem(models.Model):
+    company = models.ForeignKey(
+        Company, on_delete=models.CASCADE, related_name='purchase_order_items', null=True, blank=True,
+    )
     purchase_order = models.ForeignKey(PurchaseOrder, on_delete=models.CASCADE, related_name='items')
+
     content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
     object_id = models.PositiveIntegerField()
     product = GenericForeignKey('content_type', 'object_id')
@@ -1192,6 +1226,12 @@ class PurchaseOrderItem(models.Model):
 
     class Meta:
         db_table = 'epa_purchase_order_items'
+        indexes = [models.Index(fields=['company', 'purchase_order'])]
+
+    def save(self, *args, **kwargs):
+        if not self.company_id and self.purchase_order_id:
+            self.company_id = self.purchase_order.company_id
+        super().save(*args, **kwargs)
 
 
 # ============================================
@@ -1212,7 +1252,7 @@ class Warranty(models.Model):
 
     product_name = models.CharField(max_length=200)
     serial_number = models.CharField(max_length=100, blank=True)
-    warranty_number = models.CharField(max_length=50, unique=True)
+    warranty_number = models.CharField(max_length=50)
     start_date = models.DateField()
     end_date = models.DateField()
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='active')
@@ -1224,6 +1264,7 @@ class Warranty(models.Model):
     class Meta:
         db_table = 'epa_warranties'
         ordering = ['-created_at']
+        unique_together = [['company', 'warranty_number']]
 
 
 # ============================================
@@ -1244,7 +1285,7 @@ class Repair(models.Model):
 
     product_name = models.CharField(max_length=200)
     serial_number = models.CharField(max_length=100, blank=True)
-    repair_number = models.CharField(max_length=50, unique=True)
+    repair_number = models.CharField(max_length=50)
     issue_description = models.TextField()
     diagnosis = models.TextField(blank=True)
     solution = models.TextField(blank=True)
@@ -1263,6 +1304,7 @@ class Repair(models.Model):
     class Meta:
         db_table = 'epa_repairs'
         ordering = ['-received_date']
+        unique_together = [['company', 'repair_number']]
 
 
 # ============================================
@@ -1278,7 +1320,7 @@ class COGSAccount(models.Model):
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='cogs_accounts')
     branch = models.ForeignKey('companies.Branch', on_delete=models.CASCADE, related_name='cogs_accounts', null=True, blank=True)
     account_name = models.CharField(max_length=200)
-    account_code = models.CharField(max_length=50, unique=True)
+    account_code = models.CharField(max_length=50)
     account_type = models.CharField(max_length=20, choices=ACCOUNT_TYPES, default='main')
     current_balance = models.DecimalField(max_digits=15, decimal_places=2, default=0)
     total_credited = models.DecimalField(max_digits=15, decimal_places=2, default=0)
@@ -1291,6 +1333,7 @@ class COGSAccount(models.Model):
     class Meta:
         db_table = 'finance_cogs_accounts'
         ordering = ['account_code']
+        unique_together = [['company', 'account_code']]
 
     def __str__(self):
         return f"{self.account_code} - {self.account_name} (Balance: {self.current_balance})"
@@ -1354,7 +1397,7 @@ class PurchaseRecord(models.Model):
     branch = models.ForeignKey('companies.Branch', on_delete=models.CASCADE, related_name='purchase_records')
     cogs_account = models.ForeignKey(COGSAccount, on_delete=models.SET_NULL, null=True, blank=True, related_name='purchases')
     cogs_transaction = models.ForeignKey(COGSTransaction, on_delete=models.SET_NULL, null=True, blank=True, related_name='purchase_record')
-    purchase_number = models.CharField(max_length=50, unique=True)
+    purchase_number = models.CharField(max_length=50)
     purchase_type = models.CharField(max_length=20, choices=PURCHASE_TYPES)
     purchase_date = models.DateField(default=timezone.now)
     amount = models.DecimalField(max_digits=15, decimal_places=2)
@@ -1381,6 +1424,7 @@ class PurchaseRecord(models.Model):
     class Meta:
         db_table = 'finance_purchase_records'
         ordering = ['-purchase_date']
+        unique_together = [['company', 'purchase_number']]
 
     def __str__(self):
         return f"Purchase #{self.purchase_number} - {self.supplier_name} ({self.total_amount})"

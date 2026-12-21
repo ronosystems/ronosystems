@@ -3,7 +3,7 @@ import inspect
 from django.db.models import Q, Sum
 from django.urls import reverse
 
-from apps.epa_shop.models import Phone, Electronic, Accessory, ProductImage
+from apps.epa_shop.models import Smartphone, FeaturePhone, Electronic, Accessory, ProductImage
 from apps.kuku_biz.models import Flock
 from apps.chama.models import Savings, Loan
 from apps.companies.models import Branch
@@ -29,14 +29,19 @@ def _serialize_product(p):
 
     # 2. If no main image, fall back to the ProductImage gallery
     if not img_url:
-        ctype_model = 'phone' if isinstance(p, Phone) else 'electronic' if isinstance(p, Electronic) else 'accessory'
+        ctype_model = (
+            'smartphone' if isinstance(p, Smartphone)
+            else 'featurephone' if isinstance(p, FeaturePhone)
+            else 'electronic' if isinstance(p, Electronic)
+            else 'accessory'
+        )
         gallery_img = ProductImage.objects.filter(
             company=p.company,
             content_type__model=ctype_model,
             object_id=p.id,
             is_active=True
         ).order_by('-is_primary', 'display_order', 'id').first()
-        
+
         if gallery_img and gallery_img.image_url:
             img_url = gallery_img.image_url
 
@@ -44,7 +49,7 @@ def _serialize_product(p):
         'id': p.id,
         'name': p.name,
         'brand': getattr(p, 'brand', ''),
-        'price': float(p.selling_price), # Selling price ONLY
+        'price': float(p.selling_price),  # Selling price ONLY
         'in_stock': stock_qty > 0,
         'stock_quantity': stock_qty,
         'image_url': img_url or "",
@@ -56,19 +61,27 @@ def _serialize_product(p):
 # ============================================
 def search_products(company, query, limit=5):
     q = Q(name__icontains=query) | Q(brand__icontains=query)
-    phones = Phone.objects.filter(company=company, is_active=True).filter(q)[:limit]
+    smartphones = Smartphone.objects.filter(company=company, is_active=True).filter(q)[:limit]
+    featurephones = FeaturePhone.objects.filter(company=company, is_active=True).filter(q)[:limit]
     electronics = Electronic.objects.filter(company=company, is_active=True).filter(q)[:limit]
     accessories = Accessory.objects.filter(company=company, is_active=True).filter(q)[:limit]
-    
+
     results = []
-    for p in list(phones) + list(electronics) + list(accessories):
+    for p in list(smartphones) + list(featurephones) + list(electronics) + list(accessories):
         results.append(_serialize_product(p))
-        
+
     return results
 
 
 def get_product_details(company, product_id, model_type):
-    model_map = {'phone': Phone, 'electronic': Electronic, 'accessory': Accessory}
+    model_map = {
+        'smartphone': Smartphone,
+        'featurephone': FeaturePhone,
+        'electronic': Electronic,
+        'accessory': Accessory,
+        # Legacy alias — old conversations/LLM may still send 'phone'
+        'phone': Smartphone,
+    }
     Model = model_map.get(model_type)
     if not Model:
         return {'error': 'Unknown model type'}
@@ -76,7 +89,7 @@ def get_product_details(company, product_id, model_type):
         p = Model.objects.get(company=company, id=product_id)
     except Model.DoesNotExist:
         return {'error': 'Product not found'}
-    
+
     return _serialize_product(p)
 
 
@@ -92,12 +105,12 @@ def get_order_status(company, phone_number=None, order_number=None):
     Look up a customer's order status via their phone number or the order number.
     """
     from apps.cart_orders.models import Order
-    
+
     if not phone_number and not order_number:
         return {'error': 'Please provide either a phone number or an order number.'}
 
     qs = Order.objects.filter(company=company)
-    
+
     if order_number:
         qs = qs.filter(order_number__iexact=order_number)
     elif phone_number:
@@ -105,7 +118,7 @@ def get_order_status(company, phone_number=None, order_number=None):
 
     # Return the 3 most recent orders
     orders = qs.order_by('-created_at')[:3]
-    
+
     results = []
     for o in orders:
         results.append({
@@ -115,10 +128,10 @@ def get_order_status(company, phone_number=None, order_number=None):
             'total_amount': float(o.total_amount),
             'item_count': o.item_count,
         })
-        
+
     if not results:
         return {'error': 'No orders found for that phone number or order number.'}
-        
+
     return results
 
 
@@ -150,12 +163,12 @@ def get_workshop_jobs(company, phone_number=None):
     """
     from apps.workshop.models import WorkshopJob
     jobs = WorkshopJob.objects.filter(company=company).order_by('-created_at')
-    
+
     if phone_number:
         jobs = jobs.filter(customer__phone__icontains=phone_number)
-        
+
     results = []
-    for j in jobs[:5]: # Limit to 5 most recent
+    for j in jobs[:5]:  # Limit to 5 most recent
         results.append({
             'ticket_number': j.ticket_number,
             'device': j.device_name,
@@ -228,11 +241,11 @@ def get_system_url(url_name):
         'cart': 'cart-orders:view-cart',
         'contact': 'contact',
     }
-    
+
     django_name = valid_routes.get(url_name.lower())
     if not django_name:
         return {'error': f"Route '{url_name}' not recognized."}
-        
+
     try:
         path = reverse(django_name)
         return {'url_path': path}
@@ -283,7 +296,10 @@ TOOL_SCHEMAS = {
                 'type': 'object',
                 'properties': {
                     'product_id': {'type': 'integer'},
-                    'model_type': {'type': 'string', 'enum': ['phone', 'electronic', 'accessory']},
+                    'model_type': {
+                        'type': 'string',
+                        'enum': ['smartphone', 'featurephone', 'electronic', 'accessory'],
+                    },
                 },
                 'required': ['product_id', 'model_type'],
             },
@@ -298,7 +314,10 @@ TOOL_SCHEMAS = {
                 'type': 'object',
                 'properties': {
                     'product_id': {'type': 'integer'},
-                    'model_type': {'type': 'string', 'enum': ['phone', 'electronic', 'accessory']},
+                    'model_type': {
+                        'type': 'string',
+                        'enum': ['smartphone', 'featurephone', 'electronic', 'accessory'],
+                    },
                 },
                 'required': ['product_id', 'model_type'],
             },
@@ -351,7 +370,7 @@ TOOL_SCHEMAS = {
                 'type': 'object',
                 'properties': {
                     'url_name': {
-                        'type': 'string', 
+                        'type': 'string',
                         'enum': ['login', 'signup', 'home', 'store', 'cart', 'contact']
                     },
                 },
@@ -379,7 +398,7 @@ def dispatch_tool(name, args, *, company, user):
     # Get the expected arguments for this function
     sig = inspect.signature(fn)
     valid_params = sig.parameters.keys()
-    
+
     # Filter out any args the AI hallucinated that aren't in the function signature
     kwargs = {k: v for k, v in args.items() if k in valid_params}
 

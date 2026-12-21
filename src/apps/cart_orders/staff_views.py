@@ -11,12 +11,10 @@ from django.views.decorators.http import require_POST
 from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
-from django.shortcuts import render, redirect
 from apps.epa_shop.models import Unit
 from decimal import Decimal
 from .models import Order
 import json
-
 
 
 # ============================================
@@ -38,6 +36,7 @@ def _get_company(request):
 
 from apps.companies.support_utils import get_active_company
 
+
 # ============================================
 # 1. ORDER QUEUE
 # ============================================
@@ -50,7 +49,7 @@ def order_list(request):
     """
     # 🔥 FIX: Use the support-aware util
     company, is_viewing_company = get_active_company(request)
-    
+
     if not company:
         return redirect('/')
 
@@ -84,7 +83,6 @@ def order_list(request):
         'is_admin':      is_admin,
     }
     return render(request, 'cart_orders/staff_orders.html', context)
-
 
 
 # ============================================
@@ -184,7 +182,7 @@ def confirm_order(request, order_id):
 
     company = _get_company(request)
     order = Order.objects.filter(id=order_id, company=company).first()
-    
+
     if not order or order.status not in ('picked', 'confirmed') or order.sale_id:
         return JsonResponse({'success': False, 'error': 'Invalid order.'}, status=400)
 
@@ -226,16 +224,16 @@ def confirm_order(request, order_id):
                 qty = int(submitted_quantities.get(str(oi.id), oi.quantity))  # <-- USE SUBMITTED QTY
 
                 cat = oi.content_type.model
-                
-                # Handle Unit selection for Phones/Electronics
-                if cat in ('phone', 'electronic'):
+
+                # Handle Unit selection for Smartphones/FeaturePhones/Electronics
+                if cat in ('smartphone', 'featurephone', 'electronic'):
                     unit_ids = selected_units.get(str(oi.id), [])
                     if len(unit_ids) != qty:  # <-- CHECK AGAINST SUBMITTED QTY
                         raise Exception(
                             f"Please select exactly {qty} unit(s) for {product.name}. "
                             f"You selected {len(unit_ids)}."
                         )
-                    
+
                     for u_id in unit_ids:
                         unit = Unit.objects.get(id=u_id, status='available')
                         unit.status = 'sold'
@@ -277,7 +275,6 @@ def confirm_order(request, order_id):
         import traceback
         traceback.print_exc()
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
-
 
 
 # ============================================
@@ -345,7 +342,7 @@ def delete_order(request, order_id):
     # Add your admin check here
     if not request.user.is_superuser and request.user.role != 'company_admin':
         return JsonResponse({'success': False, 'error': 'Unauthorized'}, status=403)
-        
+
     try:
         order = Order.objects.get(id=order_id)
         order.delete()
@@ -420,30 +417,27 @@ def approve_cancellation(request, order_id):
     })
 
 
-
 @login_required
 def search_units_api(request):
     """AJAX endpoint to search available units by IMEI/Serial"""
     query = request.GET.get('q', '').strip()
     company = _get_company(request)
-    
+
     if len(query) < 2 or not company:
         return JsonResponse({'results': []})
 
-    # Search across both Phone and Electronic units
     units = Unit.objects.filter(
         Q(identifier__icontains=query) | Q(identifier__istartswith=query),
         status='available'
-    ).select_related('phone', 'electronic')[:20] # Limit to 20 results
+    ).select_related('smartphone', 'featurephone', 'electronic')[:20]
 
     results = []
     for u in units:
-        # Filter by company to prevent cross-tenant data leaks
-        if (u.phone and u.phone.company == company) or (u.electronic and u.electronic.company == company):
-            product_name = u.phone.name if u.phone else u.electronic.name
+        product = u.smartphone or u.featurephone or u.electronic
+        if product and product.company == company:
             results.append({
                 'id': u.id,
-                'text': f"{u.identifier} - {product_name}"
+                'text': f"{u.identifier} - {product.name}"
             })
 
     return JsonResponse({'results': results})
@@ -453,7 +447,7 @@ def search_units_api(request):
 def link_sale_page(request, order_id):
     company = _get_company(request)
     order = Order.objects.filter(id=order_id, company=company).first()
-    
+
     if not order or order.status not in ('picked', 'confirmed') or order.sale_id:
         return redirect('cart-orders:order-list')
 
@@ -462,20 +456,22 @@ def link_sale_page(request, order_id):
         product = oi.product
         available_units = []
         available_stock = 0
-        
-        if oi.content_type.model in ('phone', 'electronic'):
-            if oi.content_type.model == 'phone':
-                available_units = Unit.objects.filter(phone=product, status='available')
+
+        if oi.content_type.model in ('smartphone', 'featurephone', 'electronic'):
+            if oi.content_type.model == 'smartphone':
+                available_units = Unit.objects.filter(smartphone=product, status='available')
+            elif oi.content_type.model == 'featurephone':
+                available_units = Unit.objects.filter(featurephone=product, status='available')
             else:
                 available_units = Unit.objects.filter(electronic=product, status='available')
             available_stock = available_units.count()
         else:
             available_stock = product.total_quantity_in_stock
-            
+
         items_data.append({
             'order_item': oi,
             'product': product,
-            'is_serialized': oi.content_type.model in ('phone', 'electronic'),
+            'is_serialized': oi.content_type.model in ('smartphone', 'featurephone', 'electronic'),
             'available_units': available_units,
             'available_stock': available_stock,
         })
@@ -509,7 +505,7 @@ def pay_pending_order(request, order_id):
             # Update the Sale
             order.sale.payment_status = 'paid'
             order.sale.save(update_fields=['payment_status'])
-            
+
             # Optional: Change order status so it's no longer "Fulfilled (Pending)"
             # If you want a distinct status for fulfilled+paid, you can use 'fulfilled'
             # The template will now see sale.payment_status == 'paid' and show "Completed Order"
@@ -522,12 +518,11 @@ def pay_pending_order(request, order_id):
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
 
 
-
 @login_required
 def order_archive_detail(request, order_id):
     company = _get_company(request)
     order = Order.objects.filter(id=order_id, company=company, status='fulfilled').first()
-    
+
     if not order:
         return redirect('cart-orders:order-list')
 
@@ -536,6 +531,3 @@ def order_archive_detail(request, order_id):
         'sale': order.sale,  # The linked Sale object
     }
     return render(request, 'cart_orders/order_archive.html', context)
-
-
-    

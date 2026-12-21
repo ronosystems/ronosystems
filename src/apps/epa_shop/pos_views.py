@@ -5,7 +5,7 @@ from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from apps.companies.models import Branch, Company
-from .models import Phone, Electronic, Accessory, Unit, Sale
+from .models import Smartphone, FeaturePhone, Electronic, Accessory, Unit, Sale
 from django.utils import timezone
 from django.db.models import Sum, Q
 from django.http import JsonResponse
@@ -16,6 +16,7 @@ from apps.accounts.models import Membership
 from apps.companies.support_utils import get_active_company
 from apps.companies.settings_views import get_company_settings
 from apps.customers.models import Customer
+from django.db import transaction
 
 
 # ============================================
@@ -39,14 +40,12 @@ def get_pos_tax_config(company):
 # OWNER / SUPERUSER HELPERS
 # ============================================
 def _is_owner_user(user):
-    """True for superusers or super_admin role."""
     if not user or not getattr(user, 'is_authenticated', False):
         return False
     return bool(getattr(user, 'is_superuser', False) or getattr(user, 'role', '') == 'super_admin')
 
 
 def _make_cashier_dict(membership, company, override_role=None):
-    """Build the session cashier dict from a Membership."""
     return {
         'id': membership.user_id,
         'name': membership.user.full_name or membership.user.username,
@@ -61,20 +60,11 @@ def _make_cashier_dict(membership, company, override_role=None):
 
 
 def _owner_membership_for(company, request_user=None):
-    """
-    Find (or create in-session) an owner cashier payload.
-    Preference:
-      1. If the authenticated Django user is owner → use that user.
-      2. Else use Membership.find_owner_membership(company).
-    Returns (cashier_dict, membership_obj) or (None, None).
-    """
-    # 1. Authenticated owner user
     if _is_owner_user(request_user):
         membership = Membership.objects.select_related('user', 'company', 'branch').filter(
             company=company, user=request_user, is_active=True
         ).first()
         if not membership:
-            # Owner has no membership row in this company — synthesize one
             return {
                 'id': request_user.id,
                 'name': request_user.full_name or request_user.username,
@@ -88,7 +78,6 @@ def _owner_membership_for(company, request_user=None):
             }, None
         return _make_cashier_dict(membership, company, override_role='super_admin'), membership
 
-    # 2. Any owner membership in the company
     membership = Membership.find_owner_membership(company)
     if membership:
         return _make_cashier_dict(membership, company, override_role='super_admin'), membership
@@ -100,12 +89,10 @@ def _owner_membership_for(company, request_user=None):
 # CASHIER SESSION HELPERS
 # ============================================
 def _current_cashier(request):
-    """Return the cashier dict from session or None."""
     return request.session.get('pos_cashier')
 
 
 def _require_cashier(request):
-    """Return (cashier, error_response). Use in every POS data endpoint."""
     cashier = _current_cashier(request)
     if not cashier:
         return None, JsonResponse(
@@ -116,7 +103,6 @@ def _require_cashier(request):
 
 
 def _pos_scope(request):
-    """Returns (company, cashier, branch_id, error) — kwa API endpoints za PIN."""
     cashier, err = _require_cashier(request)
     if err:
         return None, None, None, err
@@ -128,7 +114,6 @@ def _pos_scope(request):
 
 
 def _page_scope(request):
-    """Returns (company, branch_id, is_viewing, error_redirect) — kwa dashboard (request.user)."""
     company, is_viewing_company = get_active_company(request)
     if not company:
         if _is_owner_user(request.user):
@@ -187,11 +172,6 @@ def pos_preload_cashiers(request):
 @require_POST
 @csrf_exempt
 def pos_cashier_login(request):
-    """
-    Public PIN-based login. No Django session required.
-    Company is resolved from domain (or ?company_id= for shared domains).
-    Superusers/super_admins bypass PIN validation.
-    """
     try:
         data = json.loads(request.body)
         company, _ = get_active_company(request)
@@ -211,13 +191,11 @@ def pos_cashier_login(request):
         membership = None
         cashier = None
 
-        # ---- 1. Try normal PIN lookup ----
         if len(digits) == 4:
             membership = Membership.find_by_pin(company, digits)
             if membership and membership.check_pos_pin(digits):
                 cashier = _make_cashier_dict(membership, company)
             else:
-                # Try owner membership by raw PIN too
                 for m in Membership.objects.select_related('user', 'branch').filter(
                     company=company, is_active=True
                 ):
@@ -226,7 +204,6 @@ def pos_cashier_login(request):
                         cashier = _make_cashier_dict(m, company, override_role='super_admin')
                         break
 
-        # ---- 2. Owner bypass (no valid PIN required) ----
         if not cashier:
             owner_cashier, owner_membership = _owner_membership_for(company, request.user)
             if owner_cashier:
@@ -238,7 +215,6 @@ def pos_cashier_login(request):
                 return JsonResponse({'success': False, 'error': 'PIN must be 4 digits.'}, status=400)
             return JsonResponse({'success': False, 'error': 'Invalid PIN for this company.'}, status=401)
 
-        # ---- Session setup ----
         request.session['pos_cashier'] = cashier
         request.session['pos_company_id'] = company.id
         request.session.modified = True
@@ -256,7 +232,6 @@ def pos_cashier_login(request):
 
 @require_POST
 def pos_cashier_lock(request):
-    """Lock the terminal — clear the cashier from session."""
     request.session.pop('pos_cashier', None)
     request.session.pop('pos_company_id', None)
     request.session.modified = True
@@ -269,7 +244,6 @@ def pos_cashier_lock(request):
 # ============================================
 @require_GET
 def pos_dashboard(request):
-    """Point of Sale Dashboard"""
     company, branch_id, is_viewing_company, err = _page_scope(request)
     if err:
         return err
@@ -339,18 +313,19 @@ def pos_search_products(request):
             if not cashier_branch:
                 return JsonResponse({'products': []})
 
-        phones = Phone.objects.filter(company=company, is_active=True)
+        # ---------- Smartphones ----------
+        smartphones = Smartphone.objects.filter(company=company, is_active=True)
         if search_term:
-            phones = phones.filter(
+            smartphones = smartphones.filter(
                 Q(name__icontains=search_term) |
                 Q(brand__icontains=search_term) |
                 Q(model__icontains=search_term) |
                 Q(product_code__icontains=search_term)
             )
-        if category_filter != 'all' and category_filter != 'phones':
-            phones = phones.none()
-        for phone in phones:
-            units_qs = Unit.objects.filter(phone=phone, status='available')
+        if category_filter not in ('all', 'phones', 'smartphones'):
+            smartphones = smartphones.none()
+        for phone in smartphones:
+            units_qs = Unit.objects.filter(smartphone=phone, status='available')
             if cashier_branch:
                 units_qs = units_qs.filter(branch=cashier_branch)
             units_list = list(units_qs)
@@ -361,7 +336,7 @@ def pos_search_products(request):
                 'name': phone.display_name,
                 'brand': phone.brand,
                 'model': phone.model,
-                'category': 'Phone',
+                'category': 'Smartphone',
                 'price': float(phone.selling_price),
                 'best_price': float(phone.best_price) if phone.best_price else 0,
                 'stock': len(units_list),
@@ -375,6 +350,44 @@ def pos_search_products(request):
                 'battery_capacity': phone.battery_capacity or '',
             })
 
+        # ---------- Feature Phones ----------
+        featurephones = FeaturePhone.objects.filter(company=company, is_active=True)
+        if search_term:
+            featurephones = featurephones.filter(
+                Q(name__icontains=search_term) |
+                Q(brand__icontains=search_term) |
+                Q(model__icontains=search_term) |
+                Q(product_code__icontains=search_term)
+            )
+        if category_filter not in ('all', 'phones', 'featurephones'):
+            featurephones = featurephones.none()
+        for phone in featurephones:
+            units_qs = Unit.objects.filter(featurephone=phone, status='available')
+            if cashier_branch:
+                units_qs = units_qs.filter(branch=cashier_branch)
+            units_list = list(units_qs)
+            if cashier_branch and not units_list:
+                continue
+            products.append({
+                'product_code': phone.product_code,
+                'name': phone.display_name,
+                'brand': phone.brand,
+                'model': phone.model,
+                'category': 'Feature Phone',
+                'price': float(phone.selling_price),
+                'best_price': float(phone.best_price) if phone.best_price else 0,
+                'stock': len(units_list),
+                'units': [{'identifier': u.identifier, 'status': u.status} for u in units_list],
+                'image': phone.image_url,
+                'ram': phone.ram or '',
+                'storage_capacity': phone.storage_capacity or '',
+                'screen_size': phone.screen_size or '',
+                'color': phone.color or '',
+                'condition': phone.condition or 'new',
+                'battery_capacity': phone.battery_capacity or '',
+            })
+
+        # ---------- Electronics ----------
         electronics = Electronic.objects.filter(company=company, is_active=True)
         if search_term:
             electronics = electronics.filter(
@@ -411,6 +424,7 @@ def pos_search_products(request):
                 'color': item.color or '',
             })
 
+        # ---------- Accessories ----------
         accessories = Accessory.objects.filter(company=company, is_active=True)
         if search_term:
             accessories = accessories.filter(
@@ -464,7 +478,9 @@ def pos_all_units(request):
         cashier_branch = Branch.objects.filter(id=cashier_branch_id).first() if cashier_branch_id else None
 
         units = Unit.objects.filter(status='available').filter(
-            Q(phone__company=company) | Q(electronic__company=company)
+            Q(smartphone__company=company)
+            | Q(featurephone__company=company)
+            | Q(electronic__company=company)
         )
 
         if cashier_branch:
@@ -474,8 +490,11 @@ def pos_all_units(request):
         for u in units:
             product_code = None
             unit_type = 'IMEI'
-            if u.phone:
-                product_code = u.phone.product_code
+            if u.smartphone:
+                product_code = u.smartphone.product_code
+                unit_type = 'IMEI'
+            elif u.featurephone:
+                product_code = u.featurephone.product_code
                 unit_type = 'IMEI'
             elif u.electronic:
                 product_code = u.electronic.product_code
@@ -517,22 +536,23 @@ def pos_search_barcode(request):
 
         units_payload = []
 
-        # 1. PHONES
-        phones_qs = Phone.objects.filter(company=company, is_active=True)
+        # 1a. SMARTPHONES
+        smartphones_qs = Smartphone.objects.filter(company=company, is_active=True)
         seen_phone_codes = set()
-        phone_units = Unit.objects.filter(
-            phone__company=company, status='available', identifier__icontains=q
-        ).select_related('phone')
+
+        smartphone_units = Unit.objects.filter(
+            smartphone__company=company, status='available', identifier__icontains=q
+        ).select_related('smartphone')
         if cashier_branch:
-            phone_units = phone_units.filter(branch=cashier_branch)
-        for u in phone_units:
-            p = u.phone
+            smartphone_units = smartphone_units.filter(branch=cashier_branch)
+        for u in smartphone_units:
+            p = u.smartphone
             seen_phone_codes.add(p.product_code)
-            stock_qs = Unit.objects.filter(phone=p, status='available')
+            stock_qs = Unit.objects.filter(smartphone=p, status='available')
             if cashier_branch:
                 stock_qs = stock_qs.filter(branch=cashier_branch)
             units_payload.append({
-                'identifier': u.identifier, 'unit_type': 'IMEI', 'category': 'Phone',
+                'identifier': u.identifier, 'unit_type': 'IMEI', 'category': 'Smartphone',
                 'product_code': p.product_code, 'name': p.display_name,
                 'brand': p.brand, 'model': p.model,
                 'price': float(p.selling_price),
@@ -546,11 +566,11 @@ def pos_search_barcode(request):
                 },
                 'image': p.image_url,
             })
-        phone_barcode_matches = phones_qs.filter(barcode__iexact=q)
-        for p in phone_barcode_matches:
+        smartphone_barcode_matches = smartphones_qs.filter(barcode__iexact=q)
+        for p in smartphone_barcode_matches:
             if p.product_code in seen_phone_codes:
                 continue
-            stock_qs = Unit.objects.filter(phone=p, status='available')
+            stock_qs = Unit.objects.filter(smartphone=p, status='available')
             if cashier_branch:
                 stock_qs = stock_qs.filter(branch=cashier_branch)
             branch_stock = stock_qs.count()
@@ -558,7 +578,7 @@ def pos_search_barcode(request):
                 continue
             seen_phone_codes.add(p.product_code)
             units_payload.append({
-                'identifier': p.barcode, 'unit_type': 'Barcode', 'category': 'Phone',
+                'identifier': p.barcode, 'unit_type': 'Barcode', 'category': 'Smartphone',
                 'product_code': p.product_code, 'name': p.display_name,
                 'brand': p.brand, 'model': p.model,
                 'price': float(p.selling_price),
@@ -572,11 +592,11 @@ def pos_search_barcode(request):
                 },
                 'image': p.image_url,
             })
-        phone_code_matches = phones_qs.filter(product_code__icontains=q)
-        for p in phone_code_matches:
+        smartphone_code_matches = smartphones_qs.filter(product_code__icontains=q)
+        for p in smartphone_code_matches:
             if p.product_code in seen_phone_codes:
                 continue
-            stock_qs = Unit.objects.filter(phone=p, status='available')
+            stock_qs = Unit.objects.filter(smartphone=p, status='available')
             if cashier_branch:
                 stock_qs = stock_qs.filter(branch=cashier_branch)
             branch_stock = stock_qs.count()
@@ -584,7 +604,90 @@ def pos_search_barcode(request):
                 continue
             seen_phone_codes.add(p.product_code)
             units_payload.append({
-                'identifier': p.product_code, 'unit_type': 'SKU', 'category': 'Phone',
+                'identifier': p.product_code, 'unit_type': 'SKU', 'category': 'Smartphone',
+                'product_code': p.product_code, 'name': p.display_name,
+                'brand': p.brand, 'model': p.model,
+                'price': float(p.selling_price),
+                'best_price': float(p.best_price) if p.best_price else 0,
+                'stock': branch_stock, 'branch_id': None,
+                'specs': {
+                    'ram': p.ram or '', 'storage_capacity': p.storage_capacity or '',
+                    'screen_size': p.screen_size or '', 'color': p.color or '',
+                    'condition': p.condition or 'new',
+                    'battery_capacity': p.battery_capacity or '',
+                },
+                'image': p.image_url,
+            })
+
+        # 1b. FEATURE PHONES
+        featurephones_qs = FeaturePhone.objects.filter(company=company, is_active=True)
+        seen_featurephone_codes = set()
+
+        featurephone_units = Unit.objects.filter(
+            featurephone__company=company, status='available', identifier__icontains=q
+        ).select_related('featurephone')
+        if cashier_branch:
+            featurephone_units = featurephone_units.filter(branch=cashier_branch)
+        for u in featurephone_units:
+            p = u.featurephone
+            seen_featurephone_codes.add(p.product_code)
+            stock_qs = Unit.objects.filter(featurephone=p, status='available')
+            if cashier_branch:
+                stock_qs = stock_qs.filter(branch=cashier_branch)
+            units_payload.append({
+                'identifier': u.identifier, 'unit_type': 'IMEI', 'category': 'Feature Phone',
+                'product_code': p.product_code, 'name': p.display_name,
+                'brand': p.brand, 'model': p.model,
+                'price': float(p.selling_price),
+                'best_price': float(p.best_price) if p.best_price else 0,
+                'stock': stock_qs.count(), 'branch_id': u.branch_id,
+                'specs': {
+                    'ram': p.ram or '', 'storage_capacity': p.storage_capacity or '',
+                    'screen_size': p.screen_size or '', 'color': p.color or '',
+                    'condition': p.condition or 'new',
+                    'battery_capacity': p.battery_capacity or '',
+                },
+                'image': p.image_url,
+            })
+        featurephone_barcode_matches = featurephones_qs.filter(barcode__iexact=q)
+        for p in featurephone_barcode_matches:
+            if p.product_code in seen_featurephone_codes:
+                continue
+            stock_qs = Unit.objects.filter(featurephone=p, status='available')
+            if cashier_branch:
+                stock_qs = stock_qs.filter(branch=cashier_branch)
+            branch_stock = stock_qs.count()
+            if cashier_branch and branch_stock == 0:
+                continue
+            seen_featurephone_codes.add(p.product_code)
+            units_payload.append({
+                'identifier': p.barcode, 'unit_type': 'Barcode', 'category': 'Feature Phone',
+                'product_code': p.product_code, 'name': p.display_name,
+                'brand': p.brand, 'model': p.model,
+                'price': float(p.selling_price),
+                'best_price': float(p.best_price) if p.best_price else 0,
+                'stock': branch_stock, 'branch_id': None,
+                'specs': {
+                    'ram': p.ram or '', 'storage_capacity': p.storage_capacity or '',
+                    'screen_size': p.screen_size or '', 'color': p.color or '',
+                    'condition': p.condition or 'new',
+                    'battery_capacity': p.battery_capacity or '',
+                },
+                'image': p.image_url,
+            })
+        featurephone_code_matches = featurephones_qs.filter(product_code__icontains=q)
+        for p in featurephone_code_matches:
+            if p.product_code in seen_featurephone_codes:
+                continue
+            stock_qs = Unit.objects.filter(featurephone=p, status='available')
+            if cashier_branch:
+                stock_qs = stock_qs.filter(branch=cashier_branch)
+            branch_stock = stock_qs.count()
+            if cashier_branch and branch_stock == 0:
+                continue
+            seen_featurephone_codes.add(p.product_code)
+            units_payload.append({
+                'identifier': p.product_code, 'unit_type': 'SKU', 'category': 'Feature Phone',
                 'product_code': p.product_code, 'name': p.display_name,
                 'brand': p.brand, 'model': p.model,
                 'price': float(p.selling_price),
@@ -760,31 +863,59 @@ def pos_search_imei(request):
 
         results = []
 
-        # --- PHONES ---
-        phone_units = Unit.objects.filter(
-            phone__company=company, status='available'
-        ).select_related('phone')
+        # --- SMARTPHONES ---
+        smartphone_units = Unit.objects.filter(
+            smartphone__company=company, status='available'
+        ).select_related('smartphone')
         if cashier_branch:
-            phone_units = phone_units.filter(branch=cashier_branch)
+            smartphone_units = smartphone_units.filter(branch=cashier_branch)
         if search_term:
-            phone_units = phone_units.filter(identifier__icontains=search_term)
+            smartphone_units = smartphone_units.filter(identifier__icontains=search_term)
         if product_code:
-            phone_units = phone_units.filter(phone__product_code=product_code)
+            smartphone_units = smartphone_units.filter(smartphone__product_code=product_code)
 
-        for unit in phone_units:
+        for unit in smartphone_units:
             results.append({
                 'identifier': unit.identifier,
-                'product_code': unit.phone.product_code,
-                'product_name': unit.phone.display_name,
-                'brand': unit.phone.brand,
-                'model': unit.phone.model,
-                'category': 'Phone',
-                'price': float(unit.phone.selling_price),
-                'best_price': float(unit.phone.best_price) if unit.phone.best_price else 0,
+                'product_code': unit.smartphone.product_code,
+                'product_name': unit.smartphone.display_name,
+                'brand': unit.smartphone.brand,
+                'model': unit.smartphone.model,
+                'category': 'Smartphone',
+                'price': float(unit.smartphone.selling_price),
+                'best_price': float(unit.smartphone.best_price) if unit.smartphone.best_price else 0,
                 'unit_type': 'IMEI',
                 'specs': (
-                    f"RAM: {unit.phone.ram} | ROM: {unit.phone.storage_capacity}"
-                    if unit.phone.ram and unit.phone.storage_capacity else ''
+                    f"RAM: {unit.smartphone.ram} | ROM: {unit.smartphone.storage_capacity}"
+                    if unit.smartphone.ram and unit.smartphone.storage_capacity else ''
+                ),
+            })
+
+        # --- FEATURE PHONES ---
+        featurephone_units = Unit.objects.filter(
+            featurephone__company=company, status='available'
+        ).select_related('featurephone')
+        if cashier_branch:
+            featurephone_units = featurephone_units.filter(branch=cashier_branch)
+        if search_term:
+            featurephone_units = featurephone_units.filter(identifier__icontains=search_term)
+        if product_code:
+            featurephone_units = featurephone_units.filter(featurephone__product_code=product_code)
+
+        for unit in featurephone_units:
+            results.append({
+                'identifier': unit.identifier,
+                'product_code': unit.featurephone.product_code,
+                'product_name': unit.featurephone.display_name,
+                'brand': unit.featurephone.brand,
+                'model': unit.featurephone.model,
+                'category': 'Feature Phone',
+                'price': float(unit.featurephone.selling_price),
+                'best_price': float(unit.featurephone.best_price) if unit.featurephone.best_price else 0,
+                'unit_type': 'IMEI',
+                'specs': (
+                    f"RAM: {unit.featurephone.ram} | ROM: {unit.featurephone.storage_capacity}"
+                    if unit.featurephone.ram and unit.featurephone.storage_capacity else ''
                 ),
             })
 
@@ -825,7 +956,6 @@ def pos_search_imei(request):
 
 @require_GET
 def pos_get_branches(request):
-    """Get branches for POS - filtered by user role"""
     try:
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
@@ -884,7 +1014,6 @@ def pos_today_sales(request):
 
         sales_qs = Sale.objects.filter(company=company, sale_date__date=today)
 
-        # Exclude reversed/refunded/returned/reverted sales
         field_names = {f.name for f in Sale._meta.get_fields()}
         exclude_q = Q()
         if 'payment_status' in field_names:
@@ -938,7 +1067,6 @@ def pos_today_sales(request):
 
 @require_GET
 def pos_pending_sales(request):
-    """Fetch pending sales from the server."""
     try:
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
@@ -979,7 +1107,6 @@ def pos_pending_sales(request):
 
 @require_GET
 def pos_company_sales_history(request):
-    """Fetch all sales (synced and pending) for Admins/Managers."""
     try:
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
@@ -1016,7 +1143,6 @@ def pos_company_sales_history(request):
 # ============================================
 @require_GET
 def pos_pending_orders(request):
-    """Fetch all Pending Orders (Pay Later) from the server."""
     try:
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
@@ -1060,7 +1186,6 @@ def pos_pending_orders(request):
 
 @require_GET
 def pos_today_orders(request):
-    """Fetch today's Pending Orders for the active branch/company."""
     try:
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
@@ -1104,11 +1229,6 @@ def pos_today_orders(request):
 @require_POST
 @csrf_exempt
 def pos_sale_add_payment(request):
-    """
-    Add a partial payment to an existing pending / partially_paid sale.
-    Body (JSON): { sale_id, amount, payment_method, reference (optional) }
-    Response:    { success, sale_id, new_paid, new_balance, payment_status }
-    """
     try:
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
@@ -1175,7 +1295,6 @@ def pos_sale_add_payment(request):
 # ============================================
 @require_GET
 def pos_customer_list(request):
-    """Fetch list of customers for the POS directory."""
     try:
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
@@ -1213,7 +1332,6 @@ def pos_customer_list(request):
 
 @require_GET
 def pos_customer_sales(request, customer_id):
-    """List completed (paid) sales for a single customer."""
     try:
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
@@ -1248,7 +1366,6 @@ def pos_customer_sales(request, customer_id):
 
 @require_GET
 def pos_customer_orders(request, customer_id):
-    """List pending (pay-later) orders for a single customer."""
     try:
         company, cashier, cashier_branch_id, err = _pos_scope(request)
         if err:
