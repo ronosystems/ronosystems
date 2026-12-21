@@ -1617,19 +1617,24 @@ def _pending_payments_count():
 # M-PESA STK PUSH — INITIATE (via per-company MpesaConfig)
 # ============================================
 
+# ============================================
+# M-PESA STK PUSH — INITIATE (HUB / SUBSCRIPTION)
+# ============================================
+
 @login_required
 @require_POST
 def company_payments_initiate(request, pk):
     """
-    Initiate an STK Push via the company's MpesaConfig (same source POS uses).
+    Initiate an STK Push for a subscription payment.
 
-    The MpesaConfig is scoped to the company (and optionally a branch).
-    If the company has no config → returns a clear error instead of
-    falling back to placeholder hub credentials.
+    Subscriptions are paid **to the hub** (RS AFRICA), not to the tenant —
+    so this uses the hub's `SystemSetting.PAYMENT_MPESA_*` credentials,
+    NOT the tenant's `MpesaConfig` (which is for POS sales).
     """
     try:
-        from apps.mpesa.models import MpesaConfig, MpesaTransaction
+        from apps.mpesa.models import MpesaTransaction
         from apps.mpesa.services import initiate_payment
+        from types import SimpleNamespace
 
         company = get_object_or_404(Company, pk=pk)
 
@@ -1639,7 +1644,6 @@ def company_payments_initiate(request, pk):
                     {'success': False, 'error': 'Access denied.'}, status=403
                 )
 
-        # ---------- Parse payload ----------
         try:
             payload = json.loads(request.body.decode() or '{}')
         except json.JSONDecodeError:
@@ -1650,33 +1654,72 @@ def company_payments_initiate(request, pk):
 
         if not plan_id or not phone:
             return JsonResponse(
-                {'success': False, 'error': 'Plan and phone are required.'},
-                status=400,
+                {'success': False, 'error': 'Plan and phone are required.'}, status=400
             )
 
         plan = get_object_or_404(Plan, pk=plan_id)
 
-        # ---------- Resolve the tenant's MpesaConfig ----------
-        branch = getattr(request.user, 'branch', None)
-        cfg = MpesaConfig.for_branch(company, branch=branch)
+        # ---------- Read HUB M-Pesa settings (RS AFRICA's till) ----------
+        provider = (SystemSetting.get_setting('PAYMENT_MPESA_PROVIDER', 'daraja') or 'daraja').strip().lower()
 
-        if not cfg:
+        if provider == 'daraja':
+            cfg = SimpleNamespace(
+                provider='daraja',
+                environment=SystemSetting.get_setting('PAYMENT_MPESA_ENVIRONMENT', 'sandbox') or 'sandbox',
+                consumer_key=SystemSetting.get_setting('PAYMENT_MPESA_CONSUMER_KEY', '') or '',
+                consumer_secret=SystemSetting.get_setting('PAYMENT_MPESA_CONSUMER_SECRET', '') or '',
+                shortcode=SystemSetting.get_setting('PAYMENT_MPESA_SHORTCODE', '') or '',
+                passkey=SystemSetting.get_setting('PAYMENT_MPESA_PASSKEY', '') or '',
+                callback_url=SystemSetting.get_setting('PAYMENT_MPESA_CALLBACK_URL', '') or 'https://fieldmax.shop/mpesa/callback/',
+                shortcode_type=SystemSetting.get_setting('PAYMENT_MPESA_SHORTCODE_TYPE', 'paybill') or 'paybill',
+                account_reference='SUB',
+                is_active=True,
+            )
+        elif provider == 'kopokopo':
+            cfg = SimpleNamespace(
+                provider='kopokopo',
+                environment='production',
+                kopokopo_client_id=SystemSetting.get_setting('PAYMENT_KOPOKOPO_CLIENT_ID', '') or '',
+                kopokopo_client_secret=SystemSetting.get_setting('PAYMENT_KOPOKOPO_CLIENT_SECRET', '') or '',
+                kopokopo_till_number=SystemSetting.get_setting('PAYMENT_KOPOKOPO_TILL', '') or '',
+                kopokopo_webhook_secret=SystemSetting.get_setting('PAYMENT_KOPOKOPO_WEBHOOK_SECRET', '') or '',
+                callback_url=SystemSetting.get_setting('PAYMENT_KOPOKOPO_CALLBACK_URL', '') or 'https://fieldmax.shop/mpesa/kopokopo/callback/',
+                account_reference='SUB',
+                is_active=True,
+            )
+        else:
             return JsonResponse(
-                {
-                    'success': False,
-                    'error': (
-                        'No M-Pesa configuration found for this company. '
-                        'Please set up M-Pesa credentials in '
-                        'Settings → M-Pesa (or Companies → M-Pesa Config).'
-                    ),
-                },
+                {'success': False, 'error': f'Unsupported provider: {provider}'},
                 status=400,
             )
 
-        start_dt = timezone.now()
-        end_dt   = _compute_end_date(plan, start_dt)
+        # ---------- Validate required hub credentials ----------
+        if provider == 'daraja':
+            missing = [k for k in ('consumer_key', 'consumer_secret', 'shortcode', 'passkey')
+                       if not getattr(cfg, k)]
+            if missing:
+                return JsonResponse({
+                    'success': False,
+                    'error': (
+                        'Hub M-Pesa Daraja credentials are incomplete. '
+                        f'Missing: {", ".join(missing)}. '
+                        'Set them in Settings → Payment → M-Pesa API Integration.'
+                    ),
+                }, status=400)
 
-        # ---------- Create pending Subscription first ----------
+            if not cfg.callback_url:
+                return JsonResponse({
+                    'success': False,
+                    'error': (
+                        'Hub callback URL is missing. '
+                        'Set it in Settings → Payment → Callback URL.'
+                    ),
+                }, status=400)
+
+        # ---------- Create pending Subscription ----------
+        start_dt = timezone.now()
+        end_dt = _compute_end_date(plan, start_dt)
+
         sub = Subscription.objects.create(
             company=company,
             plan=plan,
@@ -1689,7 +1732,7 @@ def company_payments_initiate(request, pk):
 
         invoice_number = f"CO{company.id}-SUB{sub.id}-{uuid.uuid4().hex[:6].upper()}"
 
-        # ---------- Call the provider via the shared service ----------
+        # ---------- Call the provider ----------
         try:
             data = initiate_payment(
                 cfg,
@@ -1701,25 +1744,21 @@ def company_payments_initiate(request, pk):
         except Exception as e:
             sub.status = 'cancelled'
             sub.save(update_fields=['status'])
-            logger.error(
-                "STK push failed for sub %s via %s: %s",
-                sub.id, cfg.provider, e,
-            )
-            return JsonResponse(
-                {'success': False, 'error': str(e)},
-                status=502,
-            )
+            logger.error("Hub STK push failed for sub %s: %s", sub.id, e)
+            return JsonResponse({'success': False, 'error': str(e)}, status=502)
 
         provider_ref = data.get('provider_ref') or ''
         raw = data.get('raw') or {}
         merchant_id = raw.get('MerchantRequestID', '') if isinstance(raw, dict) else ''
 
-        # ---------- Record the MpesaTransaction (same as POS) ----------
+        # ---------- Record MpesaTransaction ----------
+        # The `company` is the paying tenant (record of who pays),
+        # but `mpesa_config=None` — this was a HUB payment.
         tx = MpesaTransaction.objects.create(
             company=company,
-            branch=branch,
-            mpesa_config=cfg,
-            provider=cfg.provider,
+            branch=None,
+            mpesa_config=None,
+            provider=provider,
             provider_ref=provider_ref or invoice_number,
             merchant_request_id=merchant_id,
             phone=phone,
@@ -1728,14 +1767,12 @@ def company_payments_initiate(request, pk):
             account_reference=invoice_number,
         )
 
-        # ---------- Link the Subscription to the transaction ----------
-        # `payment_reference` = provider_ref so polling + callback find it
         sub.payment_reference = provider_ref or invoice_number
         sub.save(update_fields=['payment_reference'])
 
         logger.info(
-            "STK push sent: sub=%s tx=%s provider=%s ref=%s invoice=%s",
-            sub.id, tx.id, cfg.provider, provider_ref, invoice_number,
+            "HUB STK push sent: sub=%s tx=%s provider=%s ref=%s invoice=%s",
+            sub.id, tx.id, provider, provider_ref, invoice_number,
         )
 
         return JsonResponse({
@@ -1744,18 +1781,18 @@ def company_payments_initiate(request, pk):
             'invoice_number': invoice_number,
             'checkout_request_id': provider_ref,
             'transaction_id': tx.id,
-            'provider': cfg.provider,
+            'provider': provider,
             'message': f'STK Push sent to {phone}. Enter your PIN.',
         })
 
     except Exception as e:
         logger.exception("Payment initiate failed")
         return JsonResponse(
-            {'success': False, 'error': f'Server error: {e}'},
-            status=500,
+            {'success': False, 'error': f'Server error: {e}'}, status=500
         )
 
-        
+
+
 
 # ============================================
 # M-PESA STK PUSH — STATUS POLL

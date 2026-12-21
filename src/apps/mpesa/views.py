@@ -1,8 +1,10 @@
 import json
 import logging
 from decimal import Decimal
+from datetime import timedelta
 
 from django.http import JsonResponse
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST, require_GET
 
@@ -47,11 +49,19 @@ def _resolve_customer_name(tx):
     return ''
 
 
+# ============================================
+# ACTIVATE SUBSCRIPTION FROM TRANSACTION
+# ============================================
 def _activate_subscription_from_transaction(tx):
     """
     If this MpesaTransaction is linked to a pending Subscription
     (via payment_reference = provider_ref, or account_reference = invoice #),
     flip the Subscription to active and sync the Company row.
+
+    Called from:
+      - mpesa_callback (after Daraja confirms success)
+      - kopokopo_callback
+      - mpesa_stk_status (when it detects success by polling)
     """
     if not tx or tx.status != 'success' or not tx.company:
         return
@@ -61,7 +71,7 @@ def _activate_subscription_from_transaction(tx):
 
         sub = None
 
-        # 1) Exact match on provider_ref (set by company_payments_initiate)
+        # 1) Match by provider_ref stored in payment_reference
         if tx.provider_ref:
             sub = Subscription.objects.filter(
                 company=tx.company,
@@ -69,7 +79,7 @@ def _activate_subscription_from_transaction(tx):
                 status='pending',
             ).first()
 
-        # 2) Prefix match — payment_reference might be "ref|receipt"
+        # 2) Prefix match — payment_reference might be "<ref>|<receipt>"
         if not sub and tx.provider_ref:
             sub = Subscription.objects.filter(
                 company=tx.company,
@@ -77,7 +87,7 @@ def _activate_subscription_from_transaction(tx):
                 status='pending',
             ).first()
 
-        # 3) Fallback — account_reference (invoice number) embedded
+        # 3) Fallback: account_reference (invoice number) embedded in payment_reference
         if not sub and tx.account_reference:
             sub = Subscription.objects.filter(
                 company=tx.company,
@@ -90,18 +100,29 @@ def _activate_subscription_from_transaction(tx):
 
         company = sub.company
 
-        # Expire other active subscriptions
+        # Expire any other active subscriptions
         company.subscriptions.filter(status='active').exclude(pk=sub.pk).update(status='expired')
 
-        # Activate the subscription
+        # Set dates
         now = timezone.now()
         if not sub.start_date:
             sub.start_date = now
         if not sub.end_date:
-            sub.end_date = sub.start_date + timedelta(days=30)
+            try:
+                from apps.companies.web_views import _compute_end_date
+                sub.end_date = _compute_end_date(sub.plan, sub.start_date)
+            except Exception:
+                sub.end_date = sub.start_date + timedelta(days=30)
 
         sub.status = 'active'
-        sub.save(update_fields=['status', 'start_date', 'end_date'])
+
+        # Idempotent: append receipt to payment_reference (avoid duplicates)
+        if tx.mpesa_code:
+            cur_ref = sub.payment_reference or ''
+            if f"|{tx.mpesa_code}" not in cur_ref:
+                sub.payment_reference = f"{cur_ref}|{tx.mpesa_code}" if cur_ref else tx.mpesa_code
+
+        sub.save(update_fields=['status', 'start_date', 'end_date', 'payment_reference'])
 
         # Sync Company row
         company.plan = sub.plan
@@ -115,13 +136,12 @@ def _activate_subscription_from_transaction(tx):
         ])
 
         logger.info(
-            "Subscription #%s activated for %s after payment %s",
-            sub.id, company.name, tx.mpesa_code,
+            "Subscription #%s activated for %s after payment %s (tx=%s)",
+            sub.id, company.name, tx.mpesa_code, tx.id,
         )
 
     except Exception:
         logger.exception("Failed to activate subscription from tx %s", tx.id)
-
 
 
 # ============================================
@@ -132,7 +152,6 @@ def _link_payment_to_chama(tx):
         return
     try:
         from apps.chama.models import Contribution, Fine
-        from django.utils import timezone
 
         reference = (getattr(tx, 'account_reference', '') or '').strip()
         if not reference:
@@ -154,12 +173,14 @@ def _link_payment_to_chama(tx):
                 member_number = reference[len('C-'):].strip()
             current_month = timezone.localdate().strftime('%Y-%m')
             pending = Contribution.objects.filter(
-                company=tx.company, member__member_number=member_number, period=current_month, paid=False
+                company=tx.company, member__member_number=member_number,
+                period=current_month, paid=False
             ).order_by('-created_at').first()
             if pending:
                 pending.paid = True
                 pending.save(update_fields=['paid'])
-                logger.info("Chama: contribution #%s marked paid (member=%s, code=%s)", pending.id, member_number, tx.mpesa_code)
+                logger.info("Chama: contribution #%s marked paid (member=%s, code=%s)",
+                            pending.id, member_number, tx.mpesa_code)
 
         elif ref_upper.startswith('F-') or ref_upper.startswith('FINE-'):
             if ref_upper.startswith('FINE-'):
@@ -172,14 +193,15 @@ def _link_payment_to_chama(tx):
             if pending:
                 pending.is_paid = True
                 pending.save(update_fields=['is_paid'])
-                logger.info("Chama: fine #%s marked paid (member=%s, code=%s)", pending.id, member_number, tx.mpesa_code)
+                logger.info("Chama: fine #%s marked paid (member=%s, code=%s)",
+                            pending.id, member_number, tx.mpesa_code)
 
     except Exception:
         logger.warning('Chama payment linkage failed for tx %s', tx.id, exc_info=True)
 
 
 # ============================================
-# STK PUSH (INITIATE PAYMENT)
+# STK PUSH (INITIATE PAYMENT — POS/SALES)
 # ============================================
 @csrf_exempt
 @require_POST
@@ -201,12 +223,16 @@ def mpesa_stk_push(request):
 
     branch = _branch_for_request(request, branch_id)
     cfg = MpesaConfig.for_branch(company, branch)
-    
+
     if not cfg:
-        return JsonResponse({'success': False, 'error': 'No M-Pesa configuration found for this company/branch.'}, status=200) 
+        return JsonResponse(
+            {'success': False, 'error': 'No M-Pesa configuration found for this company/branch.'},
+            status=200,
+        )
 
     try:
-        data = initiate_payment(cfg, phone=phone, amount=amount, account_reference=account_ref, description=description)
+        data = initiate_payment(cfg, phone=phone, amount=amount,
+                                account_reference=account_ref, description=description)
     except Exception as e:
         logger.exception('Payment initiation failed')
         return JsonResponse({'success': False, 'error': str(e)}, status=200)
@@ -234,10 +260,6 @@ def mpesa_stk_push(request):
 # ============================================
 # STK STATUS (POLL PAYMENT STATUS)
 # ============================================
-
-# ============================================
-# STK STATUS (POLL PAYMENT STATUS)
-# ============================================
 @require_GET
 def mpesa_stk_status(request):
     request_id = request.GET.get('request_id', '').strip()
@@ -251,11 +273,10 @@ def mpesa_stk_status(request):
 
     tx = qs.first()
 
-    # 👈 FALLBACK: If not found by request_id, and it starts with 'pending_', 
-    # extract the phone number from the ID and find the most recently updated transaction.
+    # Fallback: if not found by request_id and it starts with 'pending_',
+    # extract the phone and find the most recently updated transaction
     if not tx and request_id.startswith("pending_"):
         try:
-            # Extract phone: "pending_254722527955_12345" -> "254722527955"
             parts = request_id.split('_')
             if len(parts) >= 2:
                 phone_from_id = parts[1]
@@ -263,10 +284,6 @@ def mpesa_stk_status(request):
                     company=company,
                     phone__contains=phone_from_id[-9:]
                 ).order_by('-updated_at')
-                
-                # Only use it if it was updated in the last 5 minutes
-                from django.utils import timezone
-                from datetime import timedelta
                 cutoff = timezone.now() - timedelta(minutes=5)
                 tx = qs2.filter(updated_at__gte=cutoff).first()
         except Exception:
@@ -275,8 +292,9 @@ def mpesa_stk_status(request):
     if not tx:
         return JsonResponse({'status': 'pending'})
 
-    # ---- The rest is unchanged ----
+    # ---- Success path ----
     if tx.status == 'success':
+        # Recover receipt if missing
         if not tx.mpesa_code and tx.mpesa_config and not tx.provider_ref.startswith("pending_"):
             try:
                 parsed = query_payment(tx.mpesa_config, provider_ref=tx.provider_ref)
@@ -295,10 +313,11 @@ def mpesa_stk_status(request):
             'customer_phone': tx.phone,
         })
 
+    # ---- Failure path ----
     if tx.status in ('failed', 'cancelled', 'timeout'):
         return JsonResponse({'status': tx.status, 'message': tx.result_desc or ''})
 
-    # Skip API query if it's still using a placeholder
+    # ---- Pending — try to query provider ----
     try:
         if tx.mpesa_config and not tx.provider_ref.startswith("pending_"):
             parsed = query_payment(tx.mpesa_config, provider_ref=tx.provider_ref)
@@ -309,7 +328,9 @@ def mpesa_stk_status(request):
                 tx.mpesa_code = parsed.get('code', '') or tx.mpesa_code
                 tx.result_desc = 'Success'
                 tx.save(update_fields=['status', 'mpesa_code', 'result_desc', 'updated_at'])
+
                 _link_payment_to_chama(tx)
+                _activate_subscription_from_transaction(tx)
 
                 return JsonResponse({
                     'status': 'success',
@@ -330,7 +351,6 @@ def mpesa_stk_status(request):
 
     return JsonResponse({'status': 'pending'})
 
-    
 
 # ============================================
 # CONFIRM (MANUAL CODE ENTRY)
@@ -352,39 +372,67 @@ def mpesa_confirm(request):
 
     tx = qs.first()
     if not tx:
-        return JsonResponse({'success': False, 'error': f'No transaction found for code {code}.'}, status=404)
+        return JsonResponse(
+            {'success': False, 'error': f'No transaction found for code {code}.'}, status=404
+        )
 
     if tx.status != 'success':
-        return JsonResponse({'success': False, 'error': f'Transaction {code} is {tx.status}, not completed.'}, status=400)
+        return JsonResponse(
+            {'success': False, 'error': f'Transaction {code} is {tx.status}, not completed.'},
+            status=400,
+        )
 
     _link_payment_to_chama(tx)
+    _activate_subscription_from_transaction(tx)
 
     if abs(float(tx.amount) - expected) > 0.01:
-        return JsonResponse({'success': False, 'error': f'Amount mismatch: received KSh {tx.amount}, expected KSh {expected:.2f}.'}, status=400)
+        return JsonResponse(
+            {'success': False, 'error': f'Amount mismatch: received KSh {tx.amount}, expected KSh {expected:.2f}.'},
+            status=400,
+        )
 
-    return JsonResponse({'success': True, 'mpesa_code': tx.mpesa_code, 'amount': float(tx.amount), 'transaction_id': tx.id})
+    return JsonResponse({
+        'success': True,
+        'mpesa_code': tx.mpesa_code,
+        'amount': float(tx.amount),
+        'transaction_id': tx.id,
+    })
 
 
 # ============================================
-# SAFARICOM CALLBACK
+# SAFARICOM CALLBACK (DARAJA)
 # ============================================
 @csrf_exempt
 @require_POST
 def mpesa_callback(request):
+    """
+    Handles Safaricom Daraja STK Push callbacks.
+
+    Also activates Subscription rows when the payment was for a
+    subscription (matches by provider_ref / account_reference).
+    """
     try:
         data = json.loads(request.body.decode('utf-8') or '{}')
         stk  = data['Body']['stkCallback']
         req_id = stk.get('CheckoutRequestID')
         shortcode = stk.get('BusinessShortCode')
 
+        logger.info("MPESA CALLBACK: req_id=%s shortcode=%s", req_id, shortcode)
+
         tx = MpesaTransaction.objects.filter(provider_ref=req_id).first()
 
+        # If not found but we have shortcode + req_id → try to match a MpesaConfig
         if not tx and shortcode and req_id:
             cfg = MpesaConfig.objects.filter(shortcode=str(shortcode)).first()
             if cfg:
                 tx = MpesaTransaction.objects.create(
-                    company=cfg.company, branch=cfg.branch, mpesa_config=cfg, provider=cfg.provider, provider_ref=req_id,
-                    merchant_request_id=stk.get('MerchantRequestID', ''), status='pending',
+                    company=cfg.company,
+                    branch=cfg.branch,
+                    mpesa_config=cfg,
+                    provider=cfg.provider,
+                    provider_ref=req_id,
+                    merchant_request_id=stk.get('MerchantRequestID', ''),
+                    status='pending',
                 )
 
         if tx is None:
@@ -409,6 +457,10 @@ def mpesa_callback(request):
         tx.save()
         _link_payment_to_chama(tx)
 
+        # Activate any linked Subscription
+        if tx.status == 'success':
+            _activate_subscription_from_transaction(tx)
+
     except Exception:
         logger.exception('Callback processing failed')
 
@@ -423,39 +475,37 @@ def mpesa_callback(request):
 def kopokopo_callback(request):
     try:
         company_id = request.GET.get('company_id')
-        
+
         if company_id:
-            cfg = MpesaConfig.objects.filter(provider='kopokopo', company_id=company_id, is_active=True).first()
+            cfg = MpesaConfig.objects.filter(
+                provider='kopokopo', company_id=company_id, is_active=True
+            ).first()
         else:
             cfg = MpesaConfig.objects.filter(provider='kopokopo', is_active=True).first()
-            
+
         if not cfg:
             logger.warning('Kopokopo webhook received but no active config found.')
             return JsonResponse({'status': 'ignored'})
 
         parsed = parse_webhook(cfg, request)
-        
-        # 👈 LOG THE RAW PARSED PAYLOAD
         logger.info(f"Kopokopo webhook parsed: {parsed}")
 
         if not parsed.get('provider_ref'):
-             logger.error("Webhook missing provider_ref. Skipping.")
-             return JsonResponse({'status': 'ignored'})
+            logger.error("Webhook missing provider_ref. Skipping.")
+            return JsonResponse({'status': 'ignored'})
 
-        # 1. Try exact provider_ref match
+        # 1) Exact provider_ref match
         tx = MpesaTransaction.objects.filter(provider_ref=parsed['provider_ref']).first()
 
-        # 2. Fallback: match by company, phone, and status 'pending'
+        # 2) Fallback: match by company, phone, status 'pending'
         if not tx and parsed.get('phone'):
             logger.warning(f"No exact match for {parsed['provider_ref']}. Searching by phone.")
             clean_phone = parsed['phone'].replace('+', '').strip()
-            
             tx = MpesaTransaction.objects.filter(
                 company=cfg.company,
-                phone__contains=clean_phone[-9:], 
+                phone__contains=clean_phone[-9:],
                 status='pending'
             ).order_by('-created_at').first()
-            
             if tx:
                 logger.info(f"Found pending transaction #{tx.id}. Updating provider_ref.")
                 tx.provider_ref = parsed['provider_ref']
@@ -467,7 +517,6 @@ def kopokopo_callback(request):
         tx.result_desc = 'Kopokopo Webhook Received'
         tx.raw_callback = parsed['raw']
 
-        # Handle status
         if parsed['status'] == 'success':
             tx.status = 'success'
             tx.mpesa_code = parsed['code']
@@ -484,6 +533,7 @@ def kopokopo_callback(request):
 
         if tx.status == 'success':
             _link_payment_to_chama(tx)
+            _activate_subscription_from_transaction(tx)
 
     except Exception as e:
         logger.exception('Kopokopo callback processing failed')
