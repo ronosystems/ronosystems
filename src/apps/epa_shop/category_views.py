@@ -15,6 +15,22 @@ def is_admin_or_manager(user):
     return getattr(user, 'role', None) in ['super_admin', 'company_admin', 'stock_controller']
 
 
+def _category_type_choices():
+    """
+    Return Category.CATEGORY_TYPES as a list of (value, label) tuples.
+
+    Always reads from the model — never hardcoded. Adding a new choice
+    to Category.CATEGORY_TYPES in models.py automatically propagates
+    to the form after a fresh page load (no template edits needed).
+    """
+    return list(Category.CATEGORY_TYPES)
+
+
+def _valid_category_types():
+    """Set of the valid category_type values from the model choices."""
+    return {value for value, _ in Category.CATEGORY_TYPES}
+
+
 # ============================================
 # CATEGORY VIEWS
 # ============================================
@@ -57,9 +73,9 @@ def category_list(request):
     context = {
         'categories': categories,
         'electronics_count': electronics_count,
-        'phones_count': smartphones_count,          # template shows "SMARTPHONES"
-        'featurephones_count': featurephones_count, # template shows "FEATURE PHONES"
-        'accessories_count': accessories_count,     # template shows "ACCESSORIES"
+        'phones_count': smartphones_count,
+        'featurephones_count': featurephones_count,
+        'accessories_count': accessories_count,
         'active_count': active_count,
         'page_title': 'Categories',
         'page_subtitle': 'Product categories',
@@ -82,6 +98,24 @@ def category_create(request):
         messages.error(request, 'You do not have permission to create categories.')
         return redirect('epa-categories')
 
+    choices = _category_type_choices()
+    valid_types = _valid_category_types()
+
+    def _render_error(msg, name_val='', category_val='', description_val='', is_active_val=True):
+        messages.error(request, msg)
+        return render(request, 'epa_shop/category_form.html', {
+            'page_title': 'Add Category',
+            'page_subtitle': 'Create a new category',
+            'category_type_choices': choices,
+            # Preserve user's input so it isn't lost on error
+            'form_data': {
+                'name': name_val,
+                'category_type': category_val,
+                'description': description_val,
+                'is_active': is_active_val,
+            },
+        })
+
     if request.method == 'POST':
         name = request.POST.get('name', '').strip()
         category_type = request.POST.get('category_type', '').strip()
@@ -89,25 +123,23 @@ def category_create(request):
         is_active = request.POST.get('is_active') == 'on'
 
         if not name:
-            messages.error(request, 'Category name is required.')
-            return render(request, 'epa_shop/category_form.html', {
-                'page_title': 'Add Category',
-                'page_subtitle': 'Create a new category',
-            })
+            return _render_error('Category name is required.', name, category_type, description, is_active)
 
         if not category_type:
-            messages.error(request, 'Category type is required.')
-            return render(request, 'epa_shop/category_form.html', {
-                'page_title': 'Add Category',
-                'page_subtitle': 'Create a new category',
-            })
+            return _render_error('Category type is required.', name, category_type, description, is_active)
+
+        # Validate against the model's choices (prevents invalid types via POST tampering)
+        if category_type not in valid_types:
+            return _render_error(
+                f'Invalid category type: "{category_type}".',
+                name, category_type, description, is_active
+            )
 
         if Category.objects.filter(company=company, name=name).exists():
-            messages.error(request, f'Category "{name}" already exists.')
-            return render(request, 'epa_shop/category_form.html', {
-                'page_title': 'Add Category',
-                'page_subtitle': 'Create a new category',
-            })
+            return _render_error(
+                f'Category "{name}" already exists.',
+                name, category_type, description, is_active
+            )
 
         try:
             Category.objects.create(
@@ -115,16 +147,20 @@ def category_create(request):
                 name=name,
                 category_type=category_type,
                 description=description,
-                is_active=is_active
+                is_active=is_active,
             )
             messages.success(request, f'Category "{name}" created successfully!')
             return redirect('epa-categories')
         except Exception as e:
-            messages.error(request, f'Error creating category: {str(e)}')
+            return _render_error(
+                f'Error creating category: {str(e)}',
+                name, category_type, description, is_active
+            )
 
     return render(request, 'epa_shop/category_form.html', {
         'page_title': 'Add Category',
         'page_subtitle': 'Create a new category',
+        'category_type_choices': choices,
     })
 
 
@@ -144,6 +180,23 @@ def category_edit(request, pk):
         return redirect('epa-categories')
 
     category = get_object_or_404(Category, pk=pk, company=company)
+    choices = _category_type_choices()
+    valid_types = _valid_category_types()
+
+    def _render_error(msg, name_val='', category_val='', description_val='', is_active_val=True):
+        messages.error(request, msg)
+        return render(request, 'epa_shop/category_form.html', {
+            'category': category,
+            'page_title': 'Edit Category',
+            'page_subtitle': 'Update category details',
+            'category_type_choices': choices,
+            'form_data': {
+                'name': name_val,
+                'category_type': category_val,
+                'description': description_val,
+                'is_active': is_active_val,
+            },
+        })
 
     if request.method == 'POST':
         name = request.POST.get('name', '').strip()
@@ -152,28 +205,22 @@ def category_edit(request, pk):
         is_active = request.POST.get('is_active') == 'on'
 
         if not name:
-            messages.error(request, 'Category name is required.')
-            return render(request, 'epa_shop/category_form.html', {
-                'category': category,
-                'page_title': 'Edit Category',
-                'page_subtitle': 'Update category details',
-            })
+            return _render_error('Category name is required.', name, category_type, description, is_active)
 
         if not category_type:
-            messages.error(request, 'Category type is required.')
-            return render(request, 'epa_shop/category_form.html', {
-                'category': category,
-                'page_title': 'Edit Category',
-                'page_subtitle': 'Update category details',
-            })
+            return _render_error('Category type is required.', name, category_type, description, is_active)
+
+        if category_type not in valid_types:
+            return _render_error(
+                f'Invalid category type: "{category_type}".',
+                name, category_type, description, is_active
+            )
 
         if Category.objects.filter(company=company, name=name).exclude(pk=pk).exists():
-            messages.error(request, f'Category "{name}" already exists.')
-            return render(request, 'epa_shop/category_form.html', {
-                'category': category,
-                'page_title': 'Edit Category',
-                'page_subtitle': 'Update category details',
-            })
+            return _render_error(
+                f'Category "{name}" already exists.',
+                name, category_type, description, is_active
+            )
 
         try:
             category.name = name
@@ -184,12 +231,16 @@ def category_edit(request, pk):
             messages.success(request, f'Category "{name}" updated successfully!')
             return redirect('epa-categories')
         except Exception as e:
-            messages.error(request, f'Error updating category: {str(e)}')
+            return _render_error(
+                f'Error updating category: {str(e)}',
+                name, category_type, description, is_active
+            )
 
     return render(request, 'epa_shop/category_form.html', {
         'category': category,
         'page_title': 'Edit Category',
         'page_subtitle': 'Update category details',
+        'category_type_choices': choices,
     })
 
 

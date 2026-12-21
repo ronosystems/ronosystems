@@ -15,45 +15,51 @@
             <div class="card-body">
                 <form method="post">
                     {% csrf_token %}
-                    
+
                     <div class="mb-3">
                         <label class="form-label required">Category Name</label>
-                        <input type="text" class="form-control" name="name" 
-                               value="{% if category %}{{ category.name }}{% endif %}" 
+                        <input type="text" class="form-control" name="name"
+                               value="{% if form_data %}{{ form_data.name }}{% elif category %}{{ category.name }}{% endif %}"
                                placeholder="Enter category name" required>
                     </div>
-                    
+
                     <div class="mb-3">
                         <label class="form-label required">Category Type</label>
                         <select class="form-select" name="category_type" required>
                             <option value="">Select Type</option>
-                            <option value="smartphone" {% if category.category_type == 'smartphone' %}selected{% endif %}>Smartphone</option>
-                            <option value="featurephone" {% if category.category_type == 'featurephone' %}selected{% endif %}>Feature Phone</option>
-                            <option value="electronics" {% if category.category_type == 'electronics' %}selected{% endif %}>Electronics</option>
-                            <option value="accessories" {% if category.category_type == 'accessories' %}selected{% endif %}>Accessories</option>
-                            <option value="parts" {% if category.category_type == 'parts' %}selected{% endif %}>Parts &amp; Components</option>
+                            {% for value, label in category_type_choices %}
+                            <option value="{{ value }}"
+                                {% if form_data and form_data.category_type == value %}selected{% elif category and category.category_type == value %}selected{% endif %}>
+                                {{ label }}
+                            </option>
+                            {% endfor %}
                         </select>
                     </div>
-                    
+
                     <div class="mb-3">
                         <label class="form-label">Description</label>
-                        <textarea class="form-control" name="description" rows="3" 
-                                  placeholder="Enter category description">{% if category %}{{ category.description }}{% endif %}</textarea>
+                        <textarea class="form-control" name="description" rows="3"
+                                  placeholder="Enter category description">{% if form_data %}{{ form_data.description }}{% elif category %}{{ category.description }}{% endif %}</textarea>
                     </div>
-                    
+
                     <div class="mb-3">
                         <div class="form-check form-switch">
-                            <input type="checkbox" class="form-check-input" name="is_active" id="isActive" 
-                                   {% if category and category.is_active %}checked{% endif %}
-                                   {% if not category %}checked{% endif %}>
+                            <input type="checkbox" class="form-check-input" name="is_active" id="isActive"
+                                   {% if form_data %}
+                                       {% if form_data.is_active %}checked{% endif %}
+                                   {% elif category %}
+                                       {% if category.is_active %}checked{% endif %}
+                                   {% else %}
+                                       checked
+                                   {% endif %}>
                             <label class="form-check-label" for="isActive">Active</label>
                         </div>
                         <small class="text-muted">Inactive categories won't appear in product selection</small>
                     </div>
-                    
+
                     <div class="d-flex gap-2">
                         <button type="submit" class="btn btn-primary">
-                            <i class="fas fa-save"></i> 
+                            <i class="fas fa-save"></i>
                             {% if category %}Update{% else %}Create{% endif %} Category
                         </button>
                         <a href="{% url 'epa_shop:epa-categories' %}" class="btn btn-secondary">

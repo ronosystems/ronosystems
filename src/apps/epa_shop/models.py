@@ -104,7 +104,6 @@ class Category(models.Model):
         ('smartphone', 'Smartphone'),
         ('featurephone', 'Featurephone'),
         ('accessories', 'Accessories'),
-        ('parts', 'Parts & Components'),
     )
     
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name='epa_categories')
