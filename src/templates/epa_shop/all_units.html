@@ -399,8 +399,9 @@
                         <label>Category</label>
                         <select class="filter-select tab-category" data-tab="available">
                             <option value="">All Categories</option>
-                            <option value="Phone">Phones</option>
-                            <option value="Electronic">Electronics</option>
+                            <option value="smartphone">Smartphone</option>
+                            <option value="featurephone">Feature Phone</option>
+                            <option value="electronic">Electronics</option>
                         </select>
                     </div>
                     <div class="filter-field">
@@ -439,13 +440,13 @@
                                     <tr>
                                         <th style="width:4%;">#</th>
                                         <th style="width:12%;">Identifier</th>
-                                        <th style="width:6%;">Model</th>
+                                        <th style="width:10%;">Model</th>
                                         <th style="width:12%;">Branch</th>
                                         <th style="width:8%;">Status</th>
                                         <th style="width:16%;">Current Owner</th>
                                         <th style="width:10%;">Last Updated</th>
                                         <th style="width:8%;">Since Update</th>
-                                        <th style="width:24%;" class="text-center">Actions</th>
+                                        <th style="width:20%;" class="text-center">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody id="availableTbody"></tbody>
@@ -488,8 +489,9 @@
                         <label>Category</label>
                         <select class="filter-select tab-category" data-tab="sold">
                             <option value="">All Categories</option>
-                            <option value="Phone">Phones</option>
-                            <option value="Electronic">Electronics</option>
+                            <option value="smartphone">Smartphone</option>
+                            <option value="featurephone">Feature Phone</option>
+                            <option value="electronic">Electronics</option>
                         </select>
                     </div>
                     <div class="filter-field">
@@ -528,13 +530,13 @@
                                     <tr>
                                         <th style="width:4%;">#</th>
                                         <th style="width:12%;">Identifier</th>
-                                        <th style="width:6%;">Model</th>
+                                        <th style="width:10%;">Model</th>
                                         <th style="width:10%;">Branch</th>
                                         <th style="width:8%;">Status</th>
                                         <th style="width:16%;">Current Owner</th>
                                         <th style="width:10%;">Last Updated</th>
                                         <th style="width:8%;">Since Update</th>
-                                        <th style="width:26%;" class="text-center">Actions</th>
+                                        <th style="width:22%;" class="text-center">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody id="soldTbody"></tbody> 
@@ -574,11 +576,11 @@
     <template class="unit-row-template" data-status="{{ unit.status }}">
         <tr data-unit-id="{{ unit.id }}"
             data-identifier="{{ unit.identifier }}"
-            data-model="{% if unit.phone %}{{ unit.phone.model|default:'' }}{% elif unit.electronic %}{{ unit.electronic.model_number|default:'' }}{% endif %}"
+            data-model="{% if unit.smartphone_id %}{{ unit.smartphone.model|default:'' }}{% elif unit.featurephone_id %}{{ unit.featurephone.model|default:'' }}{% elif unit.electronic_id %}{{ unit.electronic.model_number|default:'' }}{% endif %}"
             data-owner="{{ unit.owner_name|default:'' }}"
             data-days="{{ unit.days_since_update|default:0 }}"
             data-status="{{ unit.status }}"
-            data-category="{% if unit.phone %}Phone{% elif unit.electronic %}Electronic{% endif %}"
+            data-category="{% if unit.smartphone_id %}smartphone{% elif unit.featurephone_id %}featurephone{% elif unit.electronic_id %}electronic{% endif %}"
             data-added="{{ unit.created_at|date:'Y-m-d' }}"
             data-branch="{% if unit.branch %}{{ unit.branch.name|default:'-' }}{% else %}-{% endif %}">
 
@@ -591,9 +593,11 @@
                 </span>
             </td>
             <td>
-                {% if unit.phone %}
-                    {{ unit.phone.model|default:"-" }}
-                {% elif unit.electronic %}
+                {% if unit.smartphone_id %}
+                    {{ unit.smartphone.model|default:"-" }}
+                {% elif unit.featurephone_id %}
+                    {{ unit.featurephone.model|default:"-" }}
+                {% elif unit.electronic_id %}
                     {{ unit.electronic.model_number|default:"-" }}
                 {% else %}
                     -
@@ -637,7 +641,7 @@
             <td>
                 <div class="action-group">
                     {% if unit.status == 'available' %}
-                        <a href="/epa_shop/sales/add/?unit={{ unit.id }}&product={% if unit.phone %}{{ unit.phone.product_code }}{% elif unit.electronic %}{{ unit.electronic.product_code }}{% endif %}"
+                        <a href="/epa_shop/sales/add/?unit={{ unit.id }}&product={% if unit.smartphone_id %}{{ unit.smartphone.product_code }}{% elif unit.featurephone_id %}{{ unit.featurephone.product_code }}{% elif unit.electronic_id %}{{ unit.electronic.product_code }}{% endif %}"
                            class="unit-action-btn btn-sell" title="Sell Unit">
                             <i class="fas fa-shopping-cart"></i> <span>Sell</span>
                         </a>
@@ -654,7 +658,7 @@
                            class="unit-action-btn btn-transfer" title="Transfer Ownership">
                             <i class="fas fa-exchange-alt"></i> <span>Transfer</span>
                         </a>
-                        <a href="/epa_shop/products/{% if unit.phone %}{{ unit.phone.product_code }}{% elif unit.electronic %}{{ unit.electronic.product_code }}{% endif %}/unit/{{ unit.identifier }}/delete/"
+                        <a href="/epa_shop/products/{% if unit.smartphone_id %}{{ unit.smartphone.product_code }}{% elif unit.featurephone_id %}{{ unit.featurephone.product_code }}{% elif unit.electronic_id %}{{ unit.electronic.product_code }}{% endif %}/unit/{{ unit.identifier }}/delete/"
                            class="unit-action-btn btn-delete"
                            title="Delete Unit"
                            onclick="return confirm('Are you sure you want to delete this unit?')">
@@ -693,7 +697,7 @@
                         {% endwith %}
 
                         {% if user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'stock_controller' %}
-                        <a href="/epa_shop/products/{% if unit.phone %}{{ unit.phone.product_code }}{% elif unit.electronic %}{{ unit.electronic.product_code }}{% endif %}/unit/{{ unit.identifier }}/delete/"
+                        <a href="/epa_shop/products/{% if unit.smartphone_id %}{{ unit.smartphone.product_code }}{% elif unit.featurephone_id %}{{ unit.featurephone.product_code }}{% elif unit.electronic_id %}{{ unit.electronic.product_code }}{% endif %}/unit/{{ unit.identifier }}/delete/"
                            class="unit-action-btn btn-delete"
                            title="Delete Unit"
                            onclick="return confirm('Are you sure you want to delete this unit?')">
@@ -707,7 +711,7 @@
                            class="unit-action-btn btn-edit" title="Edit Unit">
                             <i class="fas fa-edit"></i> <span>Edit</span>
                         </a>
-                        <a href="/epa_shop/products/{% if unit.phone %}{{ unit.phone.product_code }}{% elif unit.electronic %}{{ unit.electronic.product_code }}{% endif %}/unit/{{ unit.identifier }}/delete/"
+                        <a href="/epa_shop/products/{% if unit.smartphone_id %}{{ unit.smartphone.product_code }}{% elif unit.featurephone_id %}{{ unit.featurephone.product_code }}{% elif unit.electronic_id %}{{ unit.electronic.product_code }}{% endif %}/unit/{{ unit.identifier }}/delete/"
                            class="unit-action-btn btn-delete"
                            title="Delete Unit"
                            onclick="return confirm('Are you sure you want to delete this unit?')">
@@ -770,12 +774,13 @@ function refreshTab(tab) {
                 (tr.dataset.owner || '') + ' ' +
                 (tr.dataset.branch || '') + ' ' +
                 (tr.dataset.days || '') + ' ' +
-                (tr.dataset.status || '')
+                (tr.dataset.status || '') + ' ' +
+                (tr.dataset.model || '')
             ).toLowerCase();
             if (!hay.includes(term)) return false;
         }
         
-        // Category Filter (Phone vs Electronic)
+        // Category Filter (smartphone / featurephone / electronic)
         if (cat && (tr.dataset.category || '').toLowerCase() !== cat) return false;
 
         // Status Filter

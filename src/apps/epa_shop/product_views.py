@@ -349,6 +349,16 @@ def all_units_combined(request):
         else:
             unit.days_since_update = 0
 
+        # Attach model name for the table
+        if unit.smartphone_id:
+            unit.model_display = unit.smartphone.model or '-'
+        elif unit.featurephone_id:
+            unit.model_display = unit.featurephone.model or '-'
+        elif unit.electronic_id:
+            unit.model_display = unit.electronic.model_number or '-'
+        else:
+            unit.model_display = '-'
+
         # Attach sale if it exists (for the Sold tab)
         sale_item = SaleItem.objects.filter(unit=unit).select_related('sale').first()
         unit.sale = sale_item.sale if sale_item else None
