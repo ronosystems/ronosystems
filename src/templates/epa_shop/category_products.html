@@ -36,9 +36,6 @@
     .table-excel tbody tr:nth-child(even) td { background-color: #f9f9f9; }
     .table-excel tbody tr:nth-child(even):hover td { background-color: #f0f0f0; }
 
-    /* ============================================
-       PRODUCT CODE BADGE
-    ============================================ */
     .product-code {
         font-family: 'Courier New', monospace;
         font-size: 12px;
@@ -52,9 +49,6 @@
         margin-top: 4px;
     }
 
-    /* ============================================
-       STOCK BADGES
-    ============================================ */
     .stock-badge {
         padding: 2px 10px;
         border-radius: 50px;
@@ -68,9 +62,6 @@
     .stock-badge.stock-low-stock   { background: #fff3cd; color: #856404; }
     .stock-badge.stock-out-of-stock{ background: #f8d7da; color: #721c24; }
 
-    /* ============================================
-       ACTION BUTTONS (TEXT + ICON)
-    ============================================ */
     .action-group {
         display: flex;
         flex-direction: row;
@@ -105,15 +96,11 @@
         color: #000;
     }
 
-    /* Color coding for the icons */
     .unit-action-btn.btn-view        { background: #d1ecf1; color: #0c5460; border-color: #0c5460; }
     .unit-action-btn.btn-units       { background: #d4edda; color: #155724; border-color: #155724; }
     .unit-action-btn.btn-restock     { background: #fff3cd; color: #856404; border-color: #856404; }
     .unit-action-btn.btn-edit        { background: #fde8d7; color: #e06b0a; border-color: #e06b0a; }
 
-    /* ============================================
-       CARD / TABLE CONTAINER
-    ============================================ */
     .card {
         border: 2px solid #000000;
         border-radius: 4px;
@@ -128,9 +115,6 @@
         border: 2px solid #000000;
     }
 
-    /* ============================================
-       STATS GRID — 4 IN ONE ROW
-    ============================================ */
     .stats-grid {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
@@ -175,9 +159,6 @@
     .stat-card.bg-success   { background: #d4edda !important; color: #155724 !important; }
     .stat-card.bg-warning   { background: #fff3cd !important; color: #856404 !important; }
 
-    /* ============================================
-       RESPONSIVE — MOBILE
-    ============================================ */
     @media (max-width: 768px) {
         .table-excel th, .table-excel td {
             padding: 6px 8px;
@@ -186,7 +167,7 @@
         .table-excel th { font-size: 10px; }
         .unit-action-btn { font-size: 10px; padding: 3px 6px; }
         .action-group { gap: 3px; }
-        
+
         .stats-grid { gap: 6px; margin-bottom: 14px; }
         .stats-grid .stat-card { padding: 10px 6px; }
         .stats-grid .stat-card h2 { font-size: 0.9rem; }
@@ -208,7 +189,7 @@
                 <p class="text-muted small mb-0">Showing all products in this category</p>
             </div>
             <div class="d-flex gap-2 flex-wrap">
-                <a href="{% url 'epa-categories' %}" class="btn btn-secondary btn-sm" style="border: 2px solid #000; font-weight: 600;">
+                <a href="{% url 'epa_shop:epa-categories' %}" class="btn btn-secondary btn-sm" style="border: 2px solid #000; font-weight: 600;">
                     <i class="fas fa-arrow-left"></i> Back to Categories
                 </a>
                 <a href="/epa_shop/products/add/" class="btn btn-primary btn-sm" style="border: 2px solid #000; font-weight: 600;">
@@ -286,8 +267,8 @@
                                     <br><span class="product-code">{{ product.product_code }}</span>
                                     {% endif %}
                                 </td>
-                                <td>{{ product.brand }}</td>
-                                <td>{{ product.display_name }}</td>
+                                <td>{{ product.brand|default:"-" }}</td>
+                                <td>{{ product.model|default:"-" }}</td>
                                 <td>
                                     <span class="badge" style="background: #e9ecef; color: #000000; border: 1px solid #000000;">
                                         {{ product.type }}
@@ -310,7 +291,6 @@
                                 <td style="font-weight: 600;">KSh {{ product.price|floatformat:0 }}</td>
                                 <td>
                                     <div class="action-group">
-                                        <!-- View Product -->
                                         {% if product.product_code %}
                                         <a href="/epa_shop/products/{{ product.product_code }}/" class="unit-action-btn btn-view" title="View Product">
                                             <i class="fas fa-eye"></i> View
@@ -320,9 +300,9 @@
                                             <i class="fas fa-eye"></i> View
                                         </a>
                                         {% endif %}
-                                        
-                                        <!-- Unit Actions (Phones/Electronics only) -->
-                                        {% if product.type == 'Phone' or product.type == 'Electronic' %}
+
+                                        <!-- Unit Actions (Smartphone / FeaturePhone / Electronic) -->
+                                        {% if product.type == 'Smartphone' or product.type == 'Feature Phone' or product.type == 'Electronic' %}
                                             {% if product.product_code %}
                                             <a href="/epa_shop/products/{{ product.product_code }}/units/" class="unit-action-btn btn-units" title="View Units">
                                                 <i class="fas fa-qrcode"></i> Units
@@ -333,8 +313,7 @@
                                             </a>
                                             {% endif %}
                                         {% endif %}
-                                        
-                                        <!-- Restock -->
+
                                         {% if product.product_code %}
                                         <a href="/epa_shop/products/{{ product.product_code }}/restock/" class="unit-action-btn btn-restock" title="Restock">
                                             <i class="fas fa-boxes"></i> Restock
@@ -344,8 +323,7 @@
                                             <i class="fas fa-boxes"></i> Restock
                                         </a>
                                         {% endif %}
-                                        
-                                        <!-- Edit -->
+
                                         {% if product.product_code %}
                                         <a href="/epa_shop/products/{{ product.product_code }}/edit/" class="unit-action-btn btn-edit" title="Edit Product">
                                             <i class="fas fa-edit"></i> Edit
@@ -374,10 +352,10 @@
                     </table>
                 </div>
             </div>
-            
+
             <div class="card-footer text-muted d-flex justify-content-between align-items-center">
                 <small style="font-weight: 600;">Showing {{ products|length }} products in {{ category.name }}</small>
-                <a href="{% url 'epa-categories' %}" class="btn btn-sm btn-outline-dark" style="border: 2px solid #000; font-weight: 600;">
+                <a href="{% url 'epa_shop:epa-categories' %}" class="btn btn-sm btn-outline-dark" style="border: 2px solid #000; font-weight: 600;">
                     <i class="fas fa-arrow-left"></i> Back to Categories
                 </a>
             </div>

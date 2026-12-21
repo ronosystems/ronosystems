@@ -444,8 +444,8 @@
                         <tr>
                             <td>{{ forloop.counter }}</td>
                             <td><span class="product-code">{{ item.product_code }}</span></td>
-                            <td>{{ item.brand }}</td>
-                            <td>{{ item.display_name }}</td>
+                            <td>{{ item.brand|default:"-" }}</td>
+                            <td>{{ item.model|default:"-" }}</td>
                             <td>{{ item.specs|default:"-" }}</td>
                             <td>
                                 <span class="badge" style="background: #e9ecef; color: #000; border: 1px solid #000;">{{ item.type }}</span>
@@ -545,7 +545,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const headers = table.querySelectorAll('thead th');
     headers.forEach((header, index) => {
-        // Skip Actions column (last)
         if (index === headers.length - 1) return;
         header.style.cursor = 'pointer';
         header.title = 'Click to sort';
@@ -563,13 +562,11 @@ document.addEventListener('DOMContentLoaded', function() {
                 let valueA = a.cells[index].textContent.trim();
                 let valueB = b.cells[index].textContent.trim();
 
-                // Stock (col 6) and Min (col 7) — numeric
                 if (index === 6 || index === 7) {
                     valueA = parseInt(valueA.match(/\d+/)) || 0;
                     valueB = parseInt(valueB.match(/\d+/)) || 0;
                     return isAsc ? valueA - valueB : valueB - valueA;
                 }
-                // Buying (col 9) and Selling (col 10) — numeric
                 if (index === 9 || index === 10) {
                     valueA = parseFloat(valueA.replace(/[^0-9.]/g, '')) || 0;
                     valueB = parseFloat(valueB.replace(/[^0-9.]/g, '')) || 0;

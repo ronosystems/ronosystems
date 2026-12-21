@@ -102,7 +102,7 @@ class Category(models.Model):
     CATEGORY_TYPES = (
         ('electronics', 'Electronics'),
         ('smartphone', 'Smartphone'),
-        ('featurephone', 'Feature Phone'),
+        ('featurephone', 'Featurephone'),
         ('accessories', 'Accessories'),
         ('parts', 'Parts & Components'),
     )
