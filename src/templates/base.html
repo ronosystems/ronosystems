@@ -711,6 +711,7 @@
             font-size: 14px;
             background: #ffffff;
             color: #000000;
+            min-width: 0;
         }
         .unit-search-input:focus {
             outline: none;
@@ -718,11 +719,15 @@
             box-shadow: 0 0 0 3px rgba(45, 95, 124, 0.25);
         }
 
+        .unit-search-info {
+            display: none !important;
+        }
+
         .unit-search-btn {
             height: 40px;
             padding: 0 18px;
             background: var(--primary-color, #2d5f7c);
-            color: #ffffff;
+            color: #000000;
             border: 2px solid #000000;
             border-radius: 4px;
             font-weight: 700;
@@ -733,28 +738,20 @@
             gap: 6px;
             white-space: nowrap;
         }
-        .unit-search-btn:hover { background: #1e4e6d; }
+        .unit-search-btn:hover { background: #1e4e6d; color: #000000; }
         .unit-search-btn-clear {
             background: #f8f9fa;
             color: #000000;
         }
-        .unit-search-btn-clear:hover { background: #e9ecef; }
-
-        .unit-search-info {
-            font-size: 12px;
-            color: #555;
-            margin-bottom: 10px;
-            padding: 6px 10px;
-            background: #f0f7fa;
-            border: 1px solid #b8d4e2;
-            border-radius: 4px;
-        }
+        .unit-search-btn-clear:hover { background: #e9ecef; color: #000000; }
 
         .unit-search-table-wrap {
             border: 2px solid #000000;
             border-radius: 4px;
-            overflow: hidden;
+            overflow-x: auto;
+            overflow-y: hidden;
             background: #ffffff;
+            -webkit-overflow-scrolling: touch;
         }
         .unit-search-table {
             width: 100%;
@@ -830,17 +827,91 @@
         .unit-search-action.btn-view-receipt { background: #d4edda; color: #155724; border-color: #155724; }
         .unit-search-action.btn-view         { background: #d1ecf1; color: #0c5460; border-color: #0c5460; }
 
+        /* ---- MOBILE: Unit Search modal responsive fix ---- */
         @media (max-width: 768px) {
-            .unit-search-dialog { max-height: 95vh; }
-            .unit-search-bar { flex-wrap: wrap; }
-            .unit-search-btn { flex: 1; justify-content: center; }
+            .unit-search-overlay {
+                padding: 8px;
+                align-items: flex-start;
+            }
+            .unit-search-dialog {
+                max-height: 96vh;
+                width: 100%;
+                max-width: 100%;
+                border-width: 2px;
+                border-radius: 6px;
+            }
+            .unit-search-header { padding: 10px 12px; }
+            .unit-search-title  { font-size: 0.95rem; }
+            .unit-search-body   { padding: 10px 10px 12px; }
+
+            .unit-search-bar {
+                flex-wrap: wrap;
+                gap: 6px;
+                margin-bottom: 10px;
+            }
+            .unit-search-input {
+                flex: 1 1 100%;
+                height: 40px;
+                font-size: 14px;
+            }
+            .unit-search-btn {
+                flex: 1 1 48%;
+                height: 40px;
+                padding: 0 10px;
+                justify-content: center;
+                font-size: 12px;
+            }
+
+            .unit-search-table {
+                width: 100%;
+                table-layout: fixed;
+                font-size: 11px;
+            }
             .unit-search-table thead th:nth-child(1),
-            .unit-search-table tbody td:nth-child(1) { display: none; }
-            .unit-search-table thead th,
-            .unit-search-table tbody td { padding: 8px 6px; font-size: 11px; }
+            .unit-search-table tbody td:nth-child(1) {
+                display: none;
+            }
+            .unit-search-table thead th {
+                padding: 8px 4px;
+                font-size: 10px;
+                line-height: 1.2;
+                word-break: break-word;
+            }
+            .unit-search-table tbody td {
+                padding: 8px 4px;
+                font-size: 11px;
+                vertical-align: top;
+                word-break: break-word;
+            }
+
+            .unit-search-table thead th:nth-child(2),
+            .unit-search-table tbody td:nth-child(2) { width: 34%; }
+            .unit-search-table thead th:nth-child(3),
+            .unit-search-table tbody td:nth-child(3) { width: 30%; }
+            .unit-search-table thead th:nth-child(4),
+            .unit-search-table tbody td:nth-child(4) { width: 16%; }
+            .unit-search-table thead th:nth-child(5),
+            .unit-search-table tbody td:nth-child(5) { width: 20%; }
+
+            .unit-search-identifier {
+                font-size: 11px;
+                word-break: break-all;
+                line-height: 1.2;
+                display: inline-block;
+            }
+
+            .unit-search-status-badge {
+                font-size: 9px;
+                padding: 2px 6px;
+            }
+
+            .unit-search-action {
+                padding: 4px 8px;
+                font-size: 10px;
+                gap: 3px;
+            }
+            .unit-search-action i { font-size: 10px; }
         }
-
-
 
 
         /* ============================================
@@ -1899,11 +1970,6 @@
                         <i class="fas fa-times"></i> Clear
                     </button>
                 </div>
-
-                <div class="unit-search-info" id="unitSearchInfo">
-                    Start typing an IMEI, serial, owner name, or phone — results appear below.
-                </div>
-
                 <div class="unit-search-table-wrap">
                     <table class="unit-search-table" id="unitSearchTable">
                         <thead>
@@ -2066,8 +2132,8 @@
                     <tr>
                         <td>${i + 1}</td>
                         <td>
-                            <span class="unit-search-identifier">${identifier}</span>
-                            ${u.unit_type ? `<span class="text-muted" style="font-size:10px; margin-left:6px; text-transform:uppercase;">${escapeHtml(u.unit_type)}</span>` : ''}
+                            <span class="unit-search-identifier" style="word-break:break-all; line-height:1.25;">${identifier}</span>
+                            ${u.unit_type ? `<div class="text-muted" style="font-size:9px; text-transform:uppercase; margin-top:2px;">${escapeHtml(u.unit_type)}</div>` : ''}
                         </td>
                         <td>
                             <div style="font-weight:600;">${owner}</div>

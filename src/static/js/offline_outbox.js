@@ -1,5 +1,5 @@
 /**
- * RonoSystems Offline Outbox - FULL POS EDITION (v2.7 - Dynamic Versioning)
+ * RonoSystems Offline Outbox - FULL POS EDITION (v2.9 - Complete Version Chain)
  *
  * Responsibilities:
  *  - Queue sales/orders in IndexedDB when the network is down
@@ -10,19 +10,26 @@
  *  - Maintain a local history of sales (Today's Sales) and Drafts (Held Carts)
  *  - Trigger UI updates on sync status change
  *
+ * FIXES IN v2.9:
+ *  - THE ACTUAL BUG: Dexie requires EVERY schema version to be registered
+ *    in ascending order via db.version(n).stores(...). Previously only the
+ *    target version was registered, so when the browser had an older DB
+ *    (e.g. v5) and the code opened at v8, Dexie could not compute a valid
+ *    migration path and IDBFactory.open() received an invalid version →
+ *    "Value is outside the 'unsigned long long' value range".
+ *  - All known versions (4,5,6,7,8) are now registered in order.
+ *  - dbReady resolves to db.verno (the actual opened version).
+ *  - getInstalledVersion() validates and floors the read version.
+ *
+ * FIXES IN v2.8:
+ *  - IndexedDB version strictly validated as positive integer.
+ *
  * FIXES IN v2.7:
- *  - DB VERSION is now DYNAMIC and never opens lower than the installed version.
- *    Reads the installed IndexedDB version first, then opens Dexie at
- *    Math.max(installed, requested). This eliminates VersionError permanently.
- *  - Schema is always matched to the version actually opened.
- *  - All public API methods await DB init before touching Dexie.
- *  - Warns if OFFLINE_DB_VERSION regresses.
+ *  - DB VERSION is dynamic and never opens lower than the installed version.
  *
  * FIXES IN v2.6:
- *  - DB SCHEMA: Fixed "Not yet support for changing primary key" by using
- *    a two-step migration:
- *      v7: cashiers -> null (drops the old table with pin_hash PK)
- *      v8: cashiers -> 'user_id, pin_hash, name, is_active' (new PK)
+ *  - DB SCHEMA migration: v7 drops cashiers (old PK pin_hash), v8 recreates
+ *    cashiers with new PK user_id.
  */
 
 (function () {
@@ -49,10 +56,8 @@
         });
     }
 
-    // PBKDF2 verification for Django hashes (pbkdf2_sha256$iterations$salt$hash)
     async function verifyPbkdf2(pin, djangoHash) {
         if (!djangoHash) return false;
-
         const parts = djangoHash.split('$');
         if (parts.length !== 4 || parts[0] !== 'pbkdf2_sha256') return false;
 
@@ -117,13 +122,16 @@
     // 1. DYNAMIC DB SETUP & SCHEMA REGISTRY
     // ==========================================
     const DB_NAME = 'rono_offline';
-    const db = new Dexie(DB_NAME);
 
     // Requested version comes from the template (Django setting).
     // This must only ever INCREASE when the schema changes.
-    const requestedVersion = parseInt(window.OFFLINE_DB_VERSION || 8, 10) || 8;
+    const _rawRequested = window.OFFLINE_DB_VERSION;
+    const requestedVersion = (function () {
+        const n = parseInt(_rawRequested, 10);
+        if (!Number.isFinite(n) || n < 1) return 8;
+        return Math.floor(n);
+    })();
 
-    // Warn if the requested version regressed since last run on this device.
     (function warnOnVersionRegression() {
         try {
             const last = parseInt(localStorage.getItem('offline_db_last_version') || '0', 10);
@@ -134,7 +142,8 @@
         } catch (e) { /* ignore */ }
     })();
 
-    // Schemas keyed by version. Add new versions here as the schema evolves.
+    // Schemas keyed by version. Every known version MUST be registered on
+    // the Dexie instance in ascending order (see initDatabase below).
     const schemas = {
         4: {
             outbox: '++id, client_uuid, status, created_at, type',
@@ -158,7 +167,7 @@
             branches: 'id, name',
             price_checks: '++id, query, result, timestamp'
         },
-        // v7: Drop the old cashiers table so v8 can recreate it with a new primary key
+        // v7: Drop old cashiers table (old PK pin_hash) so v8 can recreate it.
         7: {
             outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, local_receipt_number',
             meta: 'key',
@@ -170,7 +179,7 @@
             branches: 'id, name',
             price_checks: '++id, query, result, timestamp'
         },
-        // v8: Recreate cashiers with user_id as the new primary key
+        // v8: Recreate cashiers with new PK user_id.
         8: {
             outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, local_receipt_number',
             meta: 'key',
@@ -188,67 +197,85 @@
     const maxKnownSchemaVersion = knownVersions[knownVersions.length - 1];
 
     // Read the currently installed IndexedDB version WITHOUT opening via Dexie.
-    // Returns 0 if the DB doesn't exist yet.
+    // Returns a validated positive integer or 0.
     function getInstalledVersion(dbName) {
         return new Promise((resolve) => {
             try {
                 if (!window.indexedDB) { resolve(0); return; }
                 const req = indexedDB.open(dbName);
                 req.onupgradeneeded = () => {
-                    // DB didn't exist; abort creation so we don't create an empty one.
                     try { req.transaction.abort(); } catch (e) {}
                 };
                 req.onsuccess = () => {
-                    const v = req.result.version;
+                    let safe = 0;
+                    try {
+                        const v = req.result && req.result.version;
+                        const n = Number(v);
+                        if (Number.isFinite(n) && n > 0) safe = Math.floor(n);
+                    } catch (e) { safe = 0; }
                     try { req.result.close(); } catch (e) {}
-                    resolve(v);
+                    resolve(safe);
                 };
                 req.onerror = () => resolve(0);
                 req.onblocked = () => resolve(0);
-            } catch (e) {
-                resolve(0);
-            }
+            } catch (e) { resolve(0); }
         });
     }
 
-    // Resolve the version to open at runtime: never lower than installed.
-    function resolveVersion(installed, requested) {
-        const a = parseInt(installed || 0, 10) || 0;
-        const b = parseInt(requested || 0, 10) || 0;
-        return Math.max(a, b, 1);
+    // Build a fresh Dexie instance configured with EVERY known version in
+    // ascending order. Dexie uses the full chain to compute migrations.
+    function buildDexie() {
+        const instance = new Dexie(DB_NAME);
+        for (const v of knownVersions) {
+            instance.version(v).stores(schemas[v]);
+        }
+        return instance;
     }
 
-    // Pick schema for the version we will open at.
-    function schemaFor(version) {
-        if (schemas[version]) return schemas[version];
-        // If version is unknown (e.g. installed is newer than any known schema),
-        // reuse the highest known schema so Dexie can still open the DB.
-        return schemas[maxKnownSchemaVersion];
-    }
-
-    // Initialize the DB once, at the correct resolved version.
+    // Initialize the DB once, with the full version chain registered.
     let _dbReadyResolve, _dbReadyReject;
     const dbReady = new Promise((resolve, reject) => {
         _dbReadyResolve = resolve;
         _dbReadyReject = reject;
     });
 
+    let db = buildDexie();
+    // Ensure the top-level `db` reference matches what's used everywhere.
+    // (Public API closures reference `db` directly.)
+
     (async function initDatabase() {
         try {
             const installed = await getInstalledVersion(DB_NAME);
-            const version = resolveVersion(installed, requestedVersion);
-            const schema = schemaFor(version);
+            const targetVersion = Math.max(installed, requestedVersion, 1);
+            const safeTarget = Math.min(Math.floor(targetVersion), Number.MAX_SAFE_INTEGER);
 
-            db.version(version).stores(schema);
+            console.log('[Outbox] DB versions:', {
+                installed,
+                requested: requestedVersion,
+                target: safeTarget,
+                known: knownVersions
+            });
+
+            // Dexie will open at the highest registered version, which must be
+            // >= installed (otherwise VersionError). Our registered chain ends at
+            // maxKnownSchemaVersion; if `safeTarget` > maxKnownSchemaVersion we
+            // open at maxKnownSchemaVersion (graceful fallback).
+            const effectiveTop = Math.max(maxKnownSchemaVersion, installed);
+            if (!knownVersions.includes(effectiveTop)) {
+                // Installed version is newer than anything we know — register a
+                // synthetic version at effectiveTop using the highest known schema.
+                db.close();
+                db = new Dexie(DB_NAME);
+                for (const v of knownVersions) {
+                    db.version(v).stores(schemas[v]);
+                }
+                db.version(effectiveTop).stores(schemas[maxKnownSchemaVersion]);
+            }
+
             await db.open();
 
-            console.log(
-                '[Outbox] DB ready.',
-                'installed=' + installed,
-                'opened=' + version,
-                'requested=' + requestedVersion
-            );
-            _dbReadyResolve(version);
+            console.log('[Outbox] DB ready at version', db.verno);
+            _dbReadyResolve(db.verno);
         } catch (err) {
             console.error('[Outbox] DB init failed:', err);
             _dbReadyReject(err);
@@ -280,7 +307,7 @@
     // ==========================================
     window.OfflineOutbox = {
 
-        db: db,
+        get db() { return db; },
 
         // Expose the init promise so callers can await if needed
         ready: dbReady,
@@ -781,5 +808,6 @@
     window.OfflineOutbox._getPosCompanyId = getPosCompanyId;
     window.OfflineOutbox._dbReady = dbReady;
     window.OfflineOutbox._getInstalledVersion = getInstalledVersion;
+    window.OfflineOutbox._buildDexie = buildDexie;
 
 })();
