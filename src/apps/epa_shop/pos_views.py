@@ -239,6 +239,100 @@ def pos_cashier_lock(request):
     return JsonResponse({'success': True})
 
 
+
+# ============================================
+# GLOBAL UNIT SEARCH (for top-navbar modal)
+# ============================================
+
+@login_required
+def global_unit_search(request):
+    """
+    Global unit search — used by the top-navbar search modal.
+
+    - Searches ALL Unit rows for the active company, ANY status
+      (available, sold, reserved, repair) — needed for the "View Receipt"
+      action on sold units.
+    - Matches by identifier / owner name / owner phone.
+    - No POS scope / cashier check — any authenticated user can call it.
+    - Returns {results: [...]} matching the modal JS expectations.
+    """
+    from apps.companies.support_utils import get_active_company
+    from apps.epa_shop.models import SaleItem
+    from django.db.models import Q
+
+    company, _ = get_active_company(request)
+    if not company:
+        return JsonResponse({'results': []})
+
+    q = (request.GET.get('q') or '').strip()
+
+    qs = (
+        Unit.objects
+        .filter(company=company)
+        .select_related('smartphone', 'featurephone', 'electronic', 'branch', 'owner')
+        .order_by('-created_at')
+    )
+
+    if q:
+        qs = qs.filter(
+            Q(identifier__icontains=q)
+            | Q(owner_name__icontains=q)
+            | Q(owner_phone__icontains=q)
+        )
+
+    qs = qs[:100]
+
+    results = []
+    for u in qs:
+        product = u.smartphone or u.featurephone or u.electronic
+        product_kind = (
+            'smartphone' if u.smartphone_id
+            else 'featurephone' if u.featurephone_id
+            else 'electronic' if u.electronic_id
+            else None
+        )
+
+        sale_item = (
+            SaleItem.objects
+            .filter(unit=u)
+            .select_related('sale')
+            .order_by('-created_at')
+            .first()
+        )
+        sale = sale_item.sale if sale_item else None
+
+        results.append({
+            'id': u.id,
+            'identifier': u.identifier,
+            'unit_type': u.unit_type,
+            'status': u.status,
+            'owner_name': u.owner_name or (u.owner.name if u.owner else ''),
+            'owner_phone': u.owner_phone or (u.owner.phone if u.owner else ''),
+            'sale': (
+                {
+                    'id': sale.id,
+                    'company_sale_id': sale.company_sale_id,
+                    'sale_date': sale.sale_date.isoformat() if sale.sale_date else None,
+                    'net_amount': float(sale.net_amount or 0),
+                }
+                if sale else None
+            ),
+            'product': (
+                {
+                    'id': product.id,
+                    'product_code': product.product_code,
+                    'name': product.display_name,
+                    'kind': product_kind,
+                }
+                if product else None
+            ),
+        })
+
+    return JsonResponse({'results': results})
+
+
+
+
 # ============================================
 # DASHBOARD
 # ============================================

@@ -972,6 +972,8 @@ def sale_receipt_2(request, pk):
     })
 
 
+
+
 # ============================================
 # SALE RECEIPT
 # ============================================
@@ -1024,9 +1026,88 @@ def sale_receipt(request, pk):
 
     items = sale.items.all()
 
+    # --------------------------------------------------------------
+    # Build receipt_settings: same dict the Settings form saves to,
+    # normalized so every toggle the template reads has a real value.
+    # --------------------------------------------------------------
     from apps.companies.settings_views import get_company_settings
     company_settings = get_company_settings(company)
-    receipt_settings = company_settings.get('receipt', {})
+    receipt_cfg = company_settings.get('receipt', {}) or {}
+    payment_cfg = company_settings.get('payment', {}) or {}
+
+    # Defaults — must match the Settings form field names exactly.
+    receipt_defaults = {
+        # Header / footer
+        'receipt_company_name': company.name or '',
+        'receipt_phone': company.phone or '',
+        'receipt_address': company.address or '',
+        'receipt_email': company.email or '',
+        'receipt_header': '',
+        'receipt_footer': '',
+        'thank_you_message': 'Thank you for your business!',
+        'receipt_title': 'Fiscal Receipt',
+        'receipt_font_size': 15,
+
+        # Display options
+        'show_logo': True,
+        'show_company_name': True,
+        'show_branch': True,
+        'show_company_email': False,
+        'show_company_phone': True,
+        'show_company_pin': False,
+        'show_receipt_title': False,
+        'show_receipt_header': False,
+        'show_receipt_footer': False,
+        'show_thank_you': True,
+        'show_receipt_info': True,
+        'show_customer_details': True,
+        'show_customer_phone': True,
+        'show_customer_id': False,
+        'show_next_of_kin': False,
+        'show_next_of_kin_phone': False,
+        'show_items': True,
+        'show_subtotal': True,
+        'show_vat': False,
+        'show_totals': True,
+        'show_payment_method': True,
+        'show_payment_status': False,
+        'show_signature': False,
+        'include_barcode': False,
+        'show_sale_barcode': False,
+        'auto_print': False,
+
+        # Payment stamp
+        'show_payment_stamp': True,
+        'stamp_show_date': True,
+        'stamp_style': 'watermark',
+    }
+
+    receipt_settings = {**receipt_defaults, **receipt_cfg}
+
+    # Defensive: if tax is enabled at the payment level, mirror it into
+    # show_vat so the receipt reflects the company's tax switch even if
+    # the receipt-level checkbox was never saved.
+    if not receipt_cfg.get('show_vat') and payment_cfg.get('enable_tax'):
+        receipt_settings['show_vat'] = True
+
+    # Normalize booleans (form may store "on"/"true"/1/"" as strings).
+    _bool_keys = [
+        'show_logo', 'show_company_name', 'show_branch', 'show_company_email',
+        'show_company_phone', 'show_company_pin', 'show_receipt_title',
+        'show_receipt_header', 'show_receipt_footer', 'show_thank_you',
+        'show_receipt_info', 'show_customer_details', 'show_customer_phone',
+        'show_customer_id', 'show_next_of_kin', 'show_next_of_kin_phone',
+        'show_items', 'show_subtotal', 'show_vat', 'show_totals',
+        'show_payment_method', 'show_payment_status', 'show_signature',
+        'include_barcode', 'show_sale_barcode', 'auto_print',
+        'show_payment_stamp', 'stamp_show_date',
+    ]
+    for k in _bool_keys:
+        v = receipt_settings.get(k)
+        if isinstance(v, str):
+            receipt_settings[k] = v.strip().lower() in ('1', 'true', 'on', 'yes')
+        else:
+            receipt_settings[k] = bool(v)
 
     context = {
         'company': company,
@@ -1040,7 +1121,6 @@ def sale_receipt(request, pk):
         'is_receipt': True,
     }
     return render(request, 'epa_shop/sale_receipt.html', context)
-
 
 # ============================================
 # SALE RECEIPT BY ID
