@@ -25,24 +25,21 @@
 
     .receipt-container {
         background: #ffffff;
-        border: 1.5px solid #2d3436;
-        border-radius: 2px;
-        padding: 14px 16px;
-        box-shadow: 0 1px 6px rgb(0, 0, 0);
+        border: 2px solid #2d3436;
+        border-radius: 4px;
+        padding: 20px;
+        box-shadow: 0 2px 10px rgba(0,0,0,0.08);
         position: relative;
         overflow: hidden;
         margin: 0 auto;
-        box-sizing: border-box;
     }
 
     .etr-receipt {
-        font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
-        font-size: {{ receipt_settings.receipt_font_size|default:15 }}px;
-        line-height: 1.45;
+        font-family: 'Courier New', monospace;
+        font-size: {{ receipt_settings.receipt_font_size|default:14 }}px;
+        line-height: 1.5;
         color: #000000;
         position: relative;
-        width: 100%;
-        box-sizing: border-box;
     }
 
     /* ============================================ */
@@ -91,10 +88,10 @@
     }
 
     /* Colour variants */
-    .payment-stamp.stamp-paid    { color: #1a7f37; }
-    .payment-stamp.stamp-unpaid  { color: #c0392b; }
-    .payment-stamp.stamp-partial { color: #b7791f; }
-    .payment-stamp.stamp-refund  { color: #6b21a8; }
+    .payment-stamp.stamp-paid    { color: #1a7f37; }   /* green  */
+    .payment-stamp.stamp-unpaid  { color: #c0392b; }   /* red    */
+    .payment-stamp.stamp-partial { color: #b7791f; }   /* amber  */
+    .payment-stamp.stamp-refund  { color: #6b21a8; }   /* purple */
 
     /* Faded watermark variant */
     .payment-stamp-wrap.is-watermark {
@@ -123,29 +120,18 @@
     }
 
     /* ============================================ */
-    /* THICK DIVIDER                                 */
-    /* ============================================ */
-    .etr-receipt .etr-divider {
-        height: 5px;
-        background: #000000;
-        margin: 8px 0;
-        width: 100%;
-        display: block;
-        box-sizing: border-box;
-    }
-
-    /* ============================================ */
     /* HEADER                                        */
     /* ============================================ */
     .etr-receipt .etr-header {
         text-align: center;
-        padding-bottom: 8px;
-        margin-bottom: 0;
+        border-bottom: 2px dashed #000000;
+        padding-bottom: 12px;
+        margin-bottom: 10px;
     }
 
     .etr-receipt .etr-header .etr-receipt-header-text {
         display: block;
-        margin: 0 0 4px;
+        margin: 0 0 8px;
         font-size: 13px;
         font-style: italic;
         color: #000000;
@@ -175,36 +161,55 @@
 
     .etr-receipt .etr-header .etr-company {
         display: block;
-        margin: 0 0 6px;
-        font-size: 23px;
-        font-weight: 500;
-        line-height: 1.2;
-        letter-spacing: 0.5px;
+        margin: 0 0 5px;
+        font-size: 18px;
+        font-weight: 700;
+        line-height: 1.25;
+        letter-spacing: 1px;
         text-transform: uppercase;
         color: #000000;
     }
 
     .etr-receipt .etr-header .etr-details {
         display: block;
-        margin: 0 0 2px;
-        font-size: 17px;
-        line-height: 1.4;
-        font-weight: 400;
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.5;
         color: #000000;
         overflow-wrap: anywhere;
         word-break: break-word;
     }
 
     .etr-receipt .etr-header .etr-details.etr-location {
-        display: block;
-        font-weight: 400;
-        font-size: 17px;
-        text-transform: none;
-        letter-spacing: 0;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: baseline;
+        gap: 6px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-top: 1px;
     }
 
-    .etr-receipt .etr-header .etr-location .etr-sep { display: none; }
-    .etr-receipt .etr-header .etr-title { display: none; }
+    .etr-receipt .etr-header .etr-location .etr-sep { opacity: 0.6; font-weight: 400; }
+    .etr-receipt .etr-header .etr-location .etr-branch { font-weight: 600; }
+
+    .etr-receipt .etr-header .etr-details.etr-email { font-size: 12px; }
+
+    .etr-receipt .etr-header .etr-title {
+        display: block;
+        width: fit-content;
+        margin: 10px auto 0;
+        padding: 2px 12px;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 3px;
+        text-transform: uppercase;
+        color: #000000;
+        border-top: 1px solid #000000;
+        border-bottom: 1px solid #000000;
+    }
 
     /* ============================================ */
     /* RECEIPT INFO                                  */
@@ -212,254 +217,184 @@
     .etr-receipt .etr-receipt-info {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 4px 12px;
-        padding: 4px 0;
-        margin: 0;
-        font-size: 16px;
-        width: 100%;
-        box-sizing: border-box;
-        position: relative;
+        gap: 6px 20px;
+        border-top: 1px solid #000000;
+        border-bottom: 1px solid #000000;
+        padding: 10px 0;
+        margin: 10px 0;
+        font-size: 13px;
+        color: #000000;
     }
     .etr-receipt .etr-receipt-info .etr-info-cell {
         display: flex;
-        flex-direction: row;
-        align-items: baseline;
-        gap: 6px;
-        padding: 1px 0;
-        min-width: 0;
+        flex-direction: column;
+        padding: 2px 0;
     }
-    .etr-receipt .etr-receipt-info .etr-info-cell.etr-align-left,
-    .etr-receipt .etr-receipt-info .etr-info-cell.right {
-        justify-content: flex-start;
+    .etr-receipt .etr-receipt-info .etr-info-cell.etr-align-left {
         text-align: left;
+        align-items: flex-start;
     }
     .etr-receipt .etr-receipt-info .etr-info-cell.etr-align-right {
-        justify-content: flex-end;
         text-align: right;
+        align-items: flex-end;
     }
     .etr-receipt .etr-receipt-info .etr-info-label {
-        font-size: 16px;
-        text-transform: none;
-        letter-spacing: 0;
-        margin-bottom: 0;
-        font-weight: 400;
-        white-space: nowrap;
+        font-size: 12px;
+        color: #000000;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        margin-bottom: 1px;
     }
     .etr-receipt .etr-receipt-info .etr-info-value {
-        font-weight: 400;
-        font-size: 16px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        font-weight: 600;
+        color: #000000;
+        font-size: 13px;
     }
 
     /* ============================================ */
-    /* CUSTOMER                                      */
+    /* CUSTOMER — centered & bordered               */
     /* ============================================ */
     .etr-receipt .etr-customer-section {
-        padding: 4px 0;
-        margin-bottom: 0;
-        border-bottom: none;
-        width: 100%;
-        box-sizing: border-box;
+        border: 1px solid #000000;
+        border-radius: 3px;
+        padding: 8px 10px;
+        margin: 10px 0;
+        text-align: center;
     }
 
     .etr-receipt .etr-customer-section .etr-customer-title {
-        display: none;
+        font-weight: 700;
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: 3px;
+        color: #000000;
+        text-align: center;
     }
 
     .etr-receipt .etr-customer-section .etr-customer-row {
         display: flex;
-        justify-content: flex-start;
-        align-items: baseline;
+        justify-content: center;
         gap: 6px;
-        padding: 2px 0;
-        font-size: 17px;
-        width: 100%;
-        box-sizing: border-box;
+        padding: 1px 0;
+        font-size: 13px;
+        color: #000000;
+        text-align: center;
     }
 
-    .etr-receipt .etr-customer-section .etr-customer-row .clabel {
-        font-weight: 700;
-        white-space: nowrap;
-    }
-    .etr-receipt .etr-customer-section .etr-customer-row .cvalue {
-        font-weight: 400;
-        color: #000000;
-        word-break: break-word;
-    }
+    .etr-receipt .etr-customer-section .etr-customer-row .clabel { color: #000000; font-weight: 700; }
+    .etr-receipt .etr-customer-section .etr-customer-row .cvalue { font-weight: 600; color: #000000; }
 
     /* ============================================ */
-    /* ITEMS (STRICT 4 COLUMNS)                      */
+    /* PRODUCT INFO                                  */
     /* ============================================ */
     .etr-receipt .etr-items {
-        padding-bottom: 4px;
-        margin-bottom: 0;
         border-bottom: none;
-        width: 100%;
-        box-sizing: border-box;
+        padding-bottom: 8px;
+        margin-bottom: 8px;
     }
 
     .etr-receipt .etr-items .item-header,
     .etr-receipt .etr-items .etr-item .item-row {
         display: grid;
-        grid-template-columns: 38fr 14fr 24fr 24fr;
+        grid-template-columns: 5% 36% 5% 25% 25% 4%;
         gap: 4px;
         align-items: center;
         padding: 3px 0;
         width: 100%;
-        box-sizing: border-box;
     }
 
     .etr-receipt .etr-items .item-header {
         font-weight: 700;
-        border-bottom: 5px solid #000000;
+        border-bottom: 1px solid #000000;
         padding-bottom: 4px;
         margin-bottom: 4px;
-        font-size: 16px;
-        text-transform: none;
-        letter-spacing: 0;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
         color: #000000;
     }
 
-    .etr-receipt .etr-items .item-header .col-no,
-    .etr-receipt .etr-items .etr-item .col-no {
-        display: none;
-    }
-
-    .etr-receipt .etr-items .item-header .col-description,
-    .etr-receipt .etr-items .etr-item .col-description {
-        text-align: left;
-        justify-self: start;
-        word-break: break-word;
-        min-width: 0;
-    }
-    .etr-receipt .etr-items .item-header .col-qty,
-    .etr-receipt .etr-items .etr-item .col-qty {
-        text-align: right;
-        justify-self: end;
-    }
-    .etr-receipt .etr-items .item-header .col-unit,
-    .etr-receipt .etr-items .etr-item .col-unit {
-        text-align: right;
-        justify-self: end;
-        white-space: nowrap;
-    }
-    .etr-receipt .etr-items .item-header .col-total,
-    .etr-receipt .etr-items .etr-item .col-total {
-        text-align: right;
-        justify-self: end;
-        white-space: nowrap;
-    }
+    .etr-receipt .etr-items .item-header .col-no          { text-align: left; }
+    .etr-receipt .etr-items .item-header .col-description { text-align: left; }
+    .etr-receipt .etr-items .item-header .col-qty         { text-align: center; }
+    .etr-receipt .etr-items .item-header .col-unit        { text-align: right; }
+    .etr-receipt .etr-items .item-header .col-total       { text-align: right; }
 
     .etr-receipt .etr-items .etr-item {
-        padding: 2px 0;
-        font-size: 15px;
-        border-bottom: none;
+        padding: 3px 0;
+        font-size: 13px;
+        border-bottom: 1px dotted #e0e0e0;
         color: #000000;
     }
+    .etr-receipt .etr-items .etr-item:last-child { border-bottom: none; }
 
-    .etr-receipt .etr-items .etr-item .col-description {
-        font-weight: 700;
-    }
-    .etr-receipt .etr-items .etr-item .col-total {
-        font-weight: 400;
-    }
+    .etr-receipt .etr-items .etr-item .col-no          { text-align: left; }
+    .etr-receipt .etr-items .etr-item .col-description { text-align: left; word-break: break-word; }
+    .etr-receipt .etr-items .etr-item .col-qty         { text-align: center; }
+    .etr-receipt .etr-items .etr-item .col-unit        { text-align: right; }
+    .etr-receipt .etr-items .etr-item .col-total       { text-align: right; font-weight: 600; }
 
     .etr-receipt .etr-items .etr-item .item-identifier {
         grid-column: 1 / -1;
-        font-size: 14px;
-        color: #000;
-        padding-left: 0;
-        margin-top: 0;
+        font-size: 12px;
+        color: #6c757d;
+        padding-left: 8px;
+        margin-top: 1px;
         margin-bottom: 2px;
-        font-weight: 500;
-        letter-spacing: 0.4px;
-        text-align: left;
-        width: 100%;
-        box-sizing: border-box;
     }
 
     .etr-receipt .etr-items .etr-item-empty {
         text-align: center;
-        padding: 4px;
+        padding: 8px;
         font-style: italic;
         color: #6c757d;
-        font-size: 15px;
+        font-size: 13px;
     }
 
     /* ============================================ */
     /* TOTALS                                        */
     /* ============================================ */
     .etr-receipt .etr-totals {
-        padding-top: 4px;
-        margin-top: 0;
-        border-top: none;
-        width: 100%;
-        box-sizing: border-box;
+        border-top: 1px solid #000000;
+        padding-top: 6px;
+        margin-top: 6px;
     }
 
     .etr-receipt .etr-total-row {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 3px 0;
-        font-size: 18px;
+        padding: 2px 0;
+        font-size: 14px;
         color: #000000;
         width: 100%;
-        box-sizing: border-box;
     }
 
-    .etr-receipt .etr-total-row .label {
-        font-weight: 700;
-        text-align: left;
-    }
-    .etr-receipt .etr-total-row .value {
-        font-weight: 400;
-        text-align: right;
-    }
-
-    .etr-receipt .etr-total-row.subtotal-row {
-        font-size: 16px;
-    }
-    .etr-receipt .etr-total-row.subtotal-row .label,
-    .etr-receipt .etr-total-row.subtotal-row .value {
-        font-weight: 400;
-        color: #000000;
-    }
+    .etr-receipt .etr-total-row .label { color: #000000; font-weight: 500; text-align: left; }
+    .etr-receipt .etr-total-row .value { font-weight: 600; color: #000000; text-align: right; }
 
     .etr-receipt .etr-total-row.vat-included {
-        font-size: 16px;
+        font-size: 13px;
         color: #555;
     }
     .etr-receipt .etr-total-row.vat-included .label,
     .etr-receipt .etr-total-row.vat-included .value {
         color: #555;
-        font-weight: 400;
-    }
-
-    .etr-receipt .etr-total-row.discount-row .label,
-    .etr-receipt .etr-total-row.discount-row .value {
-        color: #dc3545;
-        font-weight: 400;
-        font-size: 16px;
+        font-weight: 500;
     }
 
     .etr-receipt .etr-total-row.grand-total {
-        border-top: none;
-        padding-top: 3px;
-        margin-top: 0;
-        font-size: 18px;
-    }
-    .etr-receipt .etr-total-row.grand-total .label {
-        font-weight: 700;
-        font-size: 18px;
-    }
-    .etr-receipt .etr-total-row.grand-total .value {
-        font-weight: 400;
-        font-size: 18px;
+        border-top: 2px solid #000000;
+        padding-top: 6px;
+        margin-top: 4px;
+        font-size: 16px;
     }
 
+    .etr-receipt .etr-total-row.grand-total .label { font-weight: 700; color: #000000; }
+    .etr-receipt .etr-total-row.grand-total .value { font-weight: 700; color: #000000; font-size: 16px; }
+
+    /* Paid / Balance highlight rows */
     .etr-receipt .etr-total-row.paid-row .label,
     .etr-receipt .etr-total-row.paid-row .value {
         color: #1a7f37;
@@ -469,7 +404,7 @@
     .etr-receipt .etr-total-row.balance-row .value {
         color: #c0392b;
         font-weight: 700;
-        font-size: 18px;
+        font-size: 15px;
     }
     .etr-receipt .etr-total-row.balance-row.balance-zero .label,
     .etr-receipt .etr-total-row.balance-row.balance-zero .value {
@@ -487,8 +422,6 @@
         gap: 16px;
         font-size: 11px;
         color: #000000;
-        width: 100%;
-        box-sizing: border-box;
     }
     .etr-receipt .etr-signature-section .sig-block {
         flex: 1;
@@ -507,41 +440,37 @@
         text-align: center;
         margin-top: 14px;
         padding-top: 10px;
-        width: 100%;
-        box-sizing: border-box;
-        background: #ffffff;
+        border-top: 1px dashed #000000;
     }
-    .etr-receipt .etr-sale-barcode svg,
-    .etr-receipt .etr-sale-barcode img {
+    .etr-receipt .etr-sale-barcode svg {
         display: block;
         margin: 0 auto;
         max-width: 100%;
         height: auto;
-        background: #ffffff;
     }
 
     .etr-receipt .etr-footer {
         text-align: center;
-        padding-top: 14px;
-        margin-top: 6px;
-        font-size: 15px;
-        border-top: none;
-        width: 100%;
-        box-sizing: border-box;
+        border-top: 2px dashed #000000;
+        padding-top: 10px;
+        margin-top: 10px;
+        font-size: 12px;
+        color: #000000;
     }
     .etr-receipt .etr-footer .etr-thankyou {
-        font-size: 15px;
-        font-weight: 700;
-        margin-top: 3px;
+        font-size: 14px;
+        font-weight: 600;
+        color: #000000;
     }
     .etr-receipt .etr-footer .etr-barcode {
-        margin-top: 4px;
+        margin-top: 8px;
         font-family: 'Courier New', monospace;
-        letter-spacing: 1.5px;
-        font-size: 13px;
+        letter-spacing: 2px;
+        font-size: 16px;
+        color: #000000;
         border-top: 1px solid #000000;
         border-bottom: 1px solid #000000;
-        padding: 1px 0;
+        padding: 2px 0;
         display: inline-block;
     }
 
@@ -550,18 +479,18 @@
     /* ============================================ */
     .action-buttons {
         display: flex;
-        gap: 6px;
-        margin-top: 10px;
-        justify-content: center;
+        gap: 8px;
         flex-wrap: nowrap;
+        margin-top: 20px;
+        justify-content: center;
     }
 
     .action-buttons .btn {
-        padding: 7px 14px;
-        font-weight: 700;
+        padding: 10px 12px;
+        font-weight: 600;
         border-radius: 4px;
         border: 2px solid #2d3436;
-        font-size: 12px;
+        font-size: 13px;
         text-decoration: none;
         display: inline-flex;
         align-items: center;
@@ -569,8 +498,6 @@
         gap: 4px;
         cursor: pointer;
         white-space: nowrap;
-        background: #fff;
-        color: #000;
     }
 
     .btn-print { background: #036a77; color: white; border-color: #036a77 !important; }
@@ -602,7 +529,7 @@
     .unauthorized-container h2 { color: #721c24; margin-bottom: 10px; }
 
     /* ============================================ */
-    /* PRINT — 80mm THERMAL ROLL                     */
+    /* PRINT — 80mm THERMAL ROLL, RECEIPT ONLY       */
     /* ============================================ */
     @media print {
         @page {
@@ -617,12 +544,12 @@
             margin: 0 !important;
             padding: 0 !important;
             background: #ffffff !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
         }
 
         body * {
             visibility: hidden !important;
+            box-shadow: none !important;
+            background: transparent !important;
         }
 
         html, body,
@@ -631,6 +558,7 @@
         .receipt-container,
         .receipt-container * {
             visibility: visible !important;
+            background: #ffffff !important;
         }
 
         .receipt-wrapper {
@@ -638,25 +566,22 @@
             top: 0 !important;
             left: 0 !important;
             width: 80mm !important;
-            min-width: 80mm !important;
             max-width: 80mm !important;
+            min-width: 80mm !important;
             padding: 0 !important;
             margin: 0 !important;
-            background: #ffffff !important;
         }
 
         .receipt-container {
             width: 80mm !important;
-            min-width: 80mm !important;
             max-width: 80mm !important;
+            min-width: 80mm !important;
             border: none !important;
             border-radius: 0 !important;
             padding: 3mm !important;
-            margin: 0 !important;
             box-shadow: none !important;
             background: #ffffff !important;
             box-sizing: border-box !important;
-            overflow: visible !important;
         }
 
         .action-buttons, .btn, .alert, .breadcrumb,
@@ -666,155 +591,66 @@
         .user-profile, .dropdown-menu,
         #sidebarToggleBtn, #sidebarToggleMobile, .sidebar-toggle-mobile,
         .chat-widget, .chatbot, .chat-bubble, .chat-button,
-        [id*="chat"], [class*="chat-"], [class*="livechat"],
+        [id*="chat"], [class*="chat-"],
+        [class*="chatbot"], [class*="livechat"],
         .floating-button, .fab, .toast, .modal-backdrop,
         .notification {
             display: none !important;
             visibility: hidden !important;
         }
 
-        .etr-receipt {
+        .etr-receipt, .etr-receipt * {
+            border-color: #000000 !important;
             color: #000000 !important;
-            background: #ffffff !important;
-        }
-        .etr-receipt,
-        .etr-receipt * {
-            color: #000000 !important;
+            background: transparent !important;
         }
 
-        .etr-receipt .etr-divider {
-            background: #000000 !important;
-            height: 5px !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-        }
-        .etr-receipt .etr-items .item-header {
-            border-bottom: 5px solid #000000 !important;
-        }
-
-        .etr-receipt .etr-total-row.paid-row .label,
-        .etr-receipt .etr-total-row.paid-row .value {
-            color: #1a7f37 !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-        }
-        .etr-receipt .etr-total-row.balance-row .label,
-        .etr-receipt .etr-total-row.balance-row .value {
-            color: #c0392b !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-        }
-        .etr-receipt .etr-total-row.balance-row.balance-zero .label,
-        .etr-receipt .etr-total-row.balance-row.balance-zero .value {
-            color: #1a7f37 !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-        }
-        .etr-receipt .etr-total-row.discount-row .label,
-        .etr-receipt .etr-total-row.discount-row .value {
-            color: #dc3545 !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
+        .etr-receipt .etr-header,
+        .etr-receipt .etr-items,
+        .etr-receipt .etr-totals,
+        .etr-receipt .etr-footer,
+        .etr-receipt .etr-customer-section,
+        .etr-receipt .etr-receipt-info,
+        .etr-receipt .etr-sale-barcode {
+            border-color: #000000 !important;
         }
         .etr-receipt .etr-total-row.vat-included,
         .etr-receipt .etr-total-row.vat-included .label,
         .etr-receipt .etr-total-row.vat-included .value {
-            color: #555555 !important;
+            color: #000000 !important;
         }
 
-        .etr-receipt .payment-stamp.stamp-paid    { color: #1a7f37 !important; }
-        .etr-receipt .payment-stamp.stamp-unpaid  { color: #c0392b !important; }
-        .etr-receipt .payment-stamp.stamp-partial { color: #b7791f !important; }
-        .etr-receipt .payment-stamp.stamp-refund  { color: #6b21a8 !important; }
-
-        .etr-receipt .payment-stamp,
-        .etr-receipt .payment-stamp svg,
-        .etr-receipt .payment-stamp svg * {
-            color: inherit !important;
-            fill: currentColor !important;
-            stroke: currentColor !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-        }
-
-        .etr-receipt .payment-stamp-wrap:not(.is-watermark) {
-            display: flex !important;
-            visibility: visible !important;
-            position: relative !important;
-            z-index: 2 !important;
-            opacity: 0.95 !important;
-            margin: 14px 0 6px !important;
-        }
-
-        .etr-receipt .payment-stamp-wrap.is-watermark {
+        .payment-stamp-wrap.is-watermark {
             display: block !important;
-            visibility: visible !important;
             position: absolute !important;
             left: 50% !important;
             top: 50% !important;
             transform: translate(-50%, -50%) rotate(-20deg) !important;
             margin: 0 !important;
-            opacity: 0.20 !important;
-            z-index: 0 !important;
-            width: 160px !important;
-            height: 160px !important;
+            opacity: 0.35 !important;
+            z-index: -1 !important;
+            width: 150px !important;
+            height: 150px !important;
         }
-        .etr-receipt .payment-stamp-wrap.is-watermark .payment-stamp {
+
+        .payment-stamp-wrap.is-watermark .payment-stamp {
             width: 100% !important;
             height: 100% !important;
             transform: none !important;
             opacity: 1 !important;
         }
 
-        .etr-receipt > *:not(.payment-stamp-wrap.is-watermark) {
-            position: relative !important;
-            z-index: 1 !important;
-        }
         .etr-receipt .etr-receipt-info {
             background: transparent !important;
             position: relative !important;
             z-index: 2 !important;
         }
 
-        .etr-receipt .etr-signature-section .sig-line {
-            border-top: 1px solid #000000 !important;
-        }
-        .etr-receipt .etr-header .etr-logo {
-            border: 2px solid #000000 !important;
-            background: #ffffff !important;
-        }
-        .etr-receipt .etr-footer .etr-barcode {
-            border-top: 1px solid #000000 !important;
-            border-bottom: 1px solid #000000 !important;
-        }
-
-        /* ---- SALE BARCODE: rendered as <img>, prints cleanly ---- */
-        .etr-receipt .etr-sale-barcode {
-            display: block !important;
-            visibility: visible !important;
-            width: 100% !important;
-            text-align: center !important;
-            margin-top: 14px !important;
-            padding-top: 10px !important;
-            background: #ffffff !important;
-        }
-        .etr-receipt .etr-sale-barcode img,
-        .etr-receipt .etr-sale-barcode svg {
-            display: block !important;
-            visibility: visible !important;
-            margin: 0 auto !important;
-            max-width: 100% !important;
-            height: auto !important;
-            background: #ffffff !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-        }
-
-        .etr-receipt .etr-item,
-        .etr-receipt .etr-total-row,
-        .etr-receipt .etr-customer-row {
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
+        .payment-stamp.stamp-paid,
+        .payment-stamp.stamp-unpaid,
+        .payment-stamp.stamp-partial,
+        .payment-stamp.stamp-refund {
+            color: #000000 !important;
         }
     }
 
@@ -823,29 +659,17 @@
     /* ============================================ */
     @media (max-width: 576px) {
         .receipt-wrapper { padding: 10px; }
-        .receipt-container { padding: 12px 13px; }
+        .receipt-container { padding: 15px; }
 
         .etr-receipt .etr-items .item-header,
         .etr-receipt .etr-items .etr-item .item-row {
-            grid-template-columns: 38fr 12fr 25fr 25fr;
-            gap: 2px;
-            font-size: 14px;
+            grid-template-columns: 5% 36% 5% 25% 25% 4%;
+            font-size: 12px;
+            gap: 3px;
         }
-        .etr-receipt .etr-items .item-header { font-size: 14px; }
-        .etr-receipt .etr-items .etr-item { font-size: 13.5px; }
-        .etr-receipt .etr-items .etr-item .item-identifier { font-size: 12.5px; }
 
-        .etr-receipt .etr-customer-section .etr-customer-row { font-size: 14px; }
-        .etr-receipt .etr-receipt-info { gap: 3px 8px; font-size: 14px; }
-        .etr-receipt .etr-info-label,
-        .etr-receipt .etr-info-value { font-size: 14px; }
-
-        .etr-receipt .etr-divider { height: 4px; margin: 6px 0; }
-
-        .etr-receipt .etr-total-row { font-size: 16px; }
-        .etr-receipt .etr-total-row.grand-total,
-        .etr-receipt .etr-total-row.grand-total .label,
-        .etr-receipt .etr-total-row.grand-total .value { font-size: 16px; }
+        .etr-receipt .etr-customer-section .etr-customer-row { flex-direction: column; gap: 0; }
+        .etr-receipt .etr-receipt-info { gap: 4px 12px; font-size: 11px; }
 
         .action-buttons { flex-wrap: wrap; }
         .action-buttons .btn { width: 100%; text-align: center; }
@@ -903,6 +727,7 @@
                 {% if receipt_settings.show_branch %}
                     <span class="etr-details etr-location">
                         <span class="etr-address">{{ receipt_settings.receipt_address|default:sale.company.address|default:"-" }}</span>
+                        <span class="etr-sep">|</span>
                         <span class="etr-branch">Branch: {{ sale.branch.name|default:"Main" }}</span>
                     </span>
                 {% else %}
@@ -912,15 +737,15 @@
                 {% endif %}
 
                 {% if receipt_settings.show_company_phone %}
-                    <span class="etr-details">Tel : {{ receipt_settings.receipt_phone|default:sale.company.phone|default:"-" }}</span>
+                    <span class="etr-details">Tel: {{ receipt_settings.receipt_phone|default:sale.company.phone|default:"-" }}</span>
                 {% endif %}
 
                 {% if receipt_settings.show_company_email %}
-                    <span class="etr-details">Email : {{ receipt_settings.receipt_email|default:sale.company.email|default:"-" }}</span>
+                    <span class="etr-details etr-email">Email: {{ receipt_settings.receipt_email|default:sale.company.email|default:"-" }}</span>
                 {% endif %}
 
                 {% if receipt_settings.show_company_pin %}
-                    <span class="etr-details">Pin: {{ sale.company.company_pin|default:"----------" }}</span>
+                    <span class="etr-details">PIN: {{ sale.company.company_pin|default:"N/A" }}</span>
                 {% endif %}
 
                 {% if receipt_settings.show_receipt_title %}
@@ -928,11 +753,9 @@
                 {% endif %}
             </div>
 
-            <div class="etr-divider"></div>
-
             <!-- RECEIPT INFO -->
             {% if receipt_settings.show_receipt_info %}
-            <div class="etr-receipt-info">
+            <div class="etr-receipt-info" style="position: relative;">
 
                 {% if receipt_settings.show_payment_stamp and receipt_settings.stamp_style == 'watermark' %}
                     <div class="payment-stamp-wrap is-watermark">
@@ -1005,43 +828,46 @@
                 {% endif %}
 
                 <div class="etr-info-cell etr-align-left">
-                    <span class="etr-info-label">Rcpt_No.</span>
+                    <span class="etr-info-label">RCPT No.</span>
                     <span class="etr-info-value">#{{ sale.company_sale_id|receipt_number }}</span>
                 </div>
                 <div class="etr-info-cell etr-align-right">
-                    <span class="etr-info-label">Date</span>
-                    <span class="etr-info-value">{{ sale.sale_date|date:"d/m/y" }}</span>
+                    <span class="etr-info-label">Sale Date</span>
+                    <span class="etr-info-value">{{ sale.sale_date|date:"Y-m-d" }}</span>
                 </div>
                 <div class="etr-info-cell etr-align-left">
-                    <span class="etr-info-label">Time.</span>
-                    <span class="etr-info-value">{{ sale.sale_date|date:"H:i:s" }}</span>
+                    <span class="etr-info-label">Served by</span>
+                    <span class="etr-info-value">{{ sale.sold_by.username|default:"—" }}</span>
                 </div>
                 <div class="etr-info-cell etr-align-right">
-                    <span class="etr-info-label">User</span>
-                    <span class="etr-info-value">{{ sale.sold_by.username|default:"—" }}</span>
+                    <span class="etr-info-label">Sale Time</span>
+                    <span class="etr-info-value">{{ sale.sale_date|date:"H:i" }}</span>
                 </div>
             </div>
             {% endif %}
 
-            <div class="etr-divider"></div>
 
             <!-- ITEMS -->
             {% if receipt_settings.show_items %}
                 <div class="etr-items">
                     <div class="item-header">
-                        <span class="col-description">Items</span>
+                        <span class="col-no">#</span>
+                        <span class="col-description">Description</span>
                         <span class="col-qty">Qty</span>
-                        <span class="col-unit">Price</span>
+                        <span class="col-unit">Unit Price</span>
                         <span class="col-total">Total</span>
+                        <span class="col-gap"></span>
                     </div>
 
                     {% for item in items %}
                     <div class="etr-item">
                         <div class="item-row">
+                            <span class="col-no">{{ forloop.counter }}.</span>
                             <span class="col-description">{{ item.item_name }}</span>
                             <span class="col-qty">{{ item.quantity }}</span>
-                            <span class="col-unit">{{ item.unit_price|floatformat:2 }}</span>
-                            <span class="col-total">{{ item.total_price|floatformat:2 }}</span>
+                            <span class="col-unit">KSh {{ item.unit_price|floatformat:0 }}</span>
+                            <span class="col-total">KSh {{ item.total_price|floatformat:0 }}</span>
+                            <span class="col-gap"></span>
                         </div>
                         {% if item.unit %}
                             <div class="item-identifier">
@@ -1061,54 +887,53 @@
                 </div>
             {% endif %}
 
-            <div class="etr-divider"></div>
-
             <!-- TOTALS -->
-            {% if receipt_settings.show_totals %}
+            {% if receipt_settings.show_subtotal or receipt_settings.show_vat or receipt_settings.show_totals %}
                 <div class="etr-totals">
-
-                    {% if receipt_settings.show_vat and receipt_settings.show_subtotal %}
-                    <div class="etr-total-row subtotal-row">
-                        <span class="label">Subtotal =</span>
-                        <span class="value">{{ sale.total_amount|floatformat:2 }}</span>
-                    </div>
-                    {% endif %}
-
-                    {% if receipt_settings.show_vat %}
-                    <div class="etr-total-row vat-included">
-                        <span class="label">VAT =</span>
-                        <span class="value">{{ sale.tax|default:0|floatformat:2 }}</span>
+                    {% if receipt_settings.show_subtotal %}
+                    <div class="etr-total-row">
+                        <span class="label">Subtotal</span>
+                        <span class="value">KSh {{ sale.total_amount|floatformat:0 }}</span>
                     </div>
                     {% endif %}
 
                     {% if sale.discount > 0 %}
-                    <div class="etr-total-row discount-row">
-                        <span class="label">Discount =</span>
-                        <span class="value">- {{ sale.discount|floatformat:2 }}</span>
+                    <div class="etr-total-row" style="color:#dc3545;">
+                        <span class="label">Discount</span>
+                        <span class="value">- KSh {{ sale.discount|floatformat:0 }}</span>
                     </div>
                     {% endif %}
 
-                    <div class="etr-divider"></div>
-
-                    <div class="etr-total-row grand-total">
-                        <span class="label">Gross_Total:</span>
-                        <span class="value">{{ sale.net_amount|floatformat:2 }}</span>
+                    {% if receipt_settings.show_vat and sale.tax > 0 %}
+                    <div class="etr-total-row vat-included">
+                        <span class="label">VAT (incl.)</span>
+                        <span class="value">KSh {{ sale.tax|floatformat:0 }}</span>
                     </div>
+                    {% endif %}
 
+                    {% if receipt_settings.show_totals %}
+                    <div class="etr-total-row grand-total">
+                        <span class="label">TOTAL</span>
+                        <span class="value">KSh {{ sale.net_amount|floatformat:0 }}</span>
+                    </div>
+                    {% endif %}
+
+                    {# ---- NEW: Amount Paid ---- #}
                     <div class="etr-total-row paid-row">
                         <span class="label">Amount Paid</span>
-                        <span class="value">{{ sale.paid_amount|default:0|floatformat:2 }}</span>
+                        <span class="value">KSh {{ sale.paid_amount|default:0|floatformat:0 }}</span>
                     </div>
 
+                    {# ---- NEW: Balance Due ---- #}
                     {% if sale.balance_due and sale.balance_due > 0 %}
                     <div class="etr-total-row balance-row">
                         <span class="label">Balance Due</span>
-                        <span class="value">{{ sale.balance_due|floatformat:2 }}</span>
+                        <span class="value">KSh {{ sale.balance_due|floatformat:0 }}</span>
                     </div>
                     {% else %}
                     <div class="etr-total-row balance-row balance-zero">
                         <span class="label">Balance Due</span>
-                        <span class="value">0.00</span>
+                        <span class="value">KSh 0</span>
                     </div>
                     {% endif %}
                 </div>
@@ -1116,7 +941,7 @@
 
             <!-- PAYMENT -->
             {% if receipt_settings.show_payment_method or receipt_settings.show_payment_status %}
-                <div class="etr-totals" style="padding-top:0; margin-top:4px;">
+                <div class="etr-totals" style="border-top:none; padding-top:0; margin-top:4px;">
                     {% if receipt_settings.show_payment_method %}
                     <div class="etr-total-row">
                         <span class="label">Payment Method</span>
@@ -1203,40 +1028,25 @@
                 </div>
             {% endif %}
 
-            <!-- CUSTOMER (bottom, before signature) — ID_No removed -->
+
+
+            <!-- CUSTOMER -->
             {% if receipt_settings.show_customer_details %}
-                <div class="etr-divider"></div>
                 <div class="etr-customer-section">
+                    <div class="etr-customer-title">Customer Details</div>
                     <div class="etr-customer-row">
-                        <span class="clabel">Name :</span>
+                        <span class="clabel">Name:</span>
                         <span class="cvalue">{{ sale.customer_name|default:"-" }}</span>
                     </div>
                     {% if receipt_settings.show_customer_phone %}
                     <div class="etr-customer-row">
-                        <span class="clabel">Phone_No :</span>
+                        <span class="clabel">Phone:</span>
                         <span class="cvalue">{{ sale.customer_phone|default:"-" }}</span>
                     </div>
                     {% endif %}
                 </div>
             {% endif %}
 
-            <!-- NEXT OF KIN (bottom, before signature) -->
-            {% if receipt_settings.show_next_of_kin %}
-                {% if sale.customer.next_of_keen_name or sale.customer.next_of_keen_phone %}
-                    <div class="etr-customer-section">
-                        <div class="etr-customer-row">
-                            <span class="clabel">NOK_Name:</span>
-                            <span class="cvalue">{{ sale.customer.next_of_keen_name|default:"-" }}</span>
-                        </div>
-                        {% if receipt_settings.show_next_of_kin_phone %}
-                        <div class="etr-customer-row">
-                            <span class="clabel">NOK_Phone:</span>
-                            <span class="cvalue">{{ sale.customer.next_of_keen_phone|default:"-" }}</span>
-                        </div>
-                        {% endif %}
-                    </div>
-                {% endif %}
-            {% endif %}
 
             <!-- SIGNATURE -->
             {% if receipt_settings.show_signature %}
@@ -1254,13 +1064,10 @@
 
             <!-- SALE BARCODE -->
             {% if receipt_settings.show_sale_barcode and sale.barcode_number %}
-            
             <div class="etr-sale-barcode">
-                <div class="etr-divider"></div>
                 <div class="sale-bc-label"></div>
                 <svg id="saleBarcodeSvg"></svg>
             </div>
-            <div class="etr-divider"></div>
             {% endif %}
 
             <!-- FOOTER -->
@@ -1335,14 +1142,13 @@
 <script>
 document.addEventListener('DOMContentLoaded', function () {
 
-    // ---- Barcode: render to SVG string, inject as <img> so print never flattens it ----
-    var bcWrap = document.querySelector('.etr-sale-barcode');
-    if (bcWrap) {
+    // ---- Barcode ----
+    var svg = document.getElementById('saleBarcodeSvg');
+    if (svg) {
         var code = "{{ sale.barcode_number|escapejs }}";
         if (code) {
             try {
-                var tmp = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-                JsBarcode(tmp, code, {
+                JsBarcode(svg, code, {
                     format: 'CODE128',
                     width: 1.6,
                     height: 50,
@@ -1351,23 +1157,6 @@ document.addEventListener('DOMContentLoaded', function () {
                     background: '#ffffff',
                     lineColor: '#000000',
                 });
-                var svgStr = new XMLSerializer().serializeToString(tmp);
-                var img = document.createElement('img');
-                img.alt = code;
-                img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
-                img.style.width = '100%';
-                img.style.maxWidth = '100%';
-                img.style.height = 'auto';
-                img.style.display = 'block';
-                img.style.margin = '0 auto';
-                img.style.background = '#ffffff';
-
-                var placeholder = bcWrap.querySelector('#saleBarcodeSvg');
-                if (placeholder) {
-                    placeholder.replaceWith(img);
-                } else {
-                    bcWrap.appendChild(img);
-                }
             } catch (e) {
                 console.warn('Sale barcode render failed:', e);
             }
