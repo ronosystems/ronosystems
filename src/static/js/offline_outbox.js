@@ -1,35 +1,12 @@
 /**
- * RonoSystems Offline Outbox - FULL POS EDITION (v2.9 - Complete Version Chain)
+ * RonoSystems Offline Outbox - FULL POS EDITION (v3.1 - Auto-Recovery)
  *
- * Responsibilities:
- *  - Queue sales/orders in IndexedDB when the network is down
- *  - Assign a local receipt number (e.g., DEV-123456-SALE-1)
- *  - Flush the queue to the server via Session-authenticated API
- *  - Cache products, customers, branches, and receipt settings for offline usage
- *  - Store cashier PINs for multi-cashier offline login (Manager preload)
- *  - Maintain a local history of sales (Today's Sales) and Drafts (Held Carts)
- *  - Trigger UI updates on sync status change
- *
- * FIXES IN v2.9:
- *  - THE ACTUAL BUG: Dexie requires EVERY schema version to be registered
- *    in ascending order via db.version(n).stores(...). Previously only the
- *    target version was registered, so when the browser had an older DB
- *    (e.g. v5) and the code opened at v8, Dexie could not compute a valid
- *    migration path and IDBFactory.open() received an invalid version →
- *    "Value is outside the 'unsigned long long' value range".
- *  - All known versions (4,5,6,7,8) are now registered in order.
- *  - dbReady resolves to db.verno (the actual opened version).
- *  - getInstalledVersion() validates and floors the read version.
- *
- * FIXES IN v2.8:
- *  - IndexedDB version strictly validated as positive integer.
- *
- * FIXES IN v2.7:
- *  - DB VERSION is dynamic and never opens lower than the installed version.
- *
- * FIXES IN v2.6:
- *  - DB SCHEMA migration: v7 drops cashiers (old PK pin_hash), v8 recreates
- *    cashiers with new PK user_id.
+ * FIXES IN v3.1:
+ *  - Static version 8 (no dynamic version math).
+ *  - Auto-recovers from VersionError / corrupt IndexedDB by deleting the
+ *    broken `rono_offline` database and recreating it at version 8.
+ *  - Prevents "Value is outside the unsigned long long value range" and
+ *    "The requested version is less than the existing version".
  */
 
 (function () {
@@ -39,16 +16,14 @@
     }
 
     // ==========================================
-    // 0. CRYPTO POLYFILLS (For non-HTTPS/Localhost)
+    // 0. CRYPTO POLYFILLS
     // ==========================================
 
     function generateUUID() {
         if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
             try {
                 return crypto.randomUUID();
-            } catch (e) {
-                // Fall through to polyfill
-            }
+            } catch (e) {}
         }
         return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
             const r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
@@ -70,10 +45,7 @@
             const passwordBuffer = enc.encode(pin);
             const saltBuffer = enc.encode(salt);
 
-            if (!crypto || !crypto.subtle) {
-                console.warn('[Outbox] crypto.subtle is not available.');
-                return false;
-            }
+            if (!crypto || !crypto.subtle) return false;
 
             const baseKey = await crypto.subtle.importKey(
                 'raw', passwordBuffer, { name: 'PBKDF2' }, false, ['deriveBits']
@@ -89,7 +61,6 @@
             const derivedHashBase64 = btoa(String.fromCharCode.apply(null, hashArray));
             return derivedHashBase64 === originalHash;
         } catch (e) {
-            console.error('[Outbox] PBKDF2 hashing error:', e);
             return false;
         }
     }
@@ -100,7 +71,7 @@
             const cookies = document.cookie.split(';');
             for (let i = 0; i < cookies.length; i++) {
                 const cookie = cookies[i].trim();
-                if (cookie.substring(0, 10) === ('csrftoken=')) {
+                if (cookie.substring(0, 10) === 'csrftoken=') {
                     cookieValue = decodeURIComponent(cookie.substring(10));
                     break;
                 }
@@ -119,68 +90,26 @@
     }
 
     // ==========================================
-    // 1. DYNAMIC DB SETUP & SCHEMA REGISTRY
+    // 1. STATIC DB SETUP WITH AUTO-RECOVERY
     // ==========================================
     const DB_NAME = 'rono_offline';
+    const DB_VERSION = 8;
 
-    // Requested version comes from the template (Django setting).
-    // This must only ever INCREASE when the schema changes.
-    const _rawRequested = window.OFFLINE_DB_VERSION;
-    const requestedVersion = (function () {
-        const n = parseInt(_rawRequested, 10);
-        if (!Number.isFinite(n) || n < 1) return 8;
-        return Math.floor(n);
-    })();
+    function deleteDatabase(name) {
+        return new Promise((resolve) => {
+            try {
+                if (!window.indexedDB) { resolve(); return; }
+                const req = indexedDB.deleteDatabase(name);
+                req.onsuccess = () => resolve();
+                req.onerror = () => resolve();
+                req.onblocked = () => resolve();
+            } catch (e) { resolve(); }
+        });
+    }
 
-    (function warnOnVersionRegression() {
-        try {
-            const last = parseInt(localStorage.getItem('offline_db_last_version') || '0', 10);
-            if (last && requestedVersion < last) {
-                console.warn('[Outbox] OFFLINE_DB_VERSION decreased from', last, 'to', requestedVersion);
-            }
-            localStorage.setItem('offline_db_last_version', String(Math.max(last || 0, requestedVersion)));
-        } catch (e) { /* ignore */ }
-    })();
-
-    // Schemas keyed by version. Every known version MUST be registered on
-    // the Dexie instance in ascending order (see initDatabase below).
-    const schemas = {
-        4: {
-            outbox: '++id, client_uuid, status, created_at, type',
-            meta: 'key',
-            products: 'product_code'
-        },
-        5: {
-            outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id',
-            meta: 'key',
-            products: 'product_code',
-            cashiers: 'pin_hash, user_id, name, is_active'
-        },
-        6: {
-            outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, local_receipt_number',
-            meta: 'key',
-            products: 'product_code, name, category',
-            cashiers: 'pin_hash, user_id, name, is_active',
-            customers: 'phone, name, email, loyalty_points',
-            local_sales: '++id, receipt_number, sale_date, total, payment_method, customer_phone, sync_status',
-            drafts: '++id, draft_id, customer_name, customer_phone, created_at',
-            branches: 'id, name',
-            price_checks: '++id, query, result, timestamp'
-        },
-        // v7: Drop old cashiers table (old PK pin_hash) so v8 can recreate it.
-        7: {
-            outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, local_receipt_number',
-            meta: 'key',
-            products: 'product_code, name, category',
-            cashiers: null,
-            customers: 'phone, name, email, loyalty_points',
-            local_sales: '++id, receipt_number, sale_date, total, payment_method, customer_phone, sync_status',
-            drafts: '++id, draft_id, customer_name, customer_phone, created_at',
-            branches: 'id, name',
-            price_checks: '++id, query, result, timestamp'
-        },
-        // v8: Recreate cashiers with new PK user_id.
-        8: {
+    function createDexie() {
+        const instance = new Dexie(DB_NAME);
+        instance.version(DB_VERSION).stores({
             outbox: '++id, client_uuid, status, created_at, type, cashier_pin_id, local_receipt_number',
             meta: 'key',
             products: 'product_code, name, category',
@@ -190,93 +119,45 @@
             drafts: '++id, draft_id, customer_name, customer_phone, created_at',
             branches: 'id, name',
             price_checks: '++id, query, result, timestamp'
-        }
-    };
-
-    const knownVersions = Object.keys(schemas).map(Number).sort((a, b) => a - b);
-    const maxKnownSchemaVersion = knownVersions[knownVersions.length - 1];
-
-    // Read the currently installed IndexedDB version WITHOUT opening via Dexie.
-    // Returns a validated positive integer or 0.
-    function getInstalledVersion(dbName) {
-        return new Promise((resolve) => {
-            try {
-                if (!window.indexedDB) { resolve(0); return; }
-                const req = indexedDB.open(dbName);
-                req.onupgradeneeded = () => {
-                    try { req.transaction.abort(); } catch (e) {}
-                };
-                req.onsuccess = () => {
-                    let safe = 0;
-                    try {
-                        const v = req.result && req.result.version;
-                        const n = Number(v);
-                        if (Number.isFinite(n) && n > 0) safe = Math.floor(n);
-                    } catch (e) { safe = 0; }
-                    try { req.result.close(); } catch (e) {}
-                    resolve(safe);
-                };
-                req.onerror = () => resolve(0);
-                req.onblocked = () => resolve(0);
-            } catch (e) { resolve(0); }
         });
-    }
-
-    // Build a fresh Dexie instance configured with EVERY known version in
-    // ascending order. Dexie uses the full chain to compute migrations.
-    function buildDexie() {
-        const instance = new Dexie(DB_NAME);
-        for (const v of knownVersions) {
-            instance.version(v).stores(schemas[v]);
-        }
         return instance;
     }
 
-    // Initialize the DB once, with the full version chain registered.
+    let db = createDexie();
+
     let _dbReadyResolve, _dbReadyReject;
     const dbReady = new Promise((resolve, reject) => {
         _dbReadyResolve = resolve;
         _dbReadyReject = reject;
     });
 
-    let db = buildDexie();
-    // Ensure the top-level `db` reference matches what's used everywhere.
-    // (Public API closures reference `db` directly.)
-
     (async function initDatabase() {
         try {
-            const installed = await getInstalledVersion(DB_NAME);
-            const targetVersion = Math.max(installed, requestedVersion, 1);
-            const safeTarget = Math.min(Math.floor(targetVersion), Number.MAX_SAFE_INTEGER);
-
-            console.log('[Outbox] DB versions:', {
-                installed,
-                requested: requestedVersion,
-                target: safeTarget,
-                known: knownVersions
-            });
-
-            // Dexie will open at the highest registered version, which must be
-            // >= installed (otherwise VersionError). Our registered chain ends at
-            // maxKnownSchemaVersion; if `safeTarget` > maxKnownSchemaVersion we
-            // open at maxKnownSchemaVersion (graceful fallback).
-            const effectiveTop = Math.max(maxKnownSchemaVersion, installed);
-            if (!knownVersions.includes(effectiveTop)) {
-                // Installed version is newer than anything we know — register a
-                // synthetic version at effectiveTop using the highest known schema.
-                db.close();
-                db = new Dexie(DB_NAME);
-                for (const v of knownVersions) {
-                    db.version(v).stores(schemas[v]);
-                }
-                db.version(effectiveTop).stores(schemas[maxKnownSchemaVersion]);
-            }
-
             await db.open();
-
             console.log('[Outbox] DB ready at version', db.verno);
             _dbReadyResolve(db.verno);
         } catch (err) {
+            const isVersionErr =
+                err && (err.name === 'VersionError' || String(err).includes('VersionError') || String(err).includes('less than the existing version'));
+            const isRangeErr = String(err).includes('unsigned long long');
+
+            if (isVersionErr || isRangeErr) {
+                console.warn('[Outbox] Corrupt/incompatible IndexedDB detected. Deleting & recreating...', err.name || err.message);
+                try {
+                    try { db.close(); } catch (e) {}
+                    await deleteDatabase(DB_NAME);
+                    db = createDexie();
+                    await db.open();
+                    console.log('[Outbox] DB recreated at version', db.verno);
+                    _dbReadyResolve(db.verno);
+                    return;
+                } catch (retryErr) {
+                    console.error('[Outbox] DB recreate failed:', retryErr);
+                    _dbReadyReject(retryErr);
+                    return;
+                }
+            }
+
             console.error('[Outbox] DB init failed:', err);
             _dbReadyReject(err);
         }
@@ -306,10 +187,7 @@
     // 2. PUBLIC API
     // ==========================================
     window.OfflineOutbox = {
-
         get db() { return db; },
-
-        // Expose the init promise so callers can await if needed
         ready: dbReady,
 
         cacheProducts: async function (products) {
@@ -402,7 +280,7 @@
             try {
                 let pinHash = cashier.pin_hash;
                 if (!pinHash) {
-                    console.warn('[Outbox] registerCashier: No pin_hash provided. Offline login might fail until preload.');
+                    console.warn('[Outbox] registerCashier: No pin_hash provided.');
                     return null;
                 }
 
@@ -427,9 +305,7 @@
         saveAllCashiers: async function (cashiers) {
             await dbReady;
             try {
-                if (!cashiers || cashiers.length === 0) {
-                    return 0;
-                }
+                if (!cashiers || cashiers.length === 0) return 0;
                 await db.cashiers.clear();
                 const rows = cashiers.map(c => ({
                     user_id: c.user_id,
@@ -476,7 +352,6 @@
 
                 for (const cashier of allCashiers) {
                     if (!cashier.is_active || !cashier.pin_hash) continue;
-
                     const isMatch = await verifyPbkdf2(digits, cashier.pin_hash);
                     if (isMatch) {
                         await db.meta.put({ key: 'active_cashier_id', value: cashier.user_id });
@@ -517,16 +392,11 @@
                 if (!saleData.sale_date) {
                     saleData.sale_date = new Date().toISOString();
                 }
-
                 let safeTotal = parseFloat(saleData.total);
-                if (isNaN(safeTotal)) {
-                    safeTotal = 0;
-                }
-
+                if (isNaN(safeTotal)) safeTotal = 0;
                 if (safeTotal === 0 && saleData.items && saleData.items.length > 0) {
                     safeTotal = saleData.items.reduce((sum, item) => sum + (parseFloat(item.price) * parseInt(item.quantity)), 0);
                 }
-
                 let safeReceipt = saleData.receipt_number || ('LOCAL-' + Date.now());
                 const id = await db.local_sales.add({
                     receipt_number: safeReceipt,
@@ -722,9 +592,7 @@
                             server_sale_number: data.company_sale_id,
                             synced_at: new Date().toISOString()
                         });
-
                         await window.OfflineOutbox.markLocalSaleSynced(item.local_receipt_number);
-
                         document.dispatchEvent(new CustomEvent('outbox:synced', {
                             detail: { local: item.local_receipt_number, server: data.company_sale_id }
                         }));
@@ -735,15 +603,11 @@
                             error: errText
                         });
                     } else {
-                        await db.outbox.update(item.id, {
-                            retries: item.retries + 1
-                        });
+                        await db.outbox.update(item.id, { retries: item.retries + 1 });
                     }
                 } catch (err) {
                     console.error('[Outbox] Flush error:', err);
-                    await db.outbox.update(item.id, {
-                        retries: item.retries + 1
-                    });
+                    await db.outbox.update(item.id, { retries: item.retries + 1 });
                 }
             }
 
@@ -807,7 +671,5 @@
     window.OfflineOutbox._getDeviceId = getDeviceId;
     window.OfflineOutbox._getPosCompanyId = getPosCompanyId;
     window.OfflineOutbox._dbReady = dbReady;
-    window.OfflineOutbox._getInstalledVersion = getInstalledVersion;
-    window.OfflineOutbox._buildDexie = buildDexie;
 
 })();
