@@ -137,6 +137,7 @@ class CompanyApplication(models.Model):
     def __str__(self):
         return f"{self.company_name} - {self.admin_email} ({self.status})"
 
+
 # ============================================
 # COMPANY - MAIN TENANT
 # ============================================
@@ -205,8 +206,6 @@ class Company(models.Model):
     whatsapp_number = models.CharField(max_length=20, blank=True, null=True)
 
     # ---------- Domain - TENANT RESOLUTION ----------
-    # 1. subdomain: kalyet -> kalyet.ronosystems.com (always exists)
-    # 2. custom_domain: kalyet.co.ke (optional, needs verification)
     subdomain = models.SlugField(
         max_length=100, unique=True, blank=True, null=True, db_index=True,
         help_text="e.g. kalyet -> kalyet.ronosystems.com",
@@ -234,6 +233,14 @@ class Company(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # ---------- ID BUILDERS ----------
+    def _build_company_id_from_pk(self):
+        """Return '<FIRST-LETTER>@RS###' based on this row's PK."""
+        prefix = (self.name or '').strip()[:1].upper()
+        if not prefix.isalpha():
+            prefix = 'X'
+        return f"{prefix}@RS{str(self.pk).zfill(3)}"
+
     def save(self, *args, **kwargs):
         self.custom_domain = self.normalize_domain(self.custom_domain)
 
@@ -241,17 +248,31 @@ class Company(models.Model):
         if not self.subdomain:
             self.subdomain = generate_unique_subdomain(self.name, exclude_pk=self.pk)
 
-        # Auto company_id
-        if not self.company_id:
-            for _ in range(10):
-                candidate = generate_company_id(self.name, exclude_pk=self.pk)
-                if not Company.objects.filter(company_id=candidate).exists():
-                    self.company_id = candidate
-                    break
-            else:
-                raise RuntimeError("Could not generate a unique company_id after 10 attempts.")
-
+        # First save so Django assigns a PK on new instances.
         super().save(*args, **kwargs)
+
+        # Then derive company_id directly from the PK so id ↔ number always match:
+        #   id=9    -> S@RS009
+        #   id=999  -> S@RS999
+        #   id=1000 -> S@RS1000
+        wanted = self._build_company_id_from_pk()
+        if self.company_id != wanted:
+            # Ensure no other company is already holding that value
+            collision = (
+                Company.objects
+                .exclude(pk=self.pk)
+                .filter(company_id=wanted)
+                .exists()
+            )
+            if not collision:
+                Company.objects.filter(pk=self.pk).update(company_id=wanted)
+                self.company_id = wanted
+            else:
+                # Extremely rare: someone else holds the same string.
+                # Fall back to a non-padded variant so uniqueness isn't violated.
+                fallback = f"{wanted.split('@')[0]}@RS{self.pk}"
+                Company.objects.filter(pk=self.pk).update(company_id=fallback)
+                self.company_id = fallback
 
     def clean(self):
         super().clean()
@@ -305,13 +326,9 @@ class Company(models.Model):
     def hero_video_url(self):
         if not self.hero_video:
             return None
-            
         url = self._build_media_url(self.hero_video, resource_type='video')
-        
-        # Cloudinary video URLs need an extension for HTML5 browsers to play them
         if url and not url.split('?')[0].endswith(('.mp4', '.webm', '.ogg')):
             return f"{url}.mp4"
-            
         return url
 
     @property
@@ -500,7 +517,6 @@ class Company(models.Model):
 
     @property
     def domain(self):
-        """Domain user uses to login. Prefers verified custom domain."""
         if self.custom_domain and self.domain_verified:
             return self.custom_domain
         if self.subdomain:
@@ -509,39 +525,26 @@ class Company(models.Model):
 
     @property
     def platform_url(self):
-        """Always available subdomain URL, even if custom domain exists."""
         if self.subdomain:
             return f"https://{self.subdomain}.ronosystems.com"
         return "https://ronosystems.onrender.com"
 
-        
     @property
     def allowed_roles(self):
-        """Returns the list of roles allowed for this company's business type."""
         from apps.companies.business_types import BusinessTypeEnum
         if self.business_type:
             return BusinessTypeEnum.get_allowed_roles(self.business_type.name)
-        return BusinessTypeEnum.get_allowed_roles('EPA Shop') # Fallback
-
-
+        return BusinessTypeEnum.get_allowed_roles('EPA Shop')
 
     @classmethod
     def find_by_domain(cls, host, require_verified: bool = True):
-        """
-        MAIN TENANT RESOLVER - Used by TenantMiddleware.
-        1. Try custom_domain: kalyet.co.ke
-        2. Try subdomain: kalyet.ronosystems.com
-        3. Return None for main domain: ronosystems.com
-        """
         canonical = cls.normalize_domain(host)
         if not canonical:
             return None
 
-        # Main platform domains have no tenant
         if canonical in ('ronosystems.com', 'ronosystems.onrender.com', 'localhost', '127.0.0.1'):
             return None
 
-        # 1. Custom domain
         qs = cls.objects.filter(custom_domain__iexact=canonical, is_active=True)
         if require_verified:
             qs = qs.filter(domain_verified=True)
@@ -549,8 +552,6 @@ class Company(models.Model):
         if tenant:
             return tenant
 
-        # 2. Subdomain
-        # ronosystems.com (production) + localhost (local dev)
         subdomain = None
         if canonical.endswith('.ronosystems.com'):
             subdomain = canonical.replace('.ronosystems.com', '')
@@ -561,7 +562,6 @@ class Company(models.Model):
                 subdomain__iexact=subdomain, is_active=True
             ).select_related('business_type', 'plan').first()
 
-        # 3. Also support *.onrender.com for staging: kalyet.ronosystems.onrender.com
         if canonical.endswith('.ronosystems.onrender.com'):
             subdomain = canonical.replace('.ronosystems.onrender.com', '')
             if subdomain and subdomain != 'www':
@@ -585,6 +585,8 @@ class Company(models.Model):
 
     def is_domain_ready(self):
         return bool(self.custom_domain and self.domain_verified)
+
+
 
 # ============================================
 # COMPANY JOIN REQUEST
