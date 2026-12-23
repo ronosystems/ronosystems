@@ -55,11 +55,7 @@ def _receipt_cloudinary_config():
 def _upload_receipt(file_obj, company_id, subscription_id):
     """
     Upload a payment receipt to Cloudinary and return its public_id.
-
     Layout: payment_receipts/<company_id>/<subscription_id>_<timestamp>
-
-    - Images → resource_type='image'
-    - PDFs   → resource_type='raw'
     """
     import time as _time
 
@@ -102,13 +98,9 @@ ASSIGNABLE_ROLES = [
     ('mpesa_agent',      'M-Pesa Agent'),
 ]
 
-# ============================================
-# RECEIPT UPLOAD LIMITS
-# ============================================
 RECEIPT_ALLOWED_EXTS = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.pdf')
 RECEIPT_MAX_SIZE = 5 * 1024 * 1024  # 5 MB
 
-# Domain regex: matches "example.com", "sub.example.co.ke", etc.
 DOMAIN_RE = re.compile(
     r'^[a-z0-9]'
     r'([a-z0-9\-]{0,61}[a-z0-9])?'
@@ -121,7 +113,6 @@ DOMAIN_RE = re.compile(
 # ============================================
 
 def _parse_dt(value):
-    """Parse a datetime-local string (e.g. '2026-09-11T14:30') into aware datetime."""
     if not value:
         return None
     dt = parse_datetime(value)
@@ -133,19 +124,12 @@ def _parse_dt(value):
 
 
 def _resolve_plan(plan_id):
-    """Return the Plan object or None."""
     if not plan_id:
         return None
     return Plan.objects.filter(pk=plan_id).first()
 
 
 def _compute_end_date(plan, start_dt=None):
-    """
-    Return the end_date for a plan based on its billing_cycle:
-        monthly  → start + 30 days
-        yearly   → start + 365 days
-        lifetime → None
-    """
     if not plan:
         return None
     start_dt = start_dt or timezone.now()
@@ -157,13 +141,6 @@ def _compute_end_date(plan, start_dt=None):
 
 
 def _normalize_domain(raw):
-    """
-    Normalize a user-submitted domain:
-      - lowercase
-      - strip protocol (http:// / https://)
-      - strip trailing slashes
-      - strip leading 'www.'
-    """
     if not raw:
         return ''
     d = raw.strip().lower()
@@ -175,7 +152,6 @@ def _normalize_domain(raw):
 
 
 def _validate_domain(domain, exclude_company_id=None):
-    """Return (is_valid, error_message). Empty domain is valid (means: none set)."""
     if not domain:
         return True, None
 
@@ -192,12 +168,11 @@ def _validate_domain(domain, exclude_company_id=None):
 
 
 def _sync_company_from_subscription(company, plan, start_dt, end_dt, status,
-                                    renew=False, payment_method='', payment_reference=''):
+                                    renew=False, payment_method='',
+                                    payment_reference='', custom_price=None):
     """
     Sync Company.plan + dates with a Subscription row.
-
-    renew=False → edit the current row in place (fixing mistakes)
-    renew=True  → expire the current row and create a NEW row (real renewal)
+    `custom_price` (if provided) is stored on the new / edited Subscription row.
     """
     company.plan = plan
     company.subscription_start = start_dt
@@ -218,6 +193,7 @@ def _sync_company_from_subscription(company, plan, start_dt, end_dt, status,
             status=status or 'active',
             payment_method=payment_method,
             payment_reference=payment_reference,
+            custom_price=custom_price,
         )
 
     # ---------- CORRECTION: edit the existing row ----------
@@ -232,6 +208,8 @@ def _sync_company_from_subscription(company, plan, start_dt, end_dt, status,
         target.end_date = end_dt
         if status:
             target.status = status
+        if custom_price is not None:
+            target.custom_price = custom_price
         target.save()
         return target
 
@@ -241,11 +219,11 @@ def _sync_company_from_subscription(company, plan, start_dt, end_dt, status,
         start_date=start_dt or timezone.now(),
         end_date=end_dt,
         status=status or 'active',
+        custom_price=custom_price,
     )
 
 
 def _subscription_is_valid(sub):
-    """True if the subscription row currently grants access."""
     if not sub:
         return False
     if sub.status != 'active':
@@ -256,7 +234,6 @@ def _subscription_is_valid(sub):
 
 
 def _clear_support_session(request):
-    """Completely clear all support-mode session data."""
     for key in SUPPORT_SESSION_KEYS:
         request.session.pop(key, None)
 
@@ -266,7 +243,6 @@ def _clear_support_session(request):
 
 
 def _is_super_admin(user):
-    """True if the user is a Django superuser OR has the custom super_admin role."""
     return bool(
         user.is_authenticated
         and (user.is_superuser or getattr(user, 'role', None) == 'super_admin')
@@ -274,7 +250,6 @@ def _is_super_admin(user):
 
 
 def _can_manage_company(user, company):
-    """True if the user can manage the given company's join requests."""
     if not user.is_authenticated:
         return False
     if _is_super_admin(user):
@@ -285,44 +260,109 @@ def _can_manage_company(user, company):
     )
 
 
+def _next_start_for(company):
+    """
+    Return the datetime a NEW subscription for `company` should start.
+
+    Rule:
+      - If the company has an active subscription with an end_date in the future,
+        the new one starts where the current one ends (renewal extends, doesn't
+        reset the clock).
+      - Active lifetime subscriptions (end_date is None) intentionally do NOT
+        stack a renewal start date — a lifetime plan has no expiry to extend
+        from, so the new sub starts now. If you ever need to override that
+        behavior, do it explicitly at the call site.
+      - If the current sub is expired, cancelled, or has no end_date, start now.
+    """
+    current = (
+        company.subscriptions
+        .filter(status='active')
+        .order_by('-end_date')
+        .first()
+    )
+
+    now = timezone.now()
+    if current and current.end_date and current.end_date > now:
+        return current.end_date
+    return now
+
+
+def _resolve_new_subscription_dates(company, plan, sub):
+    """
+    Ensure a pending subscription's dates don't overlap a still-active
+    subscription. Used by approval / callback / dev-confirm paths where the
+    pending row was created earlier and may be stale.
+
+    Mutates `sub.start_date` / `sub.end_date` in place and returns them.
+    """
+    now = timezone.now()
+    active = (
+        company.subscriptions
+        .filter(status='active')
+        .exclude(pk=sub.pk)
+        .order_by('-end_date')
+        .first()
+    )
+
+    start = sub.start_date
+    if active and active.end_date and active.end_date > now:
+        # A still-running sub exists. The new sub must start where it ends.
+        if not start or start < active.end_date:
+            shift = active.end_date - (start or now)
+            if shift.total_seconds() > 0:
+                start = active.end_date
+                if sub.end_date:
+                    sub.end_date = sub.end_date + shift
+    elif not start or start < now:
+        # No active sub, or stale start in the past — start now.
+        start = now
+
+    sub.start_date = start
+    if not sub.end_date:
+        sub.end_date = _compute_end_date(plan or sub.plan, start)
+
+    return sub.start_date, sub.end_date
+
+
+def _cancel_sibling_pending_subs(company, keep_sub):
+    """Cancel any other pending subs so only one can be activated at a time."""
+    (
+        company.subscriptions
+        .filter(status='pending')
+        .exclude(pk=keep_sub.pk)
+        .update(status='cancelled')
+    )
+
+
 # ============================================
 # COMPANY APPLICATIONS — PUBLIC VIEWS
 # ============================================
 
 def apply_company(request):
-    """
-    Public multi-step form for a new company to apply.
-    Saves to CompanyApplication with status='pending'.
-    """
     if request.method == 'POST':
-        # Step 1: Company Info
         company_name = (request.POST.get('company_name') or '').strip()
         company_pin = (request.POST.get('company_pin') or '').strip()
         company_email = (request.POST.get('company_email') or '').strip()
         company_phone = (request.POST.get('company_phone') or '').strip()
         company_website = (request.POST.get('company_website') or '').strip()
 
-        # Step 2: Address
         address = (request.POST.get('address') or '').strip()
         city = (request.POST.get('city') or '').strip()
         state = (request.POST.get('state') or '').strip()
         country = (request.POST.get('country') or '').strip()
         postal_code = (request.POST.get('postal_code') or '').strip()
 
-        # Step 3: Admin User
         admin_first_name = (request.POST.get('admin_first_name') or '').strip()
         admin_last_name = (request.POST.get('admin_last_name') or '').strip()
         admin_email = (request.POST.get('admin_email') or '').strip().lower()
         admin_phone = (request.POST.get('admin_phone') or '').strip()
         admin_id_number = (request.POST.get('admin_id_number') or '').strip()
 
-        # Step 4: Authentication
         password = request.POST.get('password') or ''
         pw_confirm = request.POST.get('password_confirm') or ''
 
         errors = []
 
-        # Basic validation
         if not company_name:
             errors.append("Company name is required.")
         if not company_email:
@@ -336,7 +376,6 @@ def apply_company(request):
         if password != pw_confirm:
             errors.append("Passwords do not match.")
 
-        # Check if email already exists in User or Application
         if User.objects.filter(email__iexact=admin_email).exists():
             errors.append("An account with this email already exists.")
         if CompanyApplication.objects.filter(admin_email__iexact=admin_email, status='pending').exists():
@@ -344,7 +383,6 @@ def apply_company(request):
 
         if errors:
             for e in errors:
-                # Add 'modal-error' so base.html triggers the red popup
                 messages.error(request, e, extra_tags='modal-error')
             return render(request, 'account/apply_company.html', {'post_data': request.POST})
 
@@ -368,18 +406,16 @@ def apply_company(request):
                 password_hash=make_password(password),
                 status='pending'
             )
-            
-            # Add 'modal-success' so base.html triggers the green popup
+
             messages.success(
-                request, 
-                "Application submitted successfully! Our team will review it and contact you shortly.", 
+                request,
+                "Application submitted successfully! Our team will review it and contact you shortly.",
                 extra_tags='modal-success'
             )
             return redirect('/accounts/login/')
-            
+
         except Exception as e:
             logger.exception("Company application failed")
-            # Add 'modal-error' so base.html triggers the red popup
             messages.error(request, f"An error occurred: {e}", extra_tags='modal-error')
             return render(request, 'account/apply_company.html', {'post_data': request.POST})
 
@@ -393,7 +429,6 @@ def apply_company(request):
 @login_required
 @staff_member_required
 def company_application_list(request):
-    """List pending company applications for super admin review."""
     if not _is_super_admin(request.user) and not request.user.is_staff:
         messages.error(request, "Access denied.")
         return redirect('/dashboard/')
@@ -416,7 +451,6 @@ def company_application_list(request):
 @login_required
 @staff_member_required
 def approve_company_application(request, app_id):
-    """Approve a pending company application → create Company + User + Subscription."""
     if not _is_super_admin(request.user) and not request.user.is_staff:
         messages.error(request, "Access denied.")
         return redirect('/dashboard/')
@@ -439,14 +473,22 @@ def approve_company_application(request, app_id):
             messages.error(request, "Please select a valid plan.")
             return redirect('companies:approve-company-application', app_id=app_id)
 
-        # Collect form data (fall back to application data if missing)
         name = request.POST.get('name') or application.company_name
         email = request.POST.get('email') or application.company_email
         phone = request.POST.get('phone') or application.company_phone
 
+        # Optional custom price from the approval form
+        raw_custom = (request.POST.get('custom_price') or '').strip()
+        custom_price = None
+        if raw_custom:
+            try:
+                from decimal import Decimal
+                custom_price = Decimal(raw_custom)
+            except Exception:
+                custom_price = None
+
         try:
             with transaction.atomic():
-                # 1. Create Company
                 company = Company.objects.create(
                     name=name,
                     business_type_id=business_type_id or None,
@@ -467,7 +509,6 @@ def approve_company_application(request, app_id):
                     created_by=request.user,
                 )
 
-                # 2. Create Company Admin User
                 admin_user = User.objects.create(
                     username=application.admin_email,
                     email=application.admin_email,
@@ -481,18 +522,14 @@ def approve_company_application(request, app_id):
                     is_active=True,
                 )
 
-                # 2b. Create Membership - BILA HII ADMIN HAWEZI LOGIN
-                # Login inasoma user.memberships, sio user.company
                 Membership.objects.get_or_create(
                     user=admin_user,
                     company=company,
                     defaults={'role': 'company_admin', 'is_active': True},
                 )
 
-                # 3. Create Subscription
                 start_dt = _parse_dt(request.POST.get('subscription_start')) or timezone.now()
                 end_dt = _parse_dt(request.POST.get('subscription_end'))
-                
                 if not end_dt:
                     end_dt = _compute_end_date(plan, start_dt)
 
@@ -502,9 +539,9 @@ def approve_company_application(request, app_id):
                     start_date=start_dt,
                     end_date=end_dt,
                     status=request.POST.get('subscription_status', 'active'),
+                    custom_price=custom_price,
                 )
 
-                # 4. Update Application Status
                 application.status = 'approved'
                 application.save(update_fields=['status'])
 
@@ -527,10 +564,10 @@ def approve_company_application(request, app_id):
     }
     return render(request, 'superadmin/approve_application.html', context)
 
+
 @login_required
 @staff_member_required
 def reject_company_application(request, app_id):
-    """Reject a pending company application."""
     if not _is_super_admin(request.user) and not request.user.is_staff:
         messages.error(request, "Access denied.")
         return redirect('/dashboard/')
@@ -558,13 +595,6 @@ def reject_company_application(request, app_id):
 
 @login_required
 def company_join_requests(request, company_id):
-    """
-    Pending / approved / rejected join requests for a company.
-
-    Access:
-      - super_admin      → any company
-      - company_admin    → only their own company
-    """
     company = get_object_or_404(
         Company.objects.select_related('business_type', 'plan'),
         pk=company_id,
@@ -593,7 +623,6 @@ def company_join_requests(request, company_id):
         .order_by('-reviewed_at')[:20]
     )
 
-    # Full counts (independent of the [:20] slice)
     approved_count = company.join_requests.filter(status='approved').count()
     rejected_count = company.join_requests.filter(status='rejected').count()
 
@@ -626,16 +655,6 @@ def company_join_requests(request, company_id):
 @login_required
 @require_POST
 def company_join_request_approve(request, company_id, request_id):
-    """
-    Approve a pending join request → create the User account.
-
-    Reads optional fields from the approve modal:
-        role, branch_id, staff_id, department, position
-
-    Also records the actual assignment on the join request
-    (assigned_role, assigned_user, assigned_branch) so the
-    Approved tab can display what was really given.
-    """
     company = get_object_or_404(Company, pk=company_id)
     req = get_object_or_404(CompanyJoinRequest, pk=request_id, company=company)
 
@@ -647,7 +666,6 @@ def company_join_request_approve(request, company_id, request_id):
         messages.warning(request, 'This request has already been reviewed.')
         return redirect('companies:company-join-requests', company_id=company.id)
 
-    # ---------- Uniqueness ----------
     if User.objects.filter(username__iexact=req.username).exists():
         messages.error(request, f'Cannot approve — username "{req.username}" is already taken.')
         return redirect('companies:company-join-requests', company_id=company.id)
@@ -656,14 +674,12 @@ def company_join_request_approve(request, company_id, request_id):
         messages.error(request, f'Cannot approve — email "{req.email}" is already registered.')
         return redirect('companies:company-join-requests', company_id=company.id)
 
-    # ---------- Values from the approve modal ----------
     requested_role = (request.POST.get('role') or '').strip()
     branch_id      = (request.POST.get('branch_id') or '').strip() or None
     staff_id       = (request.POST.get('staff_id') or '').strip()
     department     = (request.POST.get('department') or '').strip()
     position       = (request.POST.get('position') or '').strip()
 
-    # Validate: only allow assignable roles
     allowed_roles = {value for value, _ in ASSIGNABLE_ROLES}
     if requested_role in allowed_roles:
         role = requested_role
@@ -672,7 +688,6 @@ def company_join_request_approve(request, company_id, request_id):
     else:
         role = 'company_staff'
 
-    # ---------- Create user + mark request atomically ----------
     try:
         with transaction.atomic():
             user = User.objects.create(
@@ -692,12 +707,10 @@ def company_join_request_approve(request, company_id, request_id):
                 is_verified=True,
             )
 
-            # Resolve the Branch instance (for the assignment record)
             branch_obj = None
             if branch_id:
                 branch_obj = Branch.objects.filter(pk=branch_id, company=company).first()
 
-            # Save the assignment on the join request
             req.mark_approved(
                 reviewed_by=request.user,
                 assigned_user=user,
@@ -724,7 +737,6 @@ def company_join_request_approve(request, company_id, request_id):
 @login_required
 @require_POST
 def company_join_request_reject(request, company_id, request_id):
-    """Reject a pending join request and clean up any auto-created user."""
     company = get_object_or_404(Company, pk=company_id)
     req = get_object_or_404(CompanyJoinRequest, pk=request_id, company=company)
 
@@ -738,7 +750,6 @@ def company_join_request_reject(request, company_id, request_id):
 
     reason = (request.POST.get('reason') or '').strip()
 
-    # ---------- Clean up an auto-created User, if any ----------
     stale_qs = User.objects.filter(
         email__iexact=req.email,
         company=company,
@@ -772,16 +783,6 @@ def company_join_request_reject(request, company_id, request_id):
 @login_required
 @require_POST
 def company_join_request_reset(request, company_id, request_id):
-    """
-    Move an already-reviewed join request back to 'pending'.
-
-    Cleanup behavior:
-      - If the request was APPROVED and a User account was auto-created by
-        the approval flow, that user is DELETED so the request can be
-        re-approved cleanly without a username/email collision.
-      - Manually-created users are NOT touched.
-      - If the request was REJECTED, no user exists → nothing to clean up.
-    """
     company = get_object_or_404(Company, pk=company_id)
     req = get_object_or_404(CompanyJoinRequest, pk=request_id, company=company)
 
@@ -796,7 +797,6 @@ def company_join_request_reset(request, company_id, request_id):
     old_status = req.status
     deleted_count = 0
 
-    # ---------- Clean up an auto-created User, if any ----------
     if old_status == 'approved':
         stale_qs = User.objects.filter(
             email__iexact=req.email,
@@ -814,7 +814,6 @@ def company_join_request_reset(request, company_id, request_id):
                 )
             stale_qs.delete()
 
-    # mark_pending clears assigned_role / assigned_user / assigned_branch
     req.mark_pending()
 
     msg = (
@@ -834,7 +833,6 @@ def company_join_request_reset(request, company_id, request_id):
 
 @login_required
 def subscription_expired(request):
-    """Landing page for users whose company subscription has expired."""
     company = getattr(request.user, 'company', None)
     sub = company.latest_subscription if company else None
 
@@ -858,7 +856,6 @@ def subscription_expired(request):
 @login_required
 @staff_member_required
 def company_list(request):
-    """List all companies with plan details."""
     companies = (
         Company.objects
         .select_related('plan', 'business_type')
@@ -887,15 +884,15 @@ def company_list(request):
 @login_required
 @staff_member_required
 def company_create(request):
-    """Create a new company + initial subscription."""
     return _company_form(request, company=None)
+
 
 @login_required
 @staff_member_required
 def company_edit(request, pk):
-    """Edit a company + its subscription."""
     company = get_object_or_404(Company, pk=pk)
     return _company_form(request, company=company)
+
 
 def _company_form(request, company=None):
     """Shared create/edit logic. One template: companies/form.html"""
@@ -906,7 +903,6 @@ def _company_form(request, company=None):
     if request.method == 'POST':
         return _company_form_save(request, company, business_types, plans)
 
-    # GET: jaza form_data kutoka kwenye company (edit) au tupu (create)
     form_data = {}
     if is_edit:
         latest = company.latest_subscription
@@ -931,6 +927,11 @@ def _company_form(request, company=None):
             'subscription_end': _dt_to_input(company.subscription_end),
             'subscription_status': latest.status if latest else 'active',
             'is_active': company.is_active,
+            'custom_price': (
+                str(latest.custom_price)
+                if latest and latest.custom_price is not None
+                else ''
+            ),
         }
 
     return render(request, 'companies/form.html', {
@@ -943,8 +944,9 @@ def _company_form(request, company=None):
         'page_subtitle': f'Editing {company.name}' if is_edit else 'Add a new company',
     })
 
+
 def _company_form_save(request, company, business_types, plans):
-    """POST handler kwa create + edit."""
+    """POST handler for create + edit. Persists custom_price onto Subscription."""
     is_edit = company is not None
     post = request.POST
 
@@ -961,6 +963,16 @@ def _company_form_save(request, company, business_types, plans):
     custom_domain = _normalize_domain(post.get('custom_domain', ''))
     domain_verified = post.get('domain_verified') == 'on'
 
+    # ---------- Parse custom price ----------
+    raw_custom = (post.get('custom_price') or '').strip()
+    custom_price = None
+    if raw_custom:
+        try:
+            from decimal import Decimal
+            custom_price = Decimal(raw_custom)
+        except Exception:
+            custom_price = None
+
     def _fail(msg):
         messages.error(request, msg)
         return render(request, 'companies/form.html', {
@@ -968,15 +980,13 @@ def _company_form_save(request, company, business_types, plans):
             'is_edit': is_edit,
             'business_types': business_types,
             'plans': plans,
-            'form_data': post,  # rudisha kile user aliandika, kisipotee
+            'form_data': post,
             'page_title': 'Edit Company' if is_edit else 'Create Company',
         })
 
-    # ---------- Validation ----------
     if not name:
         return _fail('Company name is required.')
 
-    # Subdomain: kama tupu, tengeneza kutoka kwenye name. Kama ipo, slugify + hakikisha unique
     from django.utils.text import slugify
     subdomain = slugify(subdomain_raw) if subdomain_raw else None
     if subdomain:
@@ -998,7 +1008,6 @@ def _company_form_save(request, company, business_types, plans):
         start_dt = _parse_dt(start_raw) or (timezone.now() if not is_edit else None)
         end_dt = _parse_dt(end_raw)
 
-        # ---------- Common fields ----------
         fields = {
             'name': name,
             'business_type_id': business_type_id,
@@ -1014,25 +1023,20 @@ def _company_form_save(request, company, business_types, plans):
         }
 
         if is_edit:
-            # ---- EDIT ----
             for k, v in fields.items():
                 setattr(company, k, v)
 
-            # Subdomain: badilisha tu kama user ameandika mpya
             if subdomain:
                 company.subdomain = subdomain
-            # Kama subdomain ni tupu na company haina subdomain, tengeneza kutoka kwenye name
             if not company.subdomain:
                 company.subdomain = generate_unique_subdomain(name, exclude_pk=company.pk)
 
-            # Custom domain: kama imebadilika, lazima i-verify upya
             if custom_domain != (company.custom_domain or ''):
                 company.custom_domain = custom_domain or None
                 company.domain_verified = False
             else:
                 company.domain_verified = domain_verified
 
-            # Sync is_active <-> status
             if is_active:
                 if company.status in ('inactive', ''):
                     company.status = 'active'
@@ -1044,6 +1048,7 @@ def _company_form_save(request, company, business_types, plans):
             _sync_company_from_subscription(
                 company=company, plan=plan,
                 start_dt=start_dt, end_dt=end_dt, status=sub_status,
+                custom_price=custom_price,
             )
 
             latest = company.latest_subscription
@@ -1058,10 +1063,9 @@ def _company_form_save(request, company, business_types, plans):
             messages.success(request, f'Company "{name}" updated successfully!')
 
         else:
-            # ---- CREATE ----
             company = Company.objects.create(
                 **fields,
-                subdomain=subdomain,  # None -> model ita-auto-generate kutoka kwenye name
+                subdomain=subdomain,
                 custom_domain=custom_domain or None,
                 domain_verified=domain_verified,
                 plan=plan,
@@ -1075,6 +1079,7 @@ def _company_form_save(request, company, business_types, plans):
                 Subscription.objects.create(
                     company=company, plan=plan,
                     start_date=start_dt, end_date=end_dt, status=sub_status,
+                    custom_price=custom_price,
                 )
             messages.success(request, f'Company "{name}" created successfully!')
 
@@ -1083,8 +1088,8 @@ def _company_form_save(request, company, business_types, plans):
     except Exception as e:
         return _fail(f'Error {"updating" if is_edit else "creating"} company: {e}')
 
+
 def _dt_to_input(dt):
-    """datetime -> 'YYYY-MM-DDTHH:MM' kwa <input type=datetime-local>"""
     if not dt:
         return ''
     if timezone.is_aware(dt):
@@ -1099,7 +1104,6 @@ def _dt_to_input(dt):
 @login_required
 @staff_member_required
 def company_detail(request, pk):
-    """View company details."""
     company = get_object_or_404(
         Company.objects.select_related('plan', 'business_type'),
         pk=pk,
@@ -1134,18 +1138,13 @@ def company_detail(request, pk):
 # ============================================
 # VERIFY CUSTOM DOMAIN (DNS CHECK)
 # ============================================
+
 @login_required
 @staff_member_required
 @require_POST
 def company_verify_domain(request, pk):
-    """
-    Quick DNS check: does the company's custom_domain resolve?
-    Accepts an optional 'domain' POST param to verify the *current*
-    input value (not just the saved one).
-    """
     company = get_object_or_404(Company, pk=pk)
 
-    # Prefer the domain currently typed in the form (normalized), fall back to saved.
     raw = ''
     if request.content_type and request.content_type.startswith('application/json'):
         try:
@@ -1164,14 +1163,13 @@ def company_verify_domain(request, pk):
             'message': 'No custom domain set for this company.',
         }, status=400)
 
-    # Try both apex and www. — DNS may only have one configured
     resolved_ip = None
     tried = []
     for candidate in dict.fromkeys([domain, f'www.{domain}']):
         tried.append(candidate)
         try:
             resolved_ip = socket.gethostbyname(candidate)
-            domain = candidate  # remember which one worked
+            domain = candidate
             break
         except socket.gaierror:
             continue
@@ -1200,6 +1198,7 @@ def company_verify_domain(request, pk):
         'message': f'{domain} resolves to {resolved_ip}. Marked as verified.',
     })
 
+
 # ============================================
 # COMPANY DELETE
 # ============================================
@@ -1207,7 +1206,6 @@ def company_verify_domain(request, pk):
 @login_required
 @staff_member_required
 def company_delete(request, pk):
-    """Delete a company."""
     company = get_object_or_404(Company, pk=pk)
 
     if request.method == 'POST':
@@ -1225,7 +1223,6 @@ def company_delete(request, pk):
         'page_subtitle': f'Confirm deletion of {company.name}',
     }
     return render(request, 'companies/delete.html', context)
-
 
 
 # ============================================
@@ -1247,7 +1244,6 @@ def company_payments(request, pk):
 
     plans = Plan.objects.filter(is_active=True, is_featured=True).order_by('order', 'price')
 
-    # ---------- Settings helper: coerce booleans correctly ----------
     def s(key, default=''):
         try:
             val = SystemSetting.get_setting(key, default)
@@ -1256,13 +1252,6 @@ def company_payments(request, pk):
             return default
 
     def s_bool(key, default=False):
-        """
-        Return a real Python bool from a SystemSetting that was saved as
-        'true' / 'false' string. Handles:
-          - True / False (already coerced by get_setting)
-          - 'true' / '1' / 'yes' / 'on'
-          - 'false' / '0' / 'no' / 'off' / '' / None
-        """
         val = s(key, default)
         if isinstance(val, bool):
             return val
@@ -1270,18 +1259,14 @@ def company_payments(request, pk):
             return bool(default)
         return str(val).strip().lower() in ('true', '1', 'yes', 'on')
 
-    # ---------- Manual / offline payment methods ----------
     manual_methods = []
 
-    # Buy Goods (Till)
     if s_bool('PAYMENT_BUY_GOODS_ENABLED', False):
         till = (s('PAYMENT_BUY_GOODS_TILL', '') or '').strip()
         name = (s('PAYMENT_BUY_GOODS_NAME', '') or '').strip()
         lines = []
-        if till:
-            lines.append(('Till Number', till))
-        if name:
-            lines.append(('Business Name', name))
+        if till: lines.append(('Till Number', till))
+        if name: lines.append(('Business Name', name))
         if lines:
             manual_methods.append({
                 'id': 'buy_goods',
@@ -1290,19 +1275,15 @@ def company_payments(request, pk):
                 'lines': lines,
             })
 
-    # Paybill
     if s_bool('PAYMENT_PAYBILL_ENABLED', False):
         number  = (s('PAYMENT_PAYBILL_NUMBER', '') or '').strip()
         account = (s('PAYMENT_PAYBILL_ACCOUNT', '') or '').strip()
         name    = (s('PAYMENT_PAYBILL_NAME', '') or '').strip()
         account = account.replace('{company_id}', str(company.id))
         lines = []
-        if number:
-            lines.append(('Paybill Number', number))
-        if account:
-            lines.append(('Account Number', account))
-        if name:
-            lines.append(('Business Name', name))
+        if number:  lines.append(('Paybill Number', number))
+        if account: lines.append(('Account Number', account))
+        if name:    lines.append(('Business Name', name))
         if lines:
             manual_methods.append({
                 'id': 'paybill',
@@ -1311,15 +1292,12 @@ def company_payments(request, pk):
                 'lines': lines,
             })
 
-    # Send Money
     if s_bool('PAYMENT_SEND_MONEY_ENABLED', False):
         phone = (s('PAYMENT_SEND_MONEY_PHONE', '') or '').strip()
         name  = (s('PAYMENT_SEND_MONEY_NAME', '') or '').strip()
         lines = []
-        if phone:
-            lines.append(('Phone Number', phone))
-        if name:
-            lines.append(('Recipient', name))
+        if phone: lines.append(('Phone Number', phone))
+        if name:  lines.append(('Recipient', name))
         if lines:
             manual_methods.append({
                 'id': 'send_money',
@@ -1328,7 +1306,6 @@ def company_payments(request, pk):
                 'lines': lines,
             })
 
-    # Bank Transfer
     if s_bool('PAYMENT_BANK_ENABLED', False):
         bank_name = (s('PAYMENT_BANK_NAME', '') or '').strip()
         acc_name  = (s('PAYMENT_BANK_ACCOUNT_NAME', '') or '').strip()
@@ -1336,16 +1313,11 @@ def company_payments(request, pk):
         branch    = (s('PAYMENT_BANK_BRANCH', '') or '').strip()
         swift     = (s('PAYMENT_BANK_SWIFT', '') or '').strip()
         lines = []
-        if bank_name:
-            lines.append(('Bank', bank_name))
-        if acc_name:
-            lines.append(('Account Name', acc_name))
-        if acc_no:
-            lines.append(('Account Number', acc_no))
-        if branch:
-            lines.append(('Branch', branch))
-        if swift:
-            lines.append(('SWIFT', swift))
+        if bank_name: lines.append(('Bank', bank_name))
+        if acc_name:  lines.append(('Account Name', acc_name))
+        if acc_no:    lines.append(('Account Number', acc_no))
+        if branch:    lines.append(('Branch', branch))
+        if swift:     lines.append(('SWIFT', swift))
         if lines:
             manual_methods.append({
                 'id': 'bank',
@@ -1354,12 +1326,10 @@ def company_payments(request, pk):
                 'lines': lines,
             })
 
-    # ---------- STK Push: available if API enabled OR explicit STK toggle ----------
     api_enabled = s_bool('PAYMENT_MPESA_API_ENABLED', False)
     stk_toggle  = s_bool('PAYMENT_MPESA_STK_ENABLED', True)
     stk_enabled = api_enabled or stk_toggle
 
-    # ---------- Hint for admins / customers when nothing is configured ----------
     hint_payment_methods = None
     if not stk_enabled and not manual_methods:
         hint_payment_methods = (
@@ -1369,20 +1339,92 @@ def company_payments(request, pk):
             '(Buy Goods, Paybill, Send Money, Bank Transfer).'
         )
 
+    latest_sub = company.latest_subscription
+    prev_custom = (
+        company.subscriptions
+        .filter(plan__isnull=False, custom_price__isnull=False)
+        .order_by('-created_at')
+        .values_list('custom_price', flat=True)
+        .first()
+    )
+
     context = {
         'company': company,
         'plans': plans,
-        'current_subscription': company.latest_subscription,
+        'current_subscription': latest_sub,
         'page_title': 'Renew Subscription',
         'page_subtitle': company.name,
-
-        # Payment methods for the template
         'manual_methods':        manual_methods,
         'stk_enabled':           stk_enabled,
         'manual_instructions':   s('PAYMENT_MANUAL_INSTRUCTIONS', ''),
         'hint_payment_methods':  hint_payment_methods,
+        'custom_price': prev_custom,
     }
     return render(request, 'companies/payments.html', context)
+
+
+# ============================================
+# MY SUBSCRIPTION — plan + history landing page
+# ============================================
+
+@login_required
+def my_subscription(request):
+    company = getattr(request.user, 'company', None)
+
+    if _is_super_admin(request.user):
+        cid = request.GET.get('company_id') or request.session.get('viewing_company_id')
+        if cid:
+            company = Company.objects.filter(pk=cid).first()
+
+    if not company:
+        messages.warning(request, 'You are not assigned to any company.')
+        return redirect('/dashboard/')
+
+    active_sub = (
+        Subscription.objects
+        .filter(company=company, status='active')
+        .select_related('plan')
+        .order_by('-created_at')
+        .first()
+    )
+    latest_sub = (
+        Subscription.objects
+        .filter(company=company)
+        .select_related('plan')
+        .order_by('-created_at')
+        .first()
+    )
+    current_sub = active_sub or latest_sub
+    current_plan = company.current_plan
+
+    subscriptions = (
+        Subscription.objects
+        .filter(company=company)
+        .select_related('plan', 'reviewed_by')
+        .order_by('-created_at')
+    )
+    pending_subs = subscriptions.filter(status='pending')
+
+    plans_qs = Plan.objects.filter(is_active=True)
+    if company.business_type:
+        plans_qs = plans_qs.filter(
+            Q(allowed_business_types=company.business_type) |
+            Q(allowed_business_types__isnull=True)
+        ).distinct()
+    available_plans = plans_qs.order_by('order', 'price')
+
+    context = {
+        'company': company,
+        'current_plan': current_plan,
+        'current_subscription': current_sub,
+        'active_subscription': active_sub,
+        'subscriptions': subscriptions,
+        'pending_subscriptions': pending_subs,
+        'available_plans': available_plans,
+        'page_title': 'My Subscription',
+        'page_subtitle': f'{company.name} — plan & payments',
+    }
+    return render(request, 'companies/my_subscription.html', context)
 
 
 # ============================================
@@ -1395,7 +1437,7 @@ def company_payments_manual(request, pk):
     """
     Record a manual (offline) payment claim, with an optional receipt.
     Accepts multipart/form-data (file upload) OR JSON (no file).
-    Creates a pending Subscription row for admin review.
+    Carries forward any custom_price this company had for the plan.
     """
     try:
         company = get_object_or_404(Company, pk=pk)
@@ -1406,7 +1448,6 @@ def company_payments_manual(request, pk):
                     {'success': False, 'error': 'Access denied.'}, status=403
                 )
 
-        # ---- Parse payload: form-data (with file) or JSON ----
         if request.content_type and request.content_type.startswith('multipart/'):
             plan_id       = request.POST.get('plan_id')
             reference     = (request.POST.get('reference') or '').strip()
@@ -1433,10 +1474,17 @@ def company_payments_manual(request, pk):
 
         plan = get_object_or_404(Plan, pk=plan_id)
 
-        start_dt = timezone.now()
+        start_dt = _next_start_for(company)
         end_dt   = _compute_end_date(plan, start_dt)
 
-        # ---- Create the Subscription row FIRST (so we have an ID) ----
+        prev_custom = (
+            Subscription.objects
+            .filter(company=company, plan=plan, custom_price__isnull=False)
+            .order_by('-created_at')
+            .values_list('custom_price', flat=True)
+            .first()
+        )
+
         sub = Subscription.objects.create(
             company=company,
             plan=plan,
@@ -1446,9 +1494,9 @@ def company_payments_manual(request, pk):
             payment_method=method or 'manual',
             payment_reference=reference,
             payment_message=payment_msg,
+            custom_price=prev_custom,
         )
 
-        # ---- Upload receipt (if any) ----
         if receipt_file:
             if receipt_file.size > RECEIPT_MAX_SIZE:
                 sub.delete()
@@ -1478,8 +1526,8 @@ def company_payments_manual(request, pk):
                 )
 
         logger.info(
-            "Manual payment recorded: company=%s sub=%s ref=%s receipt=%s",
-            company.id, sub.id, reference, bool(sub.payment_receipt),
+            "Manual payment recorded: company=%s sub=%s ref=%s receipt=%s custom=%s",
+            company.id, sub.id, reference, bool(sub.payment_receipt), prev_custom,
         )
 
         return JsonResponse({
@@ -1495,9 +1543,6 @@ def company_payments_manual(request, pk):
         )
 
 
-
-
-
 # ============================================
 # PAYMENT VERIFICATION (super-admin only)
 # ============================================
@@ -1505,7 +1550,6 @@ def company_payments_manual(request, pk):
 @login_required
 @staff_member_required
 def pending_payments(request):
-    """List of pending manual payments awaiting verification."""
     if not _is_super_admin(request.user) and not request.user.is_staff:
         messages.error(request, "You don't have access to this page.")
         return redirect('/dashboard/')
@@ -1513,13 +1557,12 @@ def pending_payments(request):
     pending = (
         Subscription.objects
         .filter(status='pending', payment_method__isnull=False)
-        .exclude(payment_method='mpesa')      # skip unverified STK rows
+        .exclude(payment_method='mpesa')
         .exclude(payment_method='')
         .select_related('company', 'plan', 'reviewed_by')
         .order_by('-created_at')
     )
 
-    # Show only those with a receipt or a message
     pending = pending.exclude(payment_reference='')
 
     context = {
@@ -1535,10 +1578,9 @@ def pending_payments(request):
 @staff_member_required
 @require_POST
 def approve_payment(request, sub_id):
-    """Approve a pending manual payment → activate subscription."""
     if not _is_super_admin(request.user) and not request.user.is_staff:
         messages.error(request, "You don't have permission to approve payments.")
-        return redirect('companies:pending-payments') # or wherever the list is
+        return redirect('companies:pending-payments')
 
     sub = get_object_or_404(
         Subscription.objects.select_related('company', 'plan'),
@@ -1550,15 +1592,20 @@ def approve_payment(request, sub_id):
 
     company = sub.company
 
-    # Expire other active subs
+    # Guard against a stale pending sub overlapping a still-running active one.
+    _resolve_new_subscription_dates(company, sub.plan, sub)
+
+    # Expire any other active subs, and cancel sibling pending subs so only
+    # one pending sub can ever be activated at a time.
     company.subscriptions.filter(status='active').exclude(pk=sub.pk).update(status='expired')
+    _cancel_sibling_pending_subs(company, keep_sub=sub)
 
     sub.status       = 'active'
     sub.reviewed_by  = request.user
     sub.reviewed_at  = timezone.now()
-    sub.save(update_fields=['status', 'reviewed_by', 'reviewed_at'])
+    sub.save(update_fields=['status', 'reviewed_by', 'reviewed_at',
+                            'start_date', 'end_date'])
 
-    # Sync Company row
     company.plan               = sub.plan
     company.subscription_start = sub.start_date
     company.subscription_end   = sub.end_date
@@ -1579,7 +1626,6 @@ def approve_payment(request, sub_id):
 @staff_member_required
 @require_POST
 def reject_payment(request, sub_id):
-    """Reject a pending manual payment."""
     if not _is_super_admin(request.user) and not request.user.is_staff:
         return JsonResponse({'success': False, 'error': 'Access denied.'}, status=403)
 
@@ -1600,7 +1646,6 @@ def reject_payment(request, sub_id):
 
 
 def _pending_payments_count():
-    """Used by the settings view to render the notification badge."""
     try:
         return (
             Subscription.objects
@@ -1612,11 +1657,6 @@ def _pending_payments_count():
         return 0
 
 
-
-# ============================================
-# M-PESA STK PUSH — INITIATE (via per-company MpesaConfig)
-# ============================================
-
 # ============================================
 # M-PESA STK PUSH — INITIATE (HUB / SUBSCRIPTION)
 # ============================================
@@ -1626,10 +1666,7 @@ def _pending_payments_count():
 def company_payments_initiate(request, pk):
     """
     Initiate an STK Push for a subscription payment.
-
-    Subscriptions are paid **to the hub** (RS AFRICA), not to the tenant —
-    so this uses the hub's `SystemSetting.PAYMENT_MPESA_*` credentials,
-    NOT the tenant's `MpesaConfig` (which is for POS sales).
+    Charges the effective price (custom_price if set, else plan.price).
     """
     try:
         from apps.mpesa.models import MpesaTransaction
@@ -1659,7 +1696,6 @@ def company_payments_initiate(request, pk):
 
         plan = get_object_or_404(Plan, pk=plan_id)
 
-        # ---------- Read HUB M-Pesa settings (RS AFRICA's till) ----------
         provider = (SystemSetting.get_setting('PAYMENT_MPESA_PROVIDER', 'daraja') or 'daraja').strip().lower()
 
         if provider == 'daraja':
@@ -1693,7 +1729,6 @@ def company_payments_initiate(request, pk):
                 status=400,
             )
 
-        # ---------- Validate required hub credentials ----------
         if provider == 'daraja':
             missing = [k for k in ('consumer_key', 'consumer_secret', 'shortcode', 'passkey')
                        if not getattr(cfg, k)]
@@ -1716,9 +1751,17 @@ def company_payments_initiate(request, pk):
                     ),
                 }, status=400)
 
-        # ---------- Create pending Subscription ----------
-        start_dt = timezone.now()
-        end_dt = _compute_end_date(plan, start_dt)
+        prev_custom = (
+            Subscription.objects
+            .filter(company=company, plan=plan, custom_price__isnull=False)
+            .order_by('-created_at')
+            .values_list('custom_price', flat=True)
+            .first()
+        )
+
+        # Renewal stacks from current sub's end; new companies start now.
+        start_dt = _next_start_for(company)
+        end_dt   = _compute_end_date(plan, start_dt)
 
         sub = Subscription.objects.create(
             company=company,
@@ -1728,16 +1771,26 @@ def company_payments_initiate(request, pk):
             status='pending',
             payment_method='mpesa',
             payment_reference='',
+            custom_price=prev_custom,
         )
+
+        amount_to_charge = sub.effective_price
+
+        # Free plans can't be paid via STK — reject cleanly
+        if not amount_to_charge or amount_to_charge <= 0:
+            sub.delete()
+            return JsonResponse({
+                'success': False,
+                'error': 'This plan is free — no payment is required.',
+            }, status=400)
 
         invoice_number = f"CO{company.id}-SUB{sub.id}-{uuid.uuid4().hex[:6].upper()}"
 
-        # ---------- Call the provider ----------
         try:
             data = initiate_payment(
                 cfg,
                 phone=phone,
-                amount=plan.price,
+                amount=amount_to_charge,
                 account_reference=invoice_number,
                 description=f"{company.name} subscription",
             )
@@ -1751,9 +1804,6 @@ def company_payments_initiate(request, pk):
         raw = data.get('raw') or {}
         merchant_id = raw.get('MerchantRequestID', '') if isinstance(raw, dict) else ''
 
-        # ---------- Record MpesaTransaction ----------
-        # The `company` is the paying tenant (record of who pays),
-        # but `mpesa_config=None` — this was a HUB payment.
         tx = MpesaTransaction.objects.create(
             company=company,
             branch=None,
@@ -1762,7 +1812,7 @@ def company_payments_initiate(request, pk):
             provider_ref=provider_ref or invoice_number,
             merchant_request_id=merchant_id,
             phone=phone,
-            amount=plan.price,
+            amount=amount_to_charge,
             status='pending',
             account_reference=invoice_number,
         )
@@ -1771,8 +1821,8 @@ def company_payments_initiate(request, pk):
         sub.save(update_fields=['payment_reference'])
 
         logger.info(
-            "HUB STK push sent: sub=%s tx=%s provider=%s ref=%s invoice=%s",
-            sub.id, tx.id, provider, provider_ref, invoice_number,
+            "HUB STK push sent: sub=%s tx=%s provider=%s ref=%s invoice=%s amount=%s custom=%s",
+            sub.id, tx.id, provider, provider_ref, invoice_number, amount_to_charge, prev_custom,
         )
 
         return JsonResponse({
@@ -1782,6 +1832,7 @@ def company_payments_initiate(request, pk):
             'checkout_request_id': provider_ref,
             'transaction_id': tx.id,
             'provider': provider,
+            'amount': str(amount_to_charge),
             'message': f'STK Push sent to {phone}. Enter your PIN.',
         })
 
@@ -1792,8 +1843,6 @@ def company_payments_initiate(request, pk):
         )
 
 
-
-
 # ============================================
 # M-PESA STK PUSH — STATUS POLL
 # ============================================
@@ -1801,17 +1850,12 @@ def company_payments_initiate(request, pk):
 @login_required
 @require_GET
 def company_payments_status(request, pk):
-    """
-    Poll payment status — check MpesaTransaction first (new flow),
-    then Subscription (old flow).
-    """
     company = get_object_or_404(Company, pk=pk)
     reference = request.GET.get('ref', '').strip()
 
     if not reference:
         return JsonResponse({'status': 'failed', 'message': 'Missing reference.'})
 
-    # ---------- 1. MpesaTransaction (new flow) ----------
     try:
         from apps.mpesa.models import MpesaTransaction
         tx = MpesaTransaction.objects.filter(
@@ -1837,7 +1881,6 @@ def company_payments_status(request, pk):
     except Exception:
         pass
 
-    # ---------- 2. Subscription (old flow) ----------
     sub = Subscription.objects.filter(
         company=company, payment_reference=reference,
     ).order_by('-created_at').first()
@@ -1866,42 +1909,13 @@ def company_payments_status(request, pk):
     return JsonResponse({'status': 'pending', 'reference': reference})
 
 
-
-
-    
 # ============================================
 # M-PESA STK PUSH — CALLBACK (KCB BUNI)
 # ============================================
+
 @csrf_exempt
 @require_POST
 def company_payments_callback(request):
-    """
-    Global KCB Buni callback. Handles BOTH payload shapes:
-
-    A) Flat / wrapped (KCB → your app directly):
-       { "CheckoutRequestID": "ws_CO_...", "ResultCode": "0", ... }
-
-    B) Safaricom Daraja nested (KCB relays from M-Pesa):
-       {
-         "Body": {
-           "stkCallback": {
-             "MerchantRequestID": "...",
-             "CheckoutRequestID": "ws_CO_...",
-             "ResultCode": 0,
-             "ResultDesc": "...",
-             "CallbackMetadata": {
-               "Item": [
-                 {"Name": "Amount", "Value": 10.0},
-                 {"Name": "MpesaReceiptNumber", "Value": "UIG6170AQ4"},
-                 {"Name": "PhoneNumber", "Value": 254722527955},
-                 ...
-               ]
-             }
-           }
-         }
-       }
-    """
-    # ---------- Parse body ----------
     try:
         payload = json.loads(request.body.decode() or '{}')
     except json.JSONDecodeError:
@@ -1910,24 +1924,17 @@ def company_payments_callback(request):
 
     logger.info("KCB CALLBACK RECEIVED: %s", json.dumps(payload, indent=2))
 
-    # ---------- Normalize payload across shapes ----------
     body = payload
 
-    # Unwrap Safaricom's outer "Body"
     if isinstance(body.get('Body'), dict):
         body = body['Body']
-
-    # Unwrap Safaricom's "stkCallback"
     if isinstance(body.get('stkCallback'), dict):
         body = body['stkCallback']
-
-    # Unwrap KCB's "response" / "data"
     if isinstance(body.get('response'), dict):
         body = body['response']
     elif isinstance(body.get('data'), dict):
         body = body['data']
 
-    # ---------- Extract metadata (Safaricom style) ----------
     metadata = {}
     cb_meta = body.get('CallbackMetadata') or {}
     items = cb_meta.get('Item') if isinstance(cb_meta, dict) else None
@@ -1936,7 +1943,6 @@ def company_payments_callback(request):
             if isinstance(it, dict) and 'Name' in it:
                 metadata[it['Name']] = it.get('Value')
 
-    # ---------- Extract fields (fall back to metadata) ----------
     checkout_id = (
         body.get('CheckoutRequestID')
         or body.get('checkoutRequestID')
@@ -1975,9 +1981,6 @@ def company_payments_callback(request):
     amount = metadata.get('Amount') or body.get('Amount') or body.get('TransactionAmount')
     phone  = metadata.get('PhoneNumber') or body.get('PhoneNumber') or body.get('Msisdn') or ''
 
-    # ============================================
-    # STEP 1 — Try to find a matching MpesaTransaction (new flow)
-    # ============================================
     try:
         from apps.mpesa.models import MpesaTransaction
     except Exception:
@@ -1985,14 +1988,12 @@ def company_payments_callback(request):
 
     tx = None
     if MpesaTransaction and checkout_id:
-        # Exact match on provider_ref (fresh callback)
         tx = (
             MpesaTransaction.objects
             .filter(provider_ref=checkout_id)
             .select_related('company', 'mpesa_config')
             .first()
         )
-        # Prefix match — retry after receipt was appended
         if not tx:
             tx = (
                 MpesaTransaction.objects
@@ -2000,7 +2001,6 @@ def company_payments_callback(request):
                 .select_related('company', 'mpesa_config')
                 .first()
             )
-        # Fallback: account_reference (invoice number) embedded
         if not tx and invoice_number:
             tx = (
                 MpesaTransaction.objects
@@ -2009,13 +2009,9 @@ def company_payments_callback(request):
                 .first()
             )
 
-    # ============================================
-    # STEP 2 — If we found a MpesaTransaction, update it
-    # ============================================
     if tx:
         is_success = (result_code == '0')
 
-        # Idempotent — skip if already finalized
         if not tx.is_final():
             if is_success:
                 tx.mark_success(
@@ -2031,31 +2027,24 @@ def company_payments_callback(request):
                     raw_callback=payload,
                 )
 
-        # ---------- Link the pending Subscription (if any) ----------
         if tx.status == 'success':
             try:
                 from apps.plans.models import Subscription
                 company = tx.company
 
                 sub = None
-
-                # Match by payment_reference = tx.provider_ref
                 if tx.provider_ref:
                     sub = Subscription.objects.filter(
                         company=company,
                         payment_reference=tx.provider_ref,
                         status='pending',
                     ).order_by('-created_at').first()
-
-                # Prefix match
                 if not sub and tx.provider_ref:
                     sub = Subscription.objects.filter(
                         company=company,
                         payment_reference__startswith=f"{tx.provider_ref}|",
                         status='pending',
                     ).order_by('-created_at').first()
-
-                # Fallback — account_reference embedded
                 if not sub and tx.account_reference:
                     sub = Subscription.objects.filter(
                         company=company,
@@ -2064,29 +2053,24 @@ def company_payments_callback(request):
                     ).order_by('-created_at').first()
 
                 if sub:
-                    # Expire other active subs
+                    # Guard against stale pending dates overlapping an active sub.
+                    _resolve_new_subscription_dates(company, sub.plan, sub)
+
                     (
                         company.subscriptions
                         .filter(status='active')
                         .exclude(pk=sub.pk)
                         .update(status='expired')
                     )
-
-                    now = timezone.now()
-                    if not sub.start_date:
-                        sub.start_date = now
-                    if not sub.end_date:
-                        sub.end_date = _compute_end_date(sub.plan, sub.start_date)
+                    _cancel_sibling_pending_subs(company, keep_sub=sub)
 
                     sub.status = 'active'
-                    # Append receipt to reference (idempotent)
                     if receipt and f"|{receipt}" not in (sub.payment_reference or ''):
                         sub.payment_reference = f"{sub.payment_reference or tx.provider_ref}|{receipt}"
                     sub.save(update_fields=[
                         'status', 'start_date', 'end_date', 'payment_reference',
                     ])
 
-                    # Sync Company row
                     company.plan = sub.plan
                     company.subscription_start = sub.start_date
                     company.subscription_end = sub.end_date
@@ -2112,9 +2096,6 @@ def company_payments_callback(request):
             'ResultDesc': 'Accepted',
         })
 
-    # ============================================
-    # STEP 3 — Fallback: old flow — look up by Subscription.payment_reference
-    # ============================================
     sub = None
     if checkout_id:
         sub = (
@@ -2144,21 +2125,17 @@ def company_payments_callback(request):
 
     company = sub.company
 
-    # ---------- Activate or cancel (old flow) ----------
     if result_code == '0':
-        # SUCCESS
+        # Guard against stale pending dates overlapping an active sub.
+        _resolve_new_subscription_dates(company, sub.plan, sub)
+
         (
             company.subscriptions
             .filter(status='active')
             .exclude(pk=sub.pk)
             .update(status='expired')
         )
-
-        now = timezone.now()
-        if not sub.start_date:
-            sub.start_date = now
-        if not sub.end_date:
-            sub.end_date = _compute_end_date(sub.plan, sub.start_date)
+        _cancel_sibling_pending_subs(company, keep_sub=sub)
 
         sub.status = 'active'
         current_ref = sub.payment_reference or ''
@@ -2167,7 +2144,6 @@ def company_payments_callback(request):
 
         sub.save(update_fields=['status', 'start_date', 'end_date', 'payment_reference'])
 
-        # Sync Company row
         company.plan = sub.plan
         company.subscription_start = sub.start_date
         company.subscription_end = sub.end_date
@@ -2230,9 +2206,14 @@ def company_payments_dev_confirm(request, pk):
             status=404,
         )
 
+    # Guard against stale pending dates overlapping an active sub.
+    _resolve_new_subscription_dates(company, sub.plan, sub)
+
     company.subscriptions.filter(status='active').exclude(pk=sub.pk).update(status='expired')
+    _cancel_sibling_pending_subs(company, keep_sub=sub)
+
     sub.status = 'active'
-    sub.save(update_fields=['status'])
+    sub.save(update_fields=['status', 'start_date', 'end_date'])
 
     company.plan = sub.plan
     company.subscription_start = sub.start_date

@@ -55,9 +55,7 @@
         margin: 0;
     }
 
-    .card-body {
-        color: #000000;
-    }
+    .card-body { color: #000000; }
 
     /* ============================================
        FORM ELEMENTS
@@ -114,13 +112,8 @@
         box-shadow: none;
     }
 
-    .input-group:focus-within .input-group-text {
-        border-color: #87CEEB;
-    }
-
-    .input-group:focus-within .form-control {
-        border-color: #87CEEB;
-    }
+    .input-group:focus-within .input-group-text { border-color: #87CEEB; }
+    .input-group:focus-within .form-control     { border-color: #87CEEB; }
 
     .help-text {
         font-size: 12px;
@@ -210,16 +203,12 @@
         margin-right: 4px;
         color: #000000;
     }
-    .business-type-checkboxes .text-muted {
-        color: #000000 !important;
-    }
+    .business-type-checkboxes .text-muted { color: #000000 !important; }
     .business-type-checkboxes .text-muted a {
         color: #000000;
         text-decoration: underline;
     }
-    .business-type-checkboxes .text-muted a:hover {
-        color: #87CEEB;
-    }
+    .business-type-checkboxes .text-muted a:hover { color: #87CEEB; }
 
     /* ============================================
        FORM SWITCH
@@ -245,9 +234,7 @@
         font-weight: 600;
         margin-left: 8px;
     }
-    .form-switch .form-check-label i {
-        margin-right: 4px;
-    }
+    .form-switch .form-check-label i { margin-right: 4px; }
 
     /* ============================================
        PLAN STATUS BADGES
@@ -260,18 +247,9 @@
         font-weight: 600;
         border: 1px solid #000000;
     }
-    .plan-status-badge.active {
-        background: #d4edda;
-        color: #155724;
-    }
-    .plan-status-badge.inactive {
-        background: #f8d7da;
-        color: #721c24;
-    }
-    .plan-status-badge.featured {
-        background: #fff3cd;
-        color: #856404;
-    }
+    .plan-status-badge.active   { background: #d4edda; color: #155724; }
+    .plan-status-badge.inactive { background: #f8d7da; color: #721c24; }
+    .plan-status-badge.featured { background: #fff3cd; color: #856404; }
 
     /* ============================================
        BUTTONS
@@ -283,7 +261,6 @@
         border-radius: 4px;
         font-weight: 600;
     }
-
     .btn-primary:hover {
         background-color: #7bb8d8;
         border-color: #000000;
@@ -291,7 +268,6 @@
         transform: translateY(-2px);
         box-shadow: 0 4px 15px rgba(135,206,235,0.3);
     }
-
     .btn-secondary {
         background-color: #f8f9fa;
         border: 2px solid #000000;
@@ -299,13 +275,11 @@
         border-radius: 4px;
         font-weight: 600;
     }
-
     .btn-secondary:hover {
         background-color: #87CEEB;
         border-color: #000000;
         color: #000000;
     }
-
     .btn-outline-info {
         border: 2px solid #000000;
         color: #000000;
@@ -313,13 +287,11 @@
         font-weight: 600;
         background: transparent;
     }
-
     .btn-outline-info:hover {
         background-color: #87CEEB;
         border-color: #000000;
         color: #000000;
     }
-
     .btn-outline-danger {
         border: 2px solid #000000;
         color: #dc3545;
@@ -327,7 +299,6 @@
         font-weight: 600;
         background: transparent;
     }
-
     .btn-outline-danger:hover {
         background-color: #dc3545;
         border-color: #000000;
@@ -408,12 +379,6 @@
                 <form method="post" id="planForm">
                     {% csrf_token %}
 
-                    {% comment %}
-                       Effective values: prefer POSTed form data on error,
-                       then the existing plan on edit, then defaults.
-                       Using `with` blocks makes each field's precedence
-                       explicit and immune to `form_data` being None.
-                    {% endcomment %}
                     {% with fd=form_data %}
 
                     <!-- Basic Information -->
@@ -472,70 +437,6 @@
                                 <label class="form-label">Description</label>
                                 <textarea class="form-control" name="description" rows="2">{% if plan %}{{ plan.description }}{% elif fd %}{{ fd.description }}{% endif %}</textarea>
                                 <div class="help-text">Brief description of what this plan offers</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Pricing -->
-                    <div class="form-section">
-                        <h6><i class="fas fa-tag"></i> Pricing</h6>
-                        <div class="row">
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label">Price</label>
-                                <div class="input-group">
-                                    <span class="input-group-text" id="currencySymbol">
-                                        {% if plan and plan.currency == 'USD' %}${% elif plan and plan.currency == 'EUR' %}€{% elif plan and plan.currency == 'GBP' %}£{% elif plan and plan.currency == 'NGN' %}₦{% elif plan and plan.currency == 'ZAR' %}R{% else %}KSh{% endif %}
-                                    </span>
-                                    <input type="number" class="form-control" name="price" step="0.01"
-                                           value="{% if plan %}{{ plan.price }}{% elif fd %}{{ fd.price }}{% else %}0{% endif %}"
-                                           id="priceInput" min="0">
-                                </div>
-                                <div class="help-text">Price per billing cycle</div>
-                            </div>
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label">Currency</label>
-                                <select class="form-select" name="currency" id="currencySelect">
-                                    {% if plan %}
-                                        {% with cur=plan.currency %}
-                                        <option value="KES" {% if cur == 'KES' %}selected{% endif %}>KES - Kenyan Shilling</option>
-                                        <option value="USD" {% if cur == 'USD' %}selected{% endif %}>USD - US Dollar</option>
-                                        <option value="EUR" {% if cur == 'EUR' %}selected{% endif %}>EUR - Euro</option>
-                                        <option value="GBP" {% if cur == 'GBP' %}selected{% endif %}>GBP - British Pound</option>
-                                        <option value="NGN" {% if cur == 'NGN' %}selected{% endif %}>NGN - Nigerian Naira</option>
-                                        <option value="ZAR" {% if cur == 'ZAR' %}selected{% endif %}>ZAR - South African Rand</option>
-                                        {% endwith %}
-                                    {% elif fd %}
-                                        {% with cur=fd.currency|default:'KES' %}
-                                        <option value="KES" {% if cur == 'KES' %}selected{% endif %}>KES - Kenyan Shilling</option>
-                                        <option value="USD" {% if cur == 'USD' %}selected{% endif %}>USD - US Dollar</option>
-                                        <option value="EUR" {% if cur == 'EUR' %}selected{% endif %}>EUR - Euro</option>
-                                        <option value="GBP" {% if cur == 'GBP' %}selected{% endif %}>GBP - British Pound</option>
-                                        <option value="NGN" {% if cur == 'NGN' %}selected{% endif %}>NGN - Nigerian Naira</option>
-                                        <option value="ZAR" {% if cur == 'ZAR' %}selected{% endif %}>ZAR - South African Rand</option>
-                                        {% endwith %}
-                                    {% else %}
-                                        <option value="KES" selected>KES - Kenyan Shilling</option>
-                                        <option value="USD">USD - US Dollar</option>
-                                        <option value="EUR">EUR - Euro</option>
-                                        <option value="GBP">GBP - British Pound</option>
-                                        <option value="NGN">NGN - Nigerian Naira</option>
-                                        <option value="ZAR">ZAR - South African Rand</option>
-                                    {% endif %}
-                                </select>
-                            </div>
-                            <div class="col-md-4 mb-3">
-                                <label class="form-label">Billing Cycle</label>
-                                <select class="form-select" name="billing_cycle" id="billingCycleSelect">
-                                    {% for cycle, label in billing_cycles %}
-                                    <option value="{{ cycle }}"
-                                        {% if plan and plan.billing_cycle == cycle %}selected{% endif %}
-                                        {% if fd and fd.billing_cycle == cycle %}selected{% endif %}
-                                        {% if not plan and not fd and cycle == 'monthly' %}selected{% endif %}>
-                                        {{ label }}
-                                    </option>
-                                    {% endfor %}
-                                </select>
-                                <div class="help-text">How often the customer is billed</div>
                             </div>
                         </div>
                     </div>
@@ -687,20 +588,8 @@
 
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    // ---------- Currency symbol live update ----------
-    const currencySelect = document.getElementById('currencySelect');
-    const currencySymbol = document.getElementById('currencySymbol');
-    const symbols = { USD: '$', EUR: '€', GBP: '£', KES: 'KSh', NGN: '₦', ZAR: 'R' };
-
-    if (currencySelect && currencySymbol) {
-        currencySelect.addEventListener('change', function() {
-            currencySymbol.textContent = symbols[this.value] || 'KSh';
-        });
-    }
-
-    // ---------- Auto-fill display_name / name from plan kind + cycle ----------
+    // ---------- Auto-fill display_name / name from plan kind ----------
     const planKindSelect    = document.getElementById('planKindSelect');
-    const billingCycleSel   = document.getElementById('billingCycleSelect');
     const internalNameInput = document.getElementById('internalNameInput');
     const displayNameInput  = document.getElementById('displayNameInput');
 
@@ -718,15 +607,11 @@ document.addEventListener('DOMContentLoaded', function() {
     function suggestNames() {
         if (!planKindSelect || !internalNameInput || !displayNameInput) return;
 
-        // .value will be "" if "Select Plan Kind" is chosen
-        const kind  = planKindSelect.value; 
-        const cycle = billingCycleSel ? billingCycleSel.value : 'monthly';
+        const kind = planKindSelect.value;
 
-        // On CREATE: fill freely. On EDIT: never overwrite existing values.
         const canOverwriteInternal = !isEdit || !internalNameInput.dataset.touched;
         const canOverwriteDisplay  = !isEdit || !displayNameInput.dataset.touched;
 
-        // If no kind is selected yet, clear the fields and stop
         if (!kind) {
             if (!isEdit && canOverwriteInternal) internalNameInput.value = '';
             if (!isEdit && canOverwriteDisplay) displayNameInput.value = '';
@@ -736,20 +621,14 @@ document.addEventListener('DOMContentLoaded', function() {
         const kindLabel = planKindSelect.options[planKindSelect.selectedIndex]?.textContent || '';
 
         if (canOverwriteInternal && !internalNameInput.value.trim()) {
-            internalNameInput.value = `${slugify(kind)}-${slugify(cycle)}`;
+            internalNameInput.value = slugify(kind);
         }
-        
+
         if (canOverwriteDisplay && !displayNameInput.value.trim()) {
-            const cycleLabel = billingCycleSel
-                ? billingCycleSel.options[billingCycleSel.selectedIndex]?.textContent || ''
-                : '';
-            displayNameInput.value = cycleLabel
-                ? `${kindLabel.trim()} — ${cycleLabel.trim()}`
-                : kindLabel.trim();
+            displayNameInput.value = kindLabel.trim();
         }
     }
 
-    // Track manual edits so we don't clobber them
     if (internalNameInput) {
         internalNameInput.addEventListener('input', function() {
             this.dataset.touched = '1';
@@ -762,9 +641,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     if (planKindSelect) planKindSelect.addEventListener('change', suggestNames);
-    if (billingCycleSel) billingCycleSel.addEventListener('change', suggestNames);
 
-    // Run once on load (only matters on CREATE; on EDIT the fields have values)
     if (!isEdit) suggestNames();
 });
 </script>

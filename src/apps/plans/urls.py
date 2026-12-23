@@ -18,6 +18,7 @@ urlpatterns = [
     path('subscriptions/<int:pk>/', views.subscription_detail, name='subscription-detail'),
     path('subscriptions/<int:pk>/edit/', views.subscription_edit, name='subscription-edit'),
     path('subscriptions/<int:pk>/cancel/', views.subscription_cancel, name='subscription-cancel'),
+    path('my-subscription/', views.company_subscription, name='company-subscription'),
     
     # API Endpoints
     path('api/plans/', views.get_plans_api, name='plans-api'),

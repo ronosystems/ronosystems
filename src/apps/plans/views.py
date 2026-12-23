@@ -1,7 +1,7 @@
 # apps/plans/views.py
 
 from decimal import Decimal, InvalidOperation
-
+from apps.companies.support_utils import get_active_company
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
@@ -62,6 +62,10 @@ def _apply_plan_form(plan, post):
     Populate a Plan from POST data. Single source of truth for
     create + edit so they can never drift apart.
 
+    NOTE: price / currency / billing_cycle are NOT submitted by the
+    plan form anymore — those are per-company / custom-set elsewhere.
+    On CREATE we set safe model defaults; on EDIT we leave them alone.
+
     Returns (plan, error_message_or_None).
     """
     name = (post.get('name') or '').strip()
@@ -73,18 +77,10 @@ def _apply_plan_form(plan, post):
     if plan_kind not in valid_kinds:
         plan_kind = 'basic'
 
-    billing_cycle = post.get('billing_cycle') or 'monthly'
-    valid_cycles = {c for c, _ in Plan.BILLING_CYCLES}
-    if billing_cycle not in valid_cycles:
-        billing_cycle = 'monthly'
-
     plan.name = name
     plan.plan_kind = plan_kind
     plan.display_name = (post.get('display_name') or name.title()).strip()
     plan.description = post.get('description', '')
-    plan.price = _as_decimal(post.get('price', 0))
-    plan.billing_cycle = billing_cycle
-    plan.currency = (post.get('currency') or 'KES').strip().upper()[:3]
     plan.max_employees = _as_int(post.get('max_employees'), 5)
     plan.max_companies = _as_int(post.get('max_companies'), 1)
     plan.max_branches = _as_int(post.get('max_branches'), 1)
@@ -96,6 +92,13 @@ def _apply_plan_form(plan, post):
     # Iterate FEATURE_FLAGS so adding a new flag never needs a view edit.
     for flag, _label in Plan.FEATURE_FLAGS:
         setattr(plan, flag, post.get(flag) == 'on')
+
+    # Pricing / currency / cycle: only set on CREATE with safe defaults.
+    # On EDIT: leave whatever is already stored on the plan.
+    if not plan.pk:
+        plan.price = _as_decimal(post.get('price', 0))
+        plan.billing_cycle = post.get('billing_cycle') or 'monthly'
+        plan.currency = (post.get('currency') or 'KES').strip().upper()[:3]
 
     return plan, None
 
@@ -111,11 +114,9 @@ def _can_view_company_subscription(user, company):
     """
     Authorization for get_company_subscription_api.
     Staff always allowed. Otherwise user must belong to the company.
-    Adjust the `.users` / `.members` accessor to match your Company model.
     """
     if user.is_staff or user.is_superuser:
         return True
-    # Company membership: try common accessors, first one that exists wins.
     for accessor in ('users', 'members', 'employees'):
         manager = getattr(company, accessor, None)
         if manager is not None and hasattr(manager, 'filter'):
@@ -124,8 +125,89 @@ def _can_view_company_subscription(user, company):
                     return True
             except Exception:
                 pass
-    # Fallback: a direct FK on the user model.
     return getattr(user, 'company_id', None) == company.pk
+
+
+# ============================================
+# COMPANY SUBSCRIPTION PAGE (tenant-facing)
+# ============================================
+
+@login_required
+def company_subscription(request):
+    """
+    Show ONLY the logged-in user's company subscription + payments.
+    - Current plan
+    - Active / past subscriptions for THIS company only
+    - Available plans (filtered by company business_type)
+    """
+    company, is_viewing_company = get_active_company(request)
+
+    if not company:
+        messages.warning(request, 'You are not assigned to any company.')
+        return redirect('/dashboard/')
+
+    # Role guard — only admins/owners/managers can manage billing
+    if not (
+        is_viewing_company
+        or request.user.role in (
+            'super_admin', 'company_admin', 'company_manager', 'company_owner',
+        )
+        or getattr(request.user, 'is_superuser', False)
+    ):
+        messages.error(request, 'You do not have permission to view billing.')
+        return redirect('/dashboard/')
+
+    # ---- Current subscription ----
+    active_sub = (
+        Subscription.objects
+        .filter(company=company, status='active')
+        .select_related('plan')
+        .order_by('-created_at')
+        .first()
+    )
+    latest_sub = (
+        Subscription.objects
+        .filter(company=company)
+        .select_related('plan')
+        .order_by('-created_at')
+        .first()
+    )
+    current_sub = active_sub or latest_sub
+    current_plan = company.current_plan
+
+    # ---- Payments / history (this company ONLY) ----
+    subscriptions = (
+        Subscription.objects
+        .filter(company=company)
+        .select_related('plan')
+        .order_by('-created_at')
+    )
+
+    # ---- Plans available to this company ----
+    business_type = company.business_type
+    plans_qs = Plan.objects.filter(is_active=True)
+    if business_type:
+        plans_qs = plans_qs.filter(
+            Q(allowed_business_types=business_type) |
+            Q(allowed_business_types__isnull=True)
+        ).distinct()
+    available_plans = plans_qs.order_by('order', 'price')
+
+    pending_subs = subscriptions.filter(status='pending')
+
+    context = {
+        'company': company,
+        'current_plan': current_plan,
+        'current_subscription': current_sub,
+        'active_subscription': active_sub,
+        'subscriptions': subscriptions,
+        'pending_subscriptions': pending_subs,
+        'available_plans': available_plans,
+        'is_viewing_company': is_viewing_company,
+        'page_title': 'My Subscription',
+        'page_subtitle': f'{company.name} — billing & plan',
+    }
+    return render(request, 'subscriptions/my_subscription.html', context)
 
 
 # ============================================
@@ -366,7 +448,6 @@ def subscription_list(request):
         'subscriptions': subscriptions_page,
         'per_page': per_page,
         'total_count': base_qs.count(),
-        # Use the paginator's already-computed count — one fewer query.
         'filtered_count': subscriptions_page.paginator.count,
         'active_count': Subscription.objects.filter(status='active').count(),
         'pending_count': Subscription.objects.filter(status='pending').count(),
@@ -435,7 +516,6 @@ def subscription_create(request):
             payment_method = request.POST.get('payment_method', '')
             payment_reference = request.POST.get('payment_reference', '')
 
-            # Guard against accidental lifetime grants.
             if end_dt is None and plan.billing_cycle != 'lifetime' and status == 'active':
                 messages.error(
                     request,
@@ -465,7 +545,6 @@ def subscription_create(request):
                 payment_reference=payment_reference,
             )
 
-            # Single writer for the Company cache.
             sync_company_from_subscription(company, active_sub=subscription)
 
             messages.success(
@@ -519,7 +598,6 @@ def subscription_edit(request, pk):
             end_dt = _parse_dt(request.POST.get('end_date'))
             status = request.POST.get('status', 'active')
 
-            # Same lifetime guard as create.
             if end_dt is None and plan.billing_cycle != 'lifetime' and status == 'active':
                 messages.error(
                     request,
@@ -573,7 +651,6 @@ def subscription_cancel(request, pk):
 
     if request.method == 'POST':
         try:
-            # Delegate to the model — it handles atomicity + company sync.
             changed = subscription.cancel(by_user=request.user)
 
             if changed:
@@ -648,7 +725,7 @@ def get_plan_detail_api(request, pk):
 
 @login_required
 def get_company_subscription_api(request, company_id):
-    # AUTHORIZATION: only staff or members of the company may read this.
+    """AUTHORIZATION: only staff or members of the company may read this."""
     company = get_object_or_404(Company, pk=company_id)
     if not _can_view_company_subscription(request.user, company):
         return JsonResponse({'error': 'Forbidden'}, status=403)
@@ -676,11 +753,9 @@ def get_company_subscription_api(request, company_id):
                 'is_active': sub.is_active_subscription(),
                 'has_workshop': sub.has_workshop_access,
                 'features': sub.plan.enabled_features(),
-                'has_ai_assistant': plan.has_ai_assistant,
+                'has_ai_assistant': sub.plan.has_ai_assistant,  # FIXED: was `plan`
             }
         else:
-            # No active subscription — return an explicit null plan
-            # instead of a fake 'free' entry.
             data = {
                 'id': None,
                 'plan': None,
@@ -712,7 +787,7 @@ def _render_plan_form(request, business_types, plan=None, is_edit=False):
         'business_types': business_types,
         'plan_types': Plan.PLAN_TYPES,
         'billing_cycles': Plan.BILLING_CYCLES,
-        'feature_flags': Plan.FEATURE_FLAGS,   # NEW: drives the form checkboxes
+        'feature_flags': Plan.FEATURE_FLAGS,
         'form_data': request.POST if request.method == 'POST' else None,
         'is_edit': is_edit,
     }

@@ -187,6 +187,10 @@ class Subscription(models.Model):
         related_name='subscriptions',
     )
 
+    custom_price = models.DecimalField(max_digits=10, decimal_places=2,
+        null=True, blank=True,
+        help_text="Company-specific price. Falls back to plan.price when empty.")
+        
     start_date = models.DateTimeField(default=timezone.now)
     end_date = models.DateTimeField(null=True, blank=True)
 
@@ -234,6 +238,21 @@ class Subscription(models.Model):
 
     def __str__(self):
         return f"{self.company.name} - {self.plan.display_name}"
+
+    # ============================================
+    # PRICING
+    # ============================================
+
+    @property
+    def effective_price(self):
+        """
+        The amount this company should pay for this subscription.
+        Uses `custom_price` when set; otherwise falls back to the plan's
+        default price.
+        """
+        if self.custom_price is not None:
+            return self.custom_price
+        return self.plan.price if self.plan_id else Decimal('0')
 
     # ============================================
     # CORE HELPERS

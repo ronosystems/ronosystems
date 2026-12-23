@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% block title %}{{ company.name }} {% endblock %}
+{% block title %}{{ company.name }}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -17,7 +17,6 @@
         color: #000000;
     }
 
-    /* Matches the red headers used in the Users table */
     .card-header {
         background-color: #ff4757 !important;
         border-bottom: 2px solid #000000;
@@ -56,7 +55,7 @@
     .badge.bg-info    { background: #cce5ff !important; color: #004085 !important; }
 
     /* ============================================
-       BUTTONS (Matching the Users list style)
+       BUTTONS
     ============================================ */
     .btn-primary {
         background-color: #87CEEB;
@@ -112,7 +111,7 @@
     .btn-sm { padding: 4px 12px; font-size: 12px; }
 
     /* ============================================
-       EMPLOYEE COUNT (big number)
+       EMPLOYEE COUNT
     ============================================ */
     .employee-count {
         font-size: 3rem;
@@ -138,13 +137,12 @@
     /* ============================================
        SUBSCRIPTION / PLAN CARD
     ============================================ */
-    .plan-price {
-        font-size: 1.8rem;
-        font-weight: 700;
+    .plan-title {
+        font-size: 1.3rem;
+        font-weight: 800;
         color: #000000;
-        line-height: 1;
+        line-height: 1.1;
     }
-    .plan-cycle { font-size: 0.85rem; color: #000000; }
     .expiry-block {
         padding: 8px 12px;
         border: 2px dashed #000000;
@@ -204,23 +202,17 @@
         border: 1px solid #000000;
     }
     .domain-verify-result.success {
-        display: block;
-        background: #d4edda;
-        color: #155724;
+        display: block; background: #d4edda; color: #155724;
     }
     .domain-verify-result.error {
-        display: block;
-        background: #f8d7da;
-        color: #721c24;
+        display: block; background: #f8d7da; color: #721c24;
     }
     .domain-verify-result.loading {
-        display: block;
-        background: #fff3cd;
-        color: #856404;
+        display: block; background: #fff3cd; color: #856404;
     }
 
     /* ============================================
-       PROGRESS BARS (usage)
+       PROGRESS BARS
     ============================================ */
     .usage-row { margin-bottom: 12px; }
     .usage-row .label {
@@ -246,7 +238,7 @@
     .usage-bar .fill.danger { background: #ff4757; }
 
     /* ============================================
-       INFO ROW (Excel-style label/value)
+       INFO ROW
     ============================================ */
     .info-row {
         display: flex;
@@ -278,7 +270,7 @@
         .btn-sm { font-size: 10px; padding: 4px 10px; }
         .card-header h6 { font-size: 0.9rem; }
         .employee-count { font-size: 2.5rem; }
-        .plan-price { font-size: 1.5rem; }
+        .plan-title { font-size: 1.15rem; }
         .d-grid.gap-2 .btn { font-size: 12px; padding: 6px 12px; }
         .feature-list li { font-size: 13px; }
         .info-row .label { min-width: 100px; font-size: 12px; }
@@ -291,7 +283,7 @@
         .card-header { padding: 8px 12px; }
         .card-header h6 { font-size: 0.8rem; }
         .employee-count { font-size: 2rem; }
-        .plan-price { font-size: 1.3rem; }
+        .plan-title { font-size: 1.05rem; }
         .badge { font-size: 10px; padding: 2px 8px; }
         .feature-list li { font-size: 12px; padding: 2px 0; }
         .feature-list i { font-size: 12px; width: 16px; }
@@ -307,15 +299,11 @@
 {% block content %}
 <div class="row">
 
-    {# ============================================ #}
     {# LEFT COLUMN — Company + Subscription #}
-    {# ============================================ #}
     <div class="col-md-8">
-
-        <!-- WE ADD A ROW HERE TO PUT THE TWO CARDS SIDE-BY-SIDE -->
         <div class="row">
-            
-            {# ---------- COMPANY INFORMATION ---------- #}
+
+            {# COMPANY INFORMATION #}
             <div class="col-lg-6 mb-4">
                 <div class="card h-100">
                     <div class="card-header">
@@ -434,7 +422,7 @@
                             </div>
                         </div>
 
-                        {# ---------- CUSTOM DOMAIN ---------- #}
+                        {# CUSTOM DOMAIN #}
                         <hr style="border-top: 2px solid #000000;">
                         <p class="mb-1">
                             <strong><i class="fas fa-globe"></i> Custom Domain:</strong>
@@ -493,23 +481,22 @@
                 </div>
             </div>
 
-            {# ---------- SUBSCRIPTION / PLAN ---------- #}
+            {# SUBSCRIPTION / PLAN #}
             <div class="col-lg-6 mb-4">
                 <div class="card h-100">
                     <div class="card-header">
-                        <h6><i class="fas fa-crown"></i> Subscription & Billing</h6>
+                        <h6><i class="fas fa-crown"></i> Subscription &amp; Billing</h6>
                     </div>
                     <div class="card-body">
 
                         {% if company.plan %}
                             {% with plan=company.plan %}
-                            
-                            {# ---- Plan summary ---- #}
+
+                            {# ---- Plan summary (no price — pricing is per-company) ---- #}
                             <div class="mb-3">
-                                <div class="plan-price">{{ plan.display_name }}</div>
-                                <div class="plan-cycle">
-                                    {{ plan.currency }} {{ plan.price }}
-                                    / {{ plan.get_billing_cycle_display }}
+                                <div class="plan-title">{{ plan.display_name }}</div>
+                                <div class="text-muted small mt-1">
+                                    {{ plan.get_billing_cycle_display }} billing
                                 </div>
                                 {% if plan.description %}
                                     <p class="text-muted mt-2 mb-0" style="font-size: 13px;">
@@ -518,7 +505,7 @@
                                 {% endif %}
                             </div>
 
-                            {# ---- Subscription dates ---- #}
+                            {# ---- Subscription dates + effective price ---- #}
                             <div class="mb-3">
                                 {% with sub=company.active_subscription %}
                                 {% if sub %}
@@ -538,6 +525,19 @@
                                             <div class="value">Never (Lifetime)</div>
                                         </div>
                                     {% endif %}
+
+                                    {# Effective price for THIS company #}
+                                    <div class="expiry-block">
+                                        <div class="label">Amount This Company Pays</div>
+                                        <div class="value">
+                                            {{ plan.currency }} {{ sub.effective_price|floatformat:0 }}
+                                            {% if sub.custom_price is not None %}
+                                                <span class="badge bg-warning ms-1">Custom</span>
+                                            {% else %}
+                                                <span class="badge bg-info ms-1">Plan Default</span>
+                                            {% endif %}
+                                        </div>
+                                    </div>
 
                                     <p class="mt-2 mb-0" style="font-size: 12px;">
                                         <strong>Status:</strong> {{ sub.get_status_display }}
@@ -567,8 +567,11 @@
                                     {% if plan.has_bulk_import %}<li><i class="fas fa-check"></i> Bulk Import</li>{% endif %}
                                     {% if plan.has_custom_domain %}<li><i class="fas fa-check"></i> Custom Domain</li>{% endif %}
                                     {% if plan.has_mpesa_integration %}<li><i class="fas fa-check"></i> M-Pesa Integration</li>{% endif %}
+                                    {% if plan.has_treasury %}<li><i class="fas fa-check"></i> M-Pesa Manager</li>{% endif %}
+                                    {% if plan.has_workshop %}<li><i class="fas fa-check"></i> Workshop</li>{% endif %}
+                                    {% if plan.has_ai_assistant %}<li><i class="fas fa-check"></i> AI Assistant</li>{% endif %}
 
-                                    {% if not plan.has_api_access and not plan.has_advanced_reports and not plan.has_custom_branding and not plan.has_priority_support and not plan.has_bulk_import and not plan.has_custom_domain and not plan.has_mpesa_integration %}
+                                    {% if not plan.has_api_access and not plan.has_advanced_reports and not plan.has_custom_branding and not plan.has_priority_support and not plan.has_bulk_import and not plan.has_custom_domain and not plan.has_mpesa_integration and not plan.has_treasury and not plan.has_workshop and not plan.has_ai_assistant %}
                                         <li class="disabled"><i class="fas fa-times"></i> No premium features on this plan</li>
                                     {% endif %}
                                 </ul>
@@ -612,7 +615,7 @@
                                     </div>
                                 </div>
                             </div>
-                            
+
                             {% endwith %}
                         {% else %}
                             <p class="text-muted mb-0">No plan assigned to this company.</p>
@@ -623,15 +626,12 @@
             </div>
 
         </div> <!-- END NESTED ROW -->
-
     </div>
 
-    {# ============================================ #}
     {# RIGHT COLUMN — Staff + Actions #}
-    {# ============================================ #}
     <div class="col-md-4">
 
-        {# ---------- STAFF ---------- #}
+        {# STAFF #}
         <div class="card">
             <div class="card-header">
                 <h6><i class="fas fa-users"></i> Staff</h6>
@@ -645,7 +645,7 @@
             </div>
         </div>
 
-        {# ---------- QUICK ACTIONS ---------- #}
+        {# QUICK ACTIONS #}
         <div class="card mt-3">
             <div class="card-header">
                 <h6><i class="fas fa-cog"></i> Quick Actions</h6>
@@ -659,7 +659,7 @@
             </div>
         </div>
 
-        {# ---------- SUPPORT ---------- #}
+        {# SUPPORT #}
         <div class="card mt-3">
             <div class="card-header">
                 <h6><i class="fas fa-headset"></i> Support</h6>

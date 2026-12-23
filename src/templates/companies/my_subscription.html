@@ -1,0 +1,1070 @@
+{% extends base_template|default:"base.html" %}
+
+{% block title %}My Subscription{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* ============================================ */
+    /* CURRENT SUBSCRIPTION BANNER                   */
+    /* ============================================ */
+    .current-sub-banner {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 12px 16px;
+        border: 2px solid #000000;
+        border-radius: 4px;
+        margin-bottom: 18px;
+        font-size: 14px;
+    }
+    .current-sub-banner .csb-left { font-size: 24px; line-height: 1; flex-shrink: 0; }
+    .current-sub-banner .csb-body { flex: 1; min-width: 0; }
+    .current-sub-banner .csb-title { font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+    .current-sub-banner .csb-detail { font-size: 13px; color: #333; }
+
+    .current-sub-banner.state-active    { background: #d4edda; border-color: #155724; color: #155724; }
+    .current-sub-banner.state-lifetime  { background: #d4edda; border-color: #155724; color: #155724; }
+    .current-sub-banner.state-expiring  { background: #fff3cd; border-color: #856404; color: #856404; }
+    .current-sub-banner.state-expired   { background: #f8d7da; border-color: #721c24; color: #721c24; }
+    .current-sub-banner.state-cancelled { background: #f8d7da; border-color: #721c24; color: #721c24; }
+    .current-sub-banner.state-pending   { background: #fff3cd; border-color: #856404; color: #856404; }
+    .current-sub-banner.state-inactive  { background: #f8f9fa; border-color: #000000; color: #000000; }
+
+    @media (max-width: 576px) {
+        .current-sub-banner { flex-wrap: wrap; gap: 8px; }
+    }
+
+    /* ============================================ */
+    /* CURRENT PLAN CARD                             */
+    /* ============================================ */
+    .current-plan-card {
+        border: 3px solid #000000;
+        border-radius: 6px;
+        background: #ffffff;
+        overflow: hidden;
+        margin-bottom: 20px;
+    }
+    .current-plan-card .cpc-header {
+        background: #87CEEB;
+        border-bottom: 2px solid #000000;
+        padding: 14px 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .current-plan-card .cpc-header h5 {
+        margin: 0;
+        font-weight: 800;
+        color: #000000;
+    }
+    .current-plan-card .cpc-header .badge {
+        font-size: 11px;
+    }
+    .current-plan-card .cpc-body { padding: 20px; }
+    .current-plan-card .cpc-price {
+        font-size: 1.8rem;
+        font-weight: 800;
+        color: #000;
+        margin-bottom: 4px;
+    }
+    .current-plan-card .cpc-cycle {
+        font-size: 0.85rem;
+        color: #666;
+        margin-bottom: 12px;
+    }
+    .current-plan-card .cpc-desc {
+        color: #555;
+        font-size: 14px;
+        margin-bottom: 14px;
+    }
+    .current-plan-card .cpc-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        padding: 12px 14px;
+        border: 1px dashed #adb5bd;
+        border-radius: 4px;
+        background: #f8f9fa;
+        margin-bottom: 14px;
+        font-size: 13px;
+    }
+    .current-plan-card .cpc-meta span strong { color: #000; }
+    .current-plan-card .cpc-features {
+        list-style: none;
+        padding: 0;
+        margin: 0 0 14px;
+    }
+    .current-plan-card .cpc-features li {
+        padding: 4px 0;
+        font-size: 14px;
+    }
+    .current-plan-card .cpc-features li i { color: #28a745; margin-right: 6px; }
+    .current-plan-card .cpc-footer {
+        padding: 14px 20px;
+        border-top: 2px solid #000000;
+        background: #f8f9fa;
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+
+    /* ============================================ */
+    /* MODAL OVERLAY                                 */
+    /* ============================================ */
+    .pay-modal-overlay {
+        display: none; position: fixed; inset: 0;
+        background: rgba(0, 0, 0, 0.55); z-index: 9999;
+        overflow-y: auto; padding: 40px 15px;
+    }
+    .pay-modal-overlay.open { display: block; }
+    .pay-modal {
+        background: #ffffff; max-width: 480px; margin: 0 auto;
+        border: 2px solid #000000; border-radius: 4px;
+        box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+    }
+    .pay-modal-header {
+        background: #87CEEB; border-bottom: 2px solid #000000;
+        padding: 12px 20px; display: flex;
+        justify-content: space-between; align-items: center;
+    }
+    .pay-modal-header h5 { margin: 0; font-weight: 700; color: #000000; }
+    .pay-modal-close {
+        background: transparent; border: none; font-size: 22px;
+        line-height: 1; cursor: pointer; color: #000000; padding: 0 4px;
+    }
+    .pay-modal-body { padding: 20px; }
+    .pay-modal-footer {
+        border-top: 2px solid #000000; padding: 12px 20px;
+        display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap;
+    }
+
+    .phone-input {
+        width: 100%; font-size: 1.15rem; letter-spacing: 1px;
+        text-align: center; border: 2px solid #000000;
+        border-radius: 4px; padding: 10px;
+    }
+    .phone-input:focus {
+        outline: none; border-color: #87CEEB;
+        box-shadow: 0 0 0 3px rgba(135,206,235,0.35);
+    }
+
+    .pay-submit-btn {
+        background: #28a745; color: #ffffff;
+        border: 2px solid #000000; font-weight: 700;
+        padding: 8px 20px; border-radius: 4px; cursor: pointer;
+    }
+    .pay-submit-btn:hover { background: #218838; }
+    .pay-submit-btn:disabled { background: #6c757d; cursor: not-allowed; }
+
+    .pay-status-box {
+        border: 2px dashed #000000; border-radius: 4px;
+        padding: 20px; text-align: center;
+    }
+    .pay-spinner {
+        width: 40px; height: 40px; border: 4px solid #e0e0e0;
+        border-top-color: #28a745; border-radius: 50%;
+        margin: 0 auto 12px; animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .dev-confirm-wrap {
+        margin-top: 16px; padding-top: 12px;
+        border-top: 1px dashed #adb5bd; text-align: center;
+    }
+    .dev-confirm-btn {
+        background: #fff3cd; border: 2px dashed #856404;
+        color: #856404; font-weight: 700; font-size: 12px;
+        padding: 6px 14px; border-radius: 4px; cursor: pointer;
+        text-transform: uppercase; letter-spacing: 0.5px;
+    }
+    .dev-confirm-btn:hover { background: #ffe9a3; }
+    .dev-confirm-btn:disabled {
+        background: #e9ecef; border-color: #adb5bd;
+        color: #6c757d; cursor: not-allowed;
+    }
+    .dev-confirm-note {
+        font-size: 10px; color: #856404; margin-top: 6px; font-style: italic;
+    }
+
+    .pay-error-detail {
+        background: #f8f9fa; border: 1px solid #dee2e6;
+        border-radius: 4px; padding: 8px 10px; margin-top: 10px;
+        font-family: monospace; font-size: 11px; color: #333;
+        text-align: left; max-height: 120px; overflow: auto;
+        white-space: pre-wrap; word-break: break-all;
+    }
+
+    /* ============================================ */
+    /* METHOD BUTTONS                                */
+    /* ============================================ */
+    .method-btn {
+        display: flex; align-items: center; gap: 12px;
+        width: 100%; text-align: left; padding: 12px 14px;
+        margin-bottom: 8px; border: 2px solid #000000;
+        border-radius: 4px; background: #ffffff; cursor: pointer;
+        transition: background 0.15s, transform 0.1s;
+    }
+    .method-btn:hover { background: #f0f8ff; transform: translateX(2px); }
+    .method-btn i {
+        font-size: 22px; color: #036a77;
+        width: 26px; text-align: center; flex-shrink: 0;
+    }
+    .method-btn strong { display: block; font-size: 14px; color: #000; }
+    .method-btn .small { color: #6c757d; font-size: 12px; }
+    .method-btn[data-method="stk"] i { color: #28a745; }
+
+    /* ============================================ */
+    /* MANUAL DETAILS                                */
+    /* ============================================ */
+    .manual-detail-list {
+        border: 2px solid #000000; border-radius: 4px;
+        padding: 12px 14px; background: #f8fafc;
+    }
+    .manual-detail-list .row-line {
+        display: flex; justify-content: space-between; align-items: center;
+        padding: 6px 0; border-bottom: 1px dashed #cccccc;
+        font-size: 14px; gap: 10px;
+    }
+    .manual-detail-list .row-line:last-child { border-bottom: none; }
+    .manual-detail-list .row-line .lbl { color: #666666; flex-shrink: 0; }
+    .manual-detail-list .row-line .val {
+        font-weight: 700; font-family: monospace; font-size: 14px;
+        text-align: right; word-break: break-all;
+    }
+    .copy-btn {
+        background: none; border: none; color: #036a77;
+        cursor: pointer; font-size: 12px; margin-left: 6px; padding: 2px 4px;
+    }
+    .copy-btn:hover { color: #0056b3; }
+
+    .manual-summary {
+        background: #fff3cd; border: 2px dashed #856404;
+        border-radius: 4px; padding: 10px 12px;
+        font-size: 13px; color: #856404; margin-top: 12px; line-height: 1.5;
+    }
+    .manual-summary strong { color: #6a4e02; }
+    .manual-summary .ref-code {
+        font-family: monospace; background: #ffffff;
+        padding: 1px 6px; border-radius: 3px; border: 1px solid #856404;
+    }
+
+    /* ============================================ */
+    /* RECEIPT UPLOAD                                */
+    /* ============================================ */
+    .receipt-upload-box {
+        margin-top: 12px; border: 2px dashed #000;
+        border-radius: 4px; padding: 12px; background: #f8fafc;
+    }
+    .receipt-upload-box label {
+        font-weight: 600; font-size: 13px;
+        display: block; margin-bottom: 6px; color: #000;
+    }
+    .receipt-upload-box input[type="file"],
+    .receipt-upload-box textarea {
+        width: 100%; font-size: 13px; border: 2px solid #000;
+        border-radius: 4px; padding: 6px 8px;
+        background: #fff; color: #000; box-sizing: border-box;
+    }
+    .receipt-upload-box textarea {
+        resize: vertical; min-height: 60px; font-family: inherit;
+    }
+    .receipt-upload-box input[type="file"]:focus,
+    .receipt-upload-box textarea:focus {
+        outline: none; border-color: #87CEEB;
+        box-shadow: 0 0 0 3px rgba(135,206,235,0.35);
+    }
+    .receipt-preview {
+        margin-top: 10px; display: none;
+        border: 2px solid #000; border-radius: 4px;
+        overflow: hidden; background: #fff;
+    }
+    .receipt-preview img {
+        max-width: 100%; max-height: 220px;
+        display: block; margin: 0 auto; padding: 4px;
+    }
+    .receipt-preview .filename {
+        font-size: 11px; padding: 4px 8px;
+        background: #f0f0f0; border-top: 1px solid #ccc;
+        color: #333; word-break: break-all;
+    }
+
+    /* ============================================ */
+    /* PAYMENT HISTORY TABLE                         */
+    /* ============================================ */
+    .sub-history-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .sub-history-table thead th {
+        background: #87CEEB; color: #000; font-weight: 700;
+        padding: 10px 12px; text-align: left; border: 1px solid #000;
+        text-transform: uppercase; font-size: 11px; letter-spacing: 0.3px;
+    }
+    .sub-history-table tbody td {
+        padding: 8px 12px; border: 1px solid #000; vertical-align: middle;
+    }
+    .sub-history-table tbody tr:hover td { background: #f5f9fc; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+
+    <!-- ============ HEADER ============ -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="mb-1">
+                <i class="fas fa-crown text-warning"></i>
+                My Subscription
+            </h1>
+            <p class="text-muted mb-0">
+                <i class="fas fa-building"></i> {{ company.name }}
+                {% if company.business_type %}
+                    &nbsp;·&nbsp;<i class="fas fa-tag"></i> {{ company.business_type.name }}
+                {% endif %}
+            </p>
+        </div>
+    </div>
+
+    <!-- ============ CURRENT SUBSCRIPTION BANNER ============ -->
+    {% with sub=current_subscription %}
+    {% if sub %}
+        {% with state=sub.display_state %}
+        <div class="current-sub-banner state-{{ state }}">
+            <div class="csb-left">
+                <i class="fas
+                    {% if state == 'active' %}fa-check-circle
+                    {% elif state == 'lifetime' %}fa-infinity
+                    {% elif state == 'expiring' %}fa-hourglass-half
+                    {% elif state == 'expired' %}fa-times-circle
+                    {% elif state == 'pending' %}fa-clock
+                    {% elif state == 'cancelled' %}fa-ban
+                    {% else %}fa-info-circle{% endif %}"></i>
+            </div>
+            <div class="csb-body">
+                <div class="csb-title">
+                    Current plan: <strong>{{ sub.plan.display_name }}</strong>
+                </div>
+                <div class="csb-detail">
+                    {% if state == 'lifetime' %}
+                        Lifetime access — never expires
+                    {% elif state == 'expired' %}
+                        Expired on {{ sub.end_date|date:"M j, Y" }}
+                        {% if sub.days_since_expiry %}
+                            ({{ sub.days_since_expiry }} day{{ sub.days_since_expiry|pluralize }} ago)
+                        {% endif %}
+                    {% elif state == 'expiring' %}
+                        Expires in {{ sub.days_until_expiry }} day{{ sub.days_until_expiry|pluralize }}
+                        — on {{ sub.end_date|date:"M j, Y" }}
+                    {% elif state == 'active' %}
+                        Active until {{ sub.end_date|date:"M j, Y" }}
+                        ({{ sub.days_until_expiry }} day{{ sub.days_until_expiry|pluralize }} left)
+                    {% elif state == 'pending' %}
+                        {% if sub.payment_receipt %}
+                            Receipt submitted — awaiting verification
+                        {% else %}
+                            Payment pending — click Pay / Renew below to complete
+                        {% endif %}
+                    {% elif state == 'cancelled' %}
+                        Cancelled — pay to restore access
+                    {% else %}
+                        {{ sub.get_status_display }}
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        {% endwith %}
+    {% else %}
+        <div class="current-sub-banner state-inactive">
+            <div class="csb-left"><i class="fas fa-info-circle"></i></div>
+            <div class="csb-body">
+                <div class="csb-title">No active subscription</div>
+                <div class="csb-detail">Use the button below to pay for your assigned plan.</div>
+            </div>
+        </div>
+    {% endif %}
+    {% endwith %}
+
+    <!-- ============ CURRENT PLAN CARD (single, mapped) ============ -->
+    {% if current_plan %}
+    <div class="current-plan-card">
+        <div class="cpc-header">
+            <h5><i class="fas fa-star text-warning"></i> {{ current_plan.display_name }}</h5>
+            {% if current_subscription %}
+                <span class="badge bg-{% if current_subscription.status == 'active' %}success{% elif current_subscription.status == 'pending' %}warning{% elif current_subscription.status == 'expired' %}secondary{% else %}danger{% endif %}">
+                    {{ current_subscription.get_status_display }}
+                </span>
+            {% else %}
+                <span class="badge bg-secondary">No payment yet</span>
+            {% endif %}
+        </div>
+
+        <div class="cpc-body">
+            <div class="cpc-price">
+                {{ current_plan.currency }}
+                {% if current_subscription %}
+                    {{ current_subscription.effective_price|floatformat:0 }}
+                {% else %}
+                    {{ current_plan.price|floatformat:0 }}
+                {% endif %}
+            </div>
+            <div class="cpc-cycle">
+                per {{ current_plan.get_billing_cycle_display }}
+            </div>
+
+            {% if current_plan.description and current_plan.description|upper != current_plan.name|upper %}
+                <p class="cpc-desc">{{ current_plan.description }}</p>
+            {% endif %}
+
+            <div class="cpc-meta">
+                {% if current_subscription and current_subscription.start_date %}
+                    <span><i class="fas fa-calendar"></i> <strong>Started:</strong> {{ current_subscription.start_date|date:"M j, Y" }}</span>
+                {% endif %}
+                {% if current_subscription and current_subscription.end_date %}
+                    <span><i class="fas fa-hourglass-end"></i> <strong>Expires:</strong> {{ current_subscription.end_date|date:"M j, Y" }}</span>
+                {% elif current_subscription %}
+                    <span><i class="fas fa-infinity"></i> <strong>Expires:</strong> Lifetime</span>
+                {% endif %}
+                {% if current_subscription and current_subscription.payment_reference %}
+                    <span><i class="fas fa-tag"></i> <strong>Last ref:</strong> <code>{{ current_subscription.payment_reference }}</code></span>
+                {% endif %}
+            </div>
+
+            <h6 class="text-uppercase small fw-bold mt-3 mb-2">Included features</h6>
+            <ul class="cpc-features">
+                {% for f in current_plan.get_feature_list %}
+                    <li><i class="fas fa-check"></i>{{ f }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+
+        <div class="cpc-footer">
+            {% if current_subscription and current_subscription.status == 'pending' and current_subscription.payment_receipt %}
+                <span class="text-warning fw-bold align-self-center me-2">
+                    <i class="fas fa-clock"></i> Awaiting verification
+                </span>
+            {% endif %}
+            <button type="button"
+                    class="btn btn-success pay-plan-btn"
+                    data-plan-id="{{ current_plan.id }}"
+                    data-plan-name="{{ current_plan.display_name }}"
+                    data-plan-price="{{ current_plan.currency }} {% if current_subscription %}{{ current_subscription.effective_price|floatformat:0 }}{% else %}{{ current_plan.price|floatformat:0 }}{% endif %}"
+                    data-plan-amount="{% if current_subscription %}{{ current_subscription.effective_price }}{% else %}{{ current_plan.price }}{% endif %}"
+                    data-company-id="{{ company.id }}">
+                <i class="fas fa-credit-card"></i>
+                {% if current_subscription and current_subscription.status == 'active' %}
+                    Pay / Renew
+                {% else %}
+                    Pay Now
+                {% endif %}
+            </button>
+        </div>
+    </div>
+    {% else %}
+    <div class="alert alert-warning">
+        <i class="fas fa-exclamation-triangle"></i>
+        No plan is assigned to your company yet. Please contact support.
+    </div>
+    {% endif %}
+
+    <!-- ============ PAYMENT HISTORY ============ -->
+    {% if subscriptions %}
+    <div class="card border-2 border-dark mb-4">
+        <div class="card-header bg-info text-dark d-flex justify-content-between align-items-center">
+            <h6 class="mb-0"><i class="fas fa-history"></i> Payment History</h6>
+            <span class="badge bg-dark">{{ subscriptions|length }} record{{ subscriptions|length|pluralize }}</span>
+        </div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="sub-history-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>Plan</th>
+                            <th>Amount</th>
+                            <th>Method</th>
+                            <th>Reference</th>
+                            <th>Start</th>
+                            <th>End</th>
+                            <th>Status</th>
+                            <th>Receipt</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for sub in subscriptions %}
+                        <tr>
+                            <td>#{{ sub.id }}</td>
+                            <td>{{ sub.plan.display_name }}</td>
+                            <td>{{ sub.plan.currency }} {{ sub.effective_price|floatformat:0 }}</td>
+                            <td>{{ sub.payment_method|default:"-" }}</td>
+                            <td style="font-family: monospace; font-size: 12px;">
+                                {{ sub.payment_reference|default:"-" }}
+                            </td>
+                            <td>{{ sub.start_date|date:"Y-m-d" }}</td>
+                            <td>{{ sub.end_date|date:"Y-m-d"|default:"Lifetime" }}</td>
+                            <td>
+                                <span class="badge bg-{% if sub.status == 'active' %}success{% elif sub.status == 'pending' %}warning{% elif sub.status == 'expired' %}secondary{% else %}danger{% endif %}">
+                                    {{ sub.get_status_display }}
+                                </span>
+                            </td>
+                            <td>
+                                {% if sub.has_receipt %}
+                                    <a href="{{ sub.get_receipt_url }}" target="_blank" rel="noopener"
+                                       class="btn btn-outline-dark btn-sm">
+                                        <i class="fas fa-file"></i> View
+                                    </a>
+                                {% else %}
+                                    <span class="text-muted">—</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+</div>
+
+
+{# ============================================ #}
+{# PAYMENT MODAL (shared with payments.html)     #}
+{# ============================================ #}
+<div id="payModal" class="pay-modal-overlay">
+    <div class="pay-modal">
+
+        <div class="pay-modal-header">
+            <h5><i class="fas fa-money-bill-wave"></i> Complete Payment</h5>
+            <button type="button" class="pay-modal-close" id="closeModalBtn" aria-label="Close">&times;</button>
+        </div>
+
+        <div class="pay-modal-body">
+
+            <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
+                <span><strong>Plan:</strong></span>
+                <span id="modalPlanName">—</span>
+            </div>
+            <div style="display:flex;justify-content:space-between;margin-bottom:18px;">
+                <span><strong>Amount:</strong></span>
+                <span id="modalPlanPrice">—</span>
+            </div>
+
+            <!-- STEP 0: Choose payment method -->
+            <div id="stepMethod">
+                <p style="font-weight:600;margin-bottom:10px;">Choose how to pay:</p>
+
+                {% if stk_enabled %}
+                <button type="button" class="method-btn" data-method="stk">
+                    <i class="fas fa-bolt"></i>
+                    <div>
+                        <strong>M-Pesa STK Push</strong>
+                        <div class="small">Automatic M-Pesa prompt</div>
+                    </div>
+                </button>
+                {% endif %}
+
+                {% for m in manual_methods %}
+                <button type="button" class="method-btn" data-method="{{ m.id }}">
+                    <i class="fas {{ m.icon }}"></i>
+                    <div>
+                        <strong>{{ m.title }}</strong>
+                        <div class="small">Pay manually, then upload receipt</div>
+                    </div>
+                </button>
+                {% endfor %}
+
+                {% if not stk_enabled and not manual_methods %}
+                    <div class="alert alert-warning mb-0">
+                        No payment methods configured.
+                        {% if hint_payment_methods %}
+                            <br><small>{{ hint_payment_methods }}</small>
+                        {% endif %}
+                    </div>
+                {% endif %}
+            </div>
+
+            <!-- STEP 1: Enter phone (STK only) -->
+            <div id="stepPhone" style="display:none;">
+                <label for="phoneInput" style="font-weight:600;display:block;margin-bottom:6px;">
+                    Enter Phone Number To Pay
+                </label>
+                <input type="tel" id="phoneInput" class="phone-input"
+                       placeholder="07XX XXX XXX" maxlength="13" autocomplete="off">
+                <div style="text-align:center;font-size:12px;color:#666;margin-top:8px;">
+                    This number will receive M-Pesa prompt
+                </div>
+                <div id="phoneError"
+                     style="color:#dc3545;font-size:13px;margin-top:8px;display:none;"></div>
+            </div>
+
+            <!-- STEP 2: Waiting for PIN -->
+            <div id="stepWaiting" style="display:none;">
+                <div class="pay-status-box">
+                    <div class="pay-spinner"></div>
+                    <h5>Waiting For Payments</h5>
+                    <p style="margin-bottom:6px;">
+                        M-Pesa prompt sent to <strong id="modalPhoneEcho">—</strong>.
+                    </p>
+                    <p style="font-size:12px;color:#666;margin:0;">
+                        Enter your M-Pesa PIN to complete.
+                    </p>
+                    <p style="font-size:12px;color:#666;margin-top:8px;" id="pollingStatus"></p>
+
+                    {% if debug %}
+                    <div class="dev-confirm-wrap">
+                        <button type="button" class="dev-confirm-btn" id="devConfirmBtn">
+                            <i class="fas fa-flask"></i> Dev: Mark as Paid
+                        </button>
+                        <div class="dev-confirm-note">
+                            Debug mode only — simulates a successful M-Pesa callback.
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- STEP 3: Manual payment -->
+            <div id="stepManual" style="display:none;">
+                <div style="text-align:center;margin-bottom:14px;">
+                    <i class="fas fa-info-circle" style="font-size:2.2rem;color:#87CEEB;"></i>
+                    <h5 style="margin-top:8px;" id="manualTitle">Pay Manually</h5>
+                </div>
+
+                <div class="manual-detail-list" id="manualDetails"></div>
+
+                <div class="manual-summary">
+                    <div><strong>Amount:</strong> <span id="manualAmount">—</span></div>
+                    <div style="margin-top:4px;">
+                        <strong>Reference:</strong>
+                        <span class="ref-code" id="manualReference">—</span>
+                    </div>
+                    <div style="margin-top:8px;" id="manualInstructions"></div>
+                </div>
+
+                <div class="receipt-upload-box">
+                    <label for="receiptInput">
+                        <i class="fas fa-receipt"></i>
+                        Upload payment receipt <span style="color:#dc3545;">*</span>
+                    </label>
+                    <input type="file" id="receiptInput" accept="image/*,.pdf">
+                    <div style="font-size:11px;color:#666;margin-top:4px;">
+                        Screenshot of the M-Pesa confirmation SMS, or the bank slip.
+                        JPG, PNG, or PDF — max 5 MB.
+                    </div>
+
+                    <div class="receipt-preview" id="receiptPreview">
+                        <img id="receiptPreviewImg" alt="Receipt preview">
+                        <div class="filename" id="receiptFilename"></div>
+                    </div>
+                </div>
+
+                <div class="receipt-upload-box">
+                    <label for="receiptMessage">
+                        <i class="fas fa-comment-alt"></i>
+                        Paste the confirmation message (optional)
+                    </label>
+                    <textarea id="receiptMessage" rows="3"
+                              placeholder="e.g. QK12ABC3DE Confirmed. Ksh1,000.00 sent to RONOSYSTEMS on 6/10/26 at 2:15 PM."></textarea>
+                </div>
+
+                <div id="receiptError"
+                     style="color:#dc3545;font-size:13px;margin-top:8px;display:none;"></div>
+
+                <p style="font-size:12px;color:#666;margin-top:12px;">
+                    Your payment will be verified by our team as soon as we receive your receipt.
+                </p>
+            </div>
+
+            <!-- STEP 4: Result -->
+            <div id="stepResult" style="display:none;">
+                <div id="resultBox"></div>
+            </div>
+        </div>
+
+        <div class="pay-modal-footer">
+            <button type="button" class="btn btn-secondary" id="cancelModalBtn">Cancel</button>
+            <button type="button" class="pay-submit-btn" id="submitPayBtn" style="display:none;">
+                <i class="fas fa-paper-plane"></i> Send STK Push
+            </button>
+            <button type="button" class="pay-submit-btn" id="manualDoneBtn"
+                    style="display:none;background:#036a77;">
+                <i class="fas fa-check"></i> Submit for Verification
+            </button>
+        </div>
+    </div>
+</div>
+
+{{ manual_methods|json_script:"manualData" }}
+
+
+<script>
+(function () {
+    function getCookie(name) {
+        const match = document.cookie.match(
+            '(^|;)\\s*' + name.replace(/([.*+?^${}()|[\]\\])/g, '\\$1') + '\\s*=\\s*([^;]+)'
+        );
+        return match ? decodeURIComponent(match.pop()) : '';
+    }
+    const CSRF = getCookie('csrftoken');
+
+    const MANUAL_METHODS = JSON.parse(
+        document.getElementById('manualData').textContent || '[]'
+    );
+    const MANUAL_INSTRUCTIONS = "{{ manual_instructions|escapejs }}";
+
+    const modalEl     = document.getElementById('payModal');
+    const closeBtn    = document.getElementById('closeModalBtn');
+    const cancelBtn   = document.getElementById('cancelModalBtn');
+    const stepMethod  = document.getElementById('stepMethod');
+    const stepPhone   = document.getElementById('stepPhone');
+    const stepWaiting = document.getElementById('stepWaiting');
+    const stepManual  = document.getElementById('stepManual');
+    const stepResult  = document.getElementById('stepResult');
+    const phoneInput   = document.getElementById('phoneInput');
+    const phoneError   = document.getElementById('phoneError');
+    const phoneEcho    = document.getElementById('modalPhoneEcho');
+    const pollingStatus= document.getElementById('pollingStatus');
+    const resultBox    = document.getElementById('resultBox');
+    const modalPlanName  = document.getElementById('modalPlanName');
+    const modalPlanPrice = document.getElementById('modalPlanPrice');
+    const submitPayBtn   = document.getElementById('submitPayBtn');
+    const manualDoneBtn  = document.getElementById('manualDoneBtn');
+    const manualTitle        = document.getElementById('manualTitle');
+    const manualDetails      = document.getElementById('manualDetails');
+    const manualAmount       = document.getElementById('manualAmount');
+    const manualReference    = document.getElementById('manualReference');
+    const manualInstructions = document.getElementById('manualInstructions');
+    const receiptInput      = document.getElementById('receiptInput');
+    const receiptMessage    = document.getElementById('receiptMessage');
+    const receiptPreview    = document.getElementById('receiptPreview');
+    const receiptPreviewImg = document.getElementById('receiptPreviewImg');
+    const receiptFilename   = document.getElementById('receiptFilename');
+    const receiptError      = document.getElementById('receiptError');
+    const devConfirmBtn  = document.getElementById('devConfirmBtn');
+
+    let current = { companyId: null, planId: null, reference: null, pollTimer: null, method: null };
+
+    function openModal() { modalEl.classList.add('open'); document.body.style.overflow = 'hidden'; }
+    function closeModal() {
+        modalEl.classList.remove('open'); document.body.style.overflow = '';
+        if (current.pollTimer) { clearInterval(current.pollTimer); current.pollTimer = null; }
+    }
+    closeBtn.addEventListener('click', closeModal);
+    cancelBtn.addEventListener('click', closeModal);
+    modalEl.addEventListener('click', (e) => { if (e.target === modalEl) closeModal(); });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && modalEl.classList.contains('open')) closeModal();
+    });
+
+    function resetModal() {
+        stepMethod.style.display  = 'block';
+        stepPhone.style.display   = 'none';
+        stepWaiting.style.display = 'none';
+        stepManual.style.display  = 'none';
+        stepResult.style.display  = 'none';
+        submitPayBtn.style.display   = 'none'; submitPayBtn.disabled = false;
+        submitPayBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Send STK Push';
+        manualDoneBtn.style.display = 'none'; manualDoneBtn.disabled = false;
+        manualDoneBtn.innerHTML = '<i class="fas fa-check"></i> Submit for Verification';
+        phoneError.style.display = 'none'; phoneError.textContent = '';
+        phoneInput.value = ''; pollingStatus.textContent = '';
+        manualDetails.innerHTML = ''; manualInstructions.innerHTML = '';
+        if (receiptInput) receiptInput.value = '';
+        if (receiptMessage) receiptMessage.value = '';
+        if (receiptPreview) receiptPreview.style.display = 'none';
+        if (receiptPreviewImg) receiptPreviewImg.removeAttribute('src');
+        if (receiptFilename) receiptFilename.textContent = '';
+        if (receiptError) { receiptError.style.display = 'none'; receiptError.textContent = ''; }
+        if (devConfirmBtn) {
+            devConfirmBtn.disabled = false;
+            devConfirmBtn.innerHTML = '<i class="fas fa-flask"></i> Dev: Mark as Paid';
+        }
+    }
+
+    document.querySelectorAll('.pay-plan-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            current.companyId = btn.dataset.companyId;
+            current.planId    = btn.dataset.planId;
+            current.reference = null;
+            current.method    = null;
+            modalPlanName.textContent  = btn.dataset.planName;
+            modalPlanPrice.textContent = btn.dataset.planPrice;
+            resetModal(); openModal();
+        });
+    });
+
+    document.querySelectorAll('.method-btn').forEach(mb => {
+        mb.addEventListener('click', () => {
+            const method = mb.dataset.method;
+            current.method = method;
+            stepMethod.style.display = 'none';
+            if (method === 'stk') {
+                stepPhone.style.display = 'block';
+                submitPayBtn.style.display = 'inline-block';
+                manualDoneBtn.style.display = 'none';
+                setTimeout(() => phoneInput.focus(), 150);
+                return;
+            }
+            const cfg = MANUAL_METHODS.find(m => m.id === method);
+            if (!cfg) { stepMethod.style.display = 'block'; return; }
+            manualTitle.textContent  = cfg.title;
+            manualAmount.textContent = modalPlanPrice.textContent;
+            const ref = `C${current.companyId}-P${current.planId}-${Date.now().toString().slice(-6)}`;
+            current.reference = ref;
+            manualReference.textContent = ref;
+            manualDetails.innerHTML = cfg.lines
+                .filter(([, v]) => v)
+                .map(([label, val]) => `
+                    <div class="row-line">
+                        <span class="lbl">${escapeHtml(label)}</span>
+                        <span class="val">
+                            ${escapeHtml(val)}
+                            <button type="button" class="copy-btn" data-copy="${escapeHtml(val)}" title="Copy">
+                                <i class="fas fa-copy"></i>
+                            </button>
+                        </span>
+                    </div>
+                `).join('');
+            manualInstructions.innerHTML = MANUAL_INSTRUCTIONS ? escapeHtml(MANUAL_INSTRUCTIONS) : '';
+            manualDetails.querySelectorAll('.copy-btn').forEach(cb => {
+                cb.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    navigator.clipboard.writeText(cb.dataset.copy).then(() => {
+                        cb.innerHTML = '<i class="fas fa-check"></i>';
+                        setTimeout(() => cb.innerHTML = '<i class="fas fa-copy"></i>', 1500);
+                    });
+                });
+            });
+            stepManual.style.display    = 'block';
+            submitPayBtn.style.display  = 'none';
+            manualDoneBtn.style.display = 'inline-block';
+        });
+    });
+
+    if (receiptInput) {
+        receiptInput.addEventListener('change', () => {
+            if (receiptError) receiptError.style.display = 'none';
+            const file = receiptInput.files[0];
+            if (!file) { receiptPreview.style.display = 'none'; return; }
+            receiptFilename.textContent = file.name + ' · ' + (file.size / 1024).toFixed(0) + ' KB';
+            if (file.type.startsWith('image/')) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    receiptPreviewImg.src = e.target.result;
+                    receiptPreviewImg.style.display = 'block';
+                    receiptPreview.style.display = 'block';
+                };
+                reader.readAsDataURL(file);
+            } else {
+                receiptPreviewImg.style.display = 'none';
+                receiptPreview.style.display = 'block';
+            }
+        });
+    }
+
+    function normalizePhone(raw) {
+        let p = (raw || '').replace(/[\s\-\(\)\+]/g, '');
+        if (p.startsWith('254')) return p;
+        if (p.startsWith('0'))   return '254' + p.slice(1);
+        if (/^[17]\d{8}$/.test(p)) return '254' + p;
+        return null;
+    }
+    phoneInput.addEventListener('input', () => { phoneError.style.display = 'none'; });
+    phoneInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); submitPayBtn.click(); }
+    });
+
+    async function fetchJSON(url, options) {
+        const resp = await fetch(url, options);
+        const raw  = await resp.text();
+        let data = null, parseError = null;
+        try { data = raw ? JSON.parse(raw) : null; } catch (e) { parseError = e; }
+        if (parseError) {
+            console.error('Non-JSON response from', url, '\nStatus:', resp.status, '\nBody:', raw.slice(0, 500));
+            const err = new Error(`Server returned HTTP ${resp.status} (not JSON).`);
+            err.httpStatus = resp.status; err.rawBody = raw;
+            throw err;
+        }
+        return { resp, data };
+    }
+
+    submitPayBtn.addEventListener('click', async () => {
+        const phone = normalizePhone(phoneInput.value);
+        if (!phone) {
+            phoneError.textContent = 'Enter a valid Safaricom number (e.g. 0712345678).';
+            phoneError.style.display = 'block'; return;
+        }
+        phoneEcho.textContent = '+' + phone;
+        submitPayBtn.disabled = true;
+        submitPayBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+        try {
+            const { resp, data } = await fetchJSON(`/companies/${current.companyId}/payments/initiate/`, {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'X-CSRFToken': CSRF, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({ plan_id: current.planId, phone: phone }),
+            });
+            if (!resp.ok || !data || !data.success) {
+                showError((data && data.error) || `Failed to send STK Push (HTTP ${resp.status}).`);
+                return;
+            }
+            current.reference = data.reference;
+            stepPhone.style.display   = 'none';
+            stepWaiting.style.display = 'block';
+            submitPayBtn.style.display = 'none';
+            startPolling();
+        } catch (err) {
+            let msg = err.message || 'Unknown error.';
+            if (err.rawBody) {
+                const bodyLower = err.rawBody.toLowerCase();
+                if (bodyLower.includes('csrf')) msg = 'Security check failed. Refresh and try again.';
+                else if (bodyLower.includes('<!doctype html') && bodyLower.includes('login')) msg = 'Session expired. Log in again.';
+                else if (err.httpStatus === 404) msg = 'Payment endpoint not found.';
+                else if (err.httpStatus === 500) msg = 'Server error. Check console.';
+            }
+            showError(msg);
+        }
+    });
+
+    if (manualDoneBtn) {
+        manualDoneBtn.addEventListener('click', async () => {
+            if (!current.companyId || !current.reference) { alert('No reference to record.'); return; }
+            const file = receiptInput && receiptInput.files[0];
+            if (!file) {
+                receiptError.textContent = 'Please upload a payment receipt.';
+                receiptError.style.display = 'block'; return;
+            }
+            manualDoneBtn.disabled = true;
+            manualDoneBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Submitting...';
+            const fd = new FormData();
+            fd.append('plan_id',         current.planId);
+            fd.append('reference',       current.reference);
+            fd.append('method',          current.method || 'manual');
+            fd.append('payment_message', (receiptMessage && receiptMessage.value) || '');
+            fd.append('receipt',         file);
+            try {
+                const resp = await fetch(`/companies/${current.companyId}/payments/manual/`, {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'X-CSRFToken': CSRF, 'Accept': 'application/json' },
+                    body: fd,
+                });
+                const raw = await resp.text();
+                let data = null; try { data = raw ? JSON.parse(raw) : null; } catch (e) {}
+                if (!resp.ok || !data || !data.success) {
+                    throw new Error((data && data.error) || `Submission failed (HTTP ${resp.status}).`);
+                }
+                stepManual.style.display    = 'none';
+                stepResult.style.display    = 'block';
+                submitPayBtn.style.display  = 'none';
+                manualDoneBtn.style.display = 'none';
+                resultBox.innerHTML = `
+                    <div style="text-align:center;">
+                        <i class="fas fa-clock" style="font-size:3rem;color:#856404;"></i>
+                        <h5 style="margin-top:12px;">Awaiting Verification</h5>
+                        <p>Receipt submitted. Reference <strong>${escapeHtml(current.reference)}</strong>.</p>
+                        <p style="font-size:12px;color:#666;">The site owner will verify your payment shortly.</p>
+                        <a href="{% url 'companies:my-subscription' %}" class="btn btn-primary" style="margin-top:8px;">
+                            Continue
+                        </a>
+                    </div>`;
+            } catch (err) {
+                receiptError.textContent = err.message;
+                receiptError.style.display = 'block';
+                manualDoneBtn.disabled = false;
+                manualDoneBtn.innerHTML = '<i class="fas fa-check"></i> Submit for Verification';
+            }
+        });
+    }
+
+    function startPolling() {
+        let attempts = 0;
+        const MAX = 40;
+        pollingStatus.textContent = 'Checking payment status...';
+        current.pollTimer = setInterval(async () => {
+            attempts++;
+            try {
+                const { data } = await fetchJSON(
+                    `/companies/${current.companyId}/payments/status/?ref=${encodeURIComponent(current.reference)}`,
+                    { method: 'GET', credentials: 'same-origin', headers: { 'Accept': 'application/json' } }
+                );
+                if (!data) return;
+                if (data.status === 'success') {
+                    clearInterval(current.pollTimer); showSuccess(data);
+                } else if (data.status === 'failed' || data.status === 'cancelled') {
+                    clearInterval(current.pollTimer);
+                    showError(data.message || 'Payment was not completed.');
+                } else {
+                    pollingStatus.textContent = `Still waiting... (${attempts}/${MAX})`;
+                }
+                if (attempts >= MAX) {
+                    clearInterval(current.pollTimer);
+                    showError('Timed out waiting for payment confirmation.');
+                }
+            } catch (err) { console.warn('Polling error:', err.message); }
+        }, 3000);
+    }
+
+    if (devConfirmBtn) {
+        devConfirmBtn.addEventListener('click', async () => {
+            if (!current.companyId || !current.reference) { alert('No pending payment to confirm.'); return; }
+            devConfirmBtn.disabled = true;
+            devConfirmBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Confirming...';
+            try {
+                const { resp, data } = await fetchJSON(
+                    `/companies/${current.companyId}/payments/dev-confirm/?ref=${encodeURIComponent(current.reference)}`,
+                    { method: 'POST', credentials: 'same-origin',
+                      headers: { 'X-CSRFToken': CSRF, 'Accept': 'application/json' } }
+                );
+                if (!resp.ok || !data || !data.success) {
+                    alert((data && data.error) || 'Dev confirm failed.');
+                    devConfirmBtn.disabled = false;
+                    devConfirmBtn.innerHTML = '<i class="fas fa-flask"></i> Dev: Mark as Paid';
+                    return;
+                }
+                pollingStatus.textContent = 'Marked as paid — confirming…';
+            } catch (err) {
+                alert('Dev confirm error: ' + err.message);
+                devConfirmBtn.disabled = false;
+                devConfirmBtn.innerHTML = '<i class="fas fa-flask"></i> Dev: Mark as Paid';
+            }
+        });
+    }
+
+    function showSuccess(data) {
+        stepWaiting.style.display = 'none';
+        stepResult.style.display  = 'block';
+        submitPayBtn.style.display = 'none';
+        resultBox.innerHTML = `
+            <div style="text-align:center;">
+                <i class="fas fa-check-circle" style="font-size:3rem;color:#28a745;"></i>
+                <h4 style="margin-top:12px;">Payment Successful</h4>
+                <p>Your subscription has been renewed.</p>
+                <p style="font-size:12px;color:#666;">Ref: ${escapeHtml(data.reference || '')}</p>
+                <a href="{% url 'companies:my-subscription' %}" class="btn btn-primary" style="margin-top:8px;">
+                    Continue
+                </a>
+            </div>`;
+    }
+
+    function showError(message, detail) {
+        stepWaiting.style.display = 'none';
+        stepResult.style.display  = 'block';
+        submitPayBtn.style.display = 'inline-block';
+        submitPayBtn.disabled = false;
+        submitPayBtn.innerHTML = '<i class="fas fa-paper-plane"></i> Retry';
+        const detailHtml = detail ? `<div class="pay-error-detail">${escapeHtml(detail)}</div>` : '';
+        resultBox.innerHTML = `
+            <div style="text-align:center;">
+                <i class="fas fa-times-circle" style="font-size:3rem;color:#dc3545;"></i>
+                <h5 style="margin-top:12px;">Payment Failed</h5>
+                <p style="color:#666;">${escapeHtml(message)}</p>
+                ${detailHtml}
+            </div>`;
+    }
+
+    function escapeHtml(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+})();
+</script>
+{% endblock %}

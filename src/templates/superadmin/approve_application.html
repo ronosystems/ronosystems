@@ -61,13 +61,44 @@
         padding: 12px;
         margin-bottom: 20px;
     }
+
+    /* Custom price box */
+    .custom-price-box {
+        border: 2px dashed #000;
+        border-radius: 4px;
+        background: #fff3cd;
+        padding: 10px 12px;
+        margin-top: 6px;
+    }
+    .custom-price-box label {
+        color: #856404;
+        font-weight: 700;
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        margin-bottom: 4px;
+        display: block;
+    }
+    .custom-price-box .input-group-text {
+        background: #ffffff;
+        border: 2px solid #000;
+        border-right: none;
+        color: #000;
+        font-weight: 700;
+    }
+    .custom-price-box .form-control { border-left: none; }
+    .custom-price-box .help-text {
+        color: #856404;
+        font-size: 11px;
+        margin-top: 4px;
+    }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="row">
     <div class="col-lg-10 mx-auto">
-        
+
         <!-- Application Summary -->
         <div class="application-summary">
             <h5 class="mb-2"><i class="fas fa-file-signature"></i> Application Summary</h5>
@@ -178,7 +209,7 @@
 
                     <!-- SUBSCRIPTION -->
                     <div class="form-section-title">
-                        <i class="fas fa-crown"></i> Subscription & Plan
+                        <i class="fas fa-crown"></i> Subscription &amp; Plan
                     </div>
 
                     <div class="row">
@@ -207,6 +238,26 @@
                                 {% endfor %}
                             </select>
                             <div class="plan-preview" id="planPreview"></div>
+
+                            {# ============ NEW: CUSTOM PRICE FOR THIS COMPANY ============ #}
+                            <div class="custom-price-box">
+                                <label for="customPrice">
+                                    <i class="fas fa-tags"></i> Custom Price for This Company
+                                </label>
+                                <div class="input-group">
+                                    <span class="input-group-text" id="priceCurrency">KES</span>
+                                    <input type="number"
+                                           class="form-control"
+                                           name="custom_price"
+                                           id="customPrice"
+                                           step="0.01"
+                                           min="0"
+                                           placeholder="Leave blank to use plan default">
+                                </div>
+                                <div class="help-text" id="customPriceHint">
+                                    Optional. Overrides the plan's default price for this company only.
+                                </div>
+                            </div>
                         </div>
 
                         <div class="col-md-6 mb-3">
@@ -228,7 +279,7 @@
 
                     <div class="d-flex gap-2 mt-4">
                         <button type="submit" class="btn btn-primary">
-                            <i class="fas fa-check-circle"></i> Approve & Create Company
+                            <i class="fas fa-check-circle"></i> Approve &amp; Create Company
                         </button>
                         <a href="{% url 'companies:company-application-list' %}" class="btn btn-secondary">Cancel</a>
                     </div>
@@ -240,9 +291,11 @@
 
 <script>
 (function () {
-    const planSelect = document.getElementById('planSelect');
-    const preview = document.getElementById('planPreview');
-    const subStart = document.getElementById('subStart');
+    const planSelect  = document.getElementById('planSelect');
+    const preview     = document.getElementById('planPreview');
+    const subStart    = document.getElementById('subStart');
+    const currencyEl  = document.getElementById('priceCurrency');
+    const priceHint   = document.getElementById('customPriceHint');
 
     if (subStart && !subStart.value) {
         const now = new Date();
@@ -282,6 +335,12 @@
             html += `<ul class="feat-list">${feats.map(f => `<li><i class="fas fa-check"></i>${f}</li>`).join('')}</ul>`;
         }
         preview.innerHTML = html;
+
+        // Update custom-price currency + hint
+        if (currencyEl) currencyEl.textContent = currency || 'KES';
+        if (priceHint) {
+            priceHint.textContent = `Optional. Leave blank to use the plan's default (${currency || 'KES'} ${price}).`;
+        }
     }
 
     planSelect.addEventListener('change', renderPreview);
