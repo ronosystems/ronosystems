@@ -2501,6 +2501,7 @@ def bulk_import_products(request):
                     purchase_price = row[4] if len(row) > 4 and row[4] else 0
                     selling_price = row[5] if len(row) > 5 and row[5] else 0
                     best_price = row[6] if len(row) > 6 and row[6] else 0
+                    barcode = str(row[7]).strip() if len(row) > 7 and row[7] else None
 
                     ram = ""
                     storage = ""
@@ -2537,7 +2538,7 @@ def bulk_import_products(request):
 
                             Smartphone.objects.create(
                                 company=company, category=cat_obj, name=name,
-                                brand=brand, model=model,
+                                brand=brand, model=model, barcode=barcode,
                                 purchase_price=Decimal(str(purchase_price)),
                                 selling_price=Decimal(str(selling_price)),
                                 best_price=Decimal(str(best_price)),
@@ -2560,7 +2561,7 @@ def bulk_import_products(request):
 
                             FeaturePhone.objects.create(
                                 company=company, category=cat_obj, name=name,
-                                brand=brand, model=model,
+                                brand=brand, model=model, barcode=barcode,
                                 purchase_price=Decimal(str(purchase_price)),
                                 selling_price=Decimal(str(selling_price)),
                                 best_price=Decimal(str(best_price)),
@@ -2584,7 +2585,7 @@ def bulk_import_products(request):
 
                             Electronic.objects.create(
                                 company=company, category=cat_obj, name=name,
-                                brand=brand, model_number=model,
+                                brand=brand, model_number=model, barcode=barcode,
                                 purchase_price=Decimal(str(purchase_price)),
                                 selling_price=Decimal(str(selling_price)),
                                 best_price=Decimal(str(best_price)),
@@ -2607,7 +2608,7 @@ def bulk_import_products(request):
 
                             Accessory.objects.create(
                                 company=company, category=cat_obj, name=name,
-                                brand=brand, model=model,
+                                brand=brand, model=model, barcode=barcode,
                                 accessory_type='phone accessory',
                                 purchase_price=Decimal(str(purchase_price)),
                                 selling_price=Decimal(str(selling_price)),
@@ -2643,12 +2644,16 @@ def bulk_import_products(request):
 
 @login_required
 def download_product_template(request):
-    """Generates a real .xlsx template for bulk importing products."""
+    """Generates a real .xlsx template for bulk importing products (with Barcode)."""
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Products Template"
 
-    headers = ['Category', 'Brand', 'Model', 'Specs', 'Purchase Price', 'Selling Price', 'Best Price']
+    headers = [
+        'Category', 'Brand', 'Model', 'Specs',
+        'Purchase Price', 'Selling Price', 'Best Price',
+        'Barcode',
+    ]
     ws.append(headers)
 
     for col_num, header in enumerate(headers, 1):
@@ -2656,10 +2661,10 @@ def download_product_template(request):
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill(start_color="4F81BD", end_color="4F81BD", fill_type="solid")
 
-    ws.append(['smartphone', 'Apple', 'iPhone 13', '8GB 256GB', 50000, 65000, 60000])
-    ws.append(['feature_phone', 'Nokia', '105', '4MB 4MB', 1500, 2000, 1800])
-    ws.append(['electronics', 'HP', '15-dw', '16GB 512GB i7', 45000, 55000, 50000])
-    ws.append(['accessory', 'Oraimo', 'Type-C', 'Black Braided', 500, 1000, 800])
+    ws.append(['smartphone',   'Apple',  'iPhone 13', '8GB 256GB',   50000, 65000, 60000, '6901234567890'])
+    ws.append(['feature_phone','Nokia',  '105',       '4MB 4MB',      1500,  2000,  1800, '6901234567891'])
+    ws.append(['electronics',  'HP',     '15-dw',     '16GB 512GB i7',45000, 55000, 50000, '6901234567892'])
+    ws.append(['accessory',    'Oraimo', 'Type-C',    'Black Braided', 500,  1000,   800, '6901234567893'])
 
     for col in ws.columns:
         max_length = 0
@@ -2677,6 +2682,131 @@ def download_product_template(request):
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     )
     response['Content-Disposition'] = 'attachment; filename="products_template.xlsx"'
+    wb.save(response)
+    return response
+
+
+@login_required
+def product_export_excel(request):
+    """Export the product list to a true Excel (.xlsx) file
+    matching the download_product_template format."""
+    company, is_viewing_company = get_active_company(request)
+    if not company:
+        messages.error(request, 'No company assigned.')
+        return redirect('/dashboard/')
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Products Template"   # match template sheet name
+
+    # Headers — exact same order as download_product_template
+    headers = [
+        'Category', 'Brand', 'Model', 'Specs',
+        'Purchase Price', 'Selling Price', 'Best Price',
+        'Barcode',
+    ]
+    ws.append(headers)
+
+    # Style header row (white bold on blue, same as template)
+    for col_num, header in enumerate(headers, 1):
+        cell = ws.cell(row=1, column=col_num)
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill(start_color="4F81BD", end_color="4F81BD", fill_type="solid")
+
+    def _num(val):
+        try:
+            return float(val) if val is not None else 0
+        except Exception:
+            return 0
+
+    # --- Smartphones ---
+    smartphones = Smartphone.objects.filter(company=company)
+    if not is_viewing_company:
+        smartphones = filter_by_user_access(smartphones, request.user, 'product')
+    for item in smartphones:
+        specs = f"{item.ram or ''} {item.storage_capacity or ''}".strip()
+        ws.append([
+            'smartphone',
+            item.brand or '',
+            item.model or '',
+            specs,
+            _num(item.purchase_price),
+            _num(item.selling_price),
+            _num(item.best_price) if item.best_price else 0,
+            item.barcode or '',
+        ])
+
+    # --- Feature Phones ---
+    featurephones = FeaturePhone.objects.filter(company=company)
+    if not is_viewing_company:
+        featurephones = filter_by_user_access(featurephones, request.user, 'product')
+    for item in featurephones:
+        specs = f"{item.ram or ''} {item.storage_capacity or ''}".strip()
+        ws.append([
+            'feature_phone',
+            item.brand or '',
+            item.model or '',
+            specs,
+            _num(item.purchase_price),
+            _num(item.selling_price),
+            _num(item.best_price) if item.best_price else 0,
+            item.barcode or '',
+        ])
+
+    # --- Electronics ---
+    electronics = Electronic.objects.filter(company=company)
+    if not is_viewing_company:
+        electronics = filter_by_user_access(electronics, request.user, 'product')
+    for item in electronics:
+        # Template expects "RAM STORAGE PROCESSOR" in Specs
+        specs = f"{item.ram or ''} {item.storage or ''} {item.processor or ''}".strip()
+        ws.append([
+            'electronics',
+            item.brand or '',
+            item.model_number or '',
+            specs,
+            _num(item.purchase_price),
+            _num(item.selling_price),
+            _num(item.best_price) if item.best_price else 0,
+            item.barcode or '',
+        ])
+
+    # --- Accessories ---
+    accessories = Accessory.objects.filter(company=company)
+    if not is_viewing_company:
+        accessories = filter_by_user_access(accessories, request.user, 'product')
+    for item in accessories:
+        # Template example puts colour/description in Specs for accessories
+        specs = item.compatible_phone_models or item.accessory_type or ''
+        ws.append([
+            'accessory',
+            item.brand or '',
+            item.model or '',
+            specs,
+            _num(item.purchase_price),
+            _num(item.selling_price),
+            _num(item.best_price) if item.best_price else 0,
+            item.barcode or '',
+        ])
+
+    # Auto-adjust column widths
+    for col in ws.columns:
+        max_length = 0
+        column = col[0].column_letter
+        for cell in col:
+            try:
+                if len(str(cell.value)) > max_length:
+                    max_length = len(str(cell.value))
+            except Exception:
+                pass
+        ws.column_dimensions[column].width = max_length + 2
+
+    response = HttpResponse(
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    response['Content-Disposition'] = (
+        f'attachment; filename="Products_Export_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx"'
+    )
     wb.save(response)
     return response
 
@@ -4306,127 +4436,6 @@ def accessory_list(request):
         'page_subtitle': 'Manage your accessories',
     }
     return render(request, 'epa_shop/accessory_list.html', context)
-
-
-
-# ============================================
-# EXCELL LIST
-# ============================================
-
-
-@login_required
-def product_export_excel(request):
-    """Export the product list to a true Excel (.xlsx) file."""
-    company, is_viewing_company = get_active_company(request)
-    if not company:
-        messages.error(request, 'No company assigned.')
-        return redirect('/dashboard/')
-
-    # Create an in-memory workbook
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Products"
-
-    # Check if user is allowed to see buying price
-    can_see_buying = (
-        is_viewing_company or
-        request.user.is_company_admin or
-        request.user.is_super_admin or
-        request.user.role == 'stock_controller'
-    )
-
-    # Define Headers (Buying Price added)
-    headers = [
-        'SKU', 'Name', 'Category', 'Brand', 'Model', 'Specs', 
-        'Quantity', 'Buying Price', 'Selling Price', 'Best Price', 'Status'
-    ]
-    ws.append(headers)
-
-    # Style the header row (Bold, Light Blue Background)
-    header_font = Font(bold=True)
-    header_fill = PatternFill(start_color="87CEEB", end_color="87CEEB", fill_type="solid")
-    for cell in ws[1]:
-        cell.font = header_font
-        cell.fill = header_fill
-
-    # Helper to get purchase price safely
-    def get_buying_price(item):
-        if not can_see_buying:
-            return "N/A"
-        return float(item.purchase_price) if item.purchase_price else 0
-
-    # --- Fetch Electronics ---
-    electronics = Electronic.objects.filter(company=company)
-    if not is_viewing_company:
-        electronics = filter_by_user_access(electronics, request.user, 'product')
-    for item in electronics:
-        ws.append([
-            item.product_code, item.name, 'Electronic', item.brand, item.model_number,
-            f"{item.ram} {item.storage}".strip(), item.total_quantity_in_stock,
-            get_buying_price(item),  # <--- Added here
-            float(item.selling_price), float(item.best_price) if item.best_price else 0, 
-            'Active' if item.is_active else 'Inactive'
-        ])
-
-    # --- Fetch Smartphones ---
-    smartphones = Smartphone.objects.filter(company=company)
-    if not is_viewing_company:
-        smartphones = filter_by_user_access(smartphones, request.user, 'product')
-    for item in smartphones:
-        ws.append([
-            item.product_code, item.name, 'Smartphone', item.brand, item.model,
-            f"{item.ram} {item.storage_capacity}".strip(), item.total_quantity_in_stock,
-            get_buying_price(item),
-            float(item.selling_price), float(item.best_price) if item.best_price else 0,
-            'Active' if item.is_active else 'Inactive'
-        ])
-
-    # --- Fetch Feature Phones ---
-    featurephones = FeaturePhone.objects.filter(company=company)
-    if not is_viewing_company:
-        featurephones = filter_by_user_access(featurephones, request.user, 'product')
-    for item in featurephones:
-        ws.append([
-            item.product_code, item.name, 'Feature Phone', item.brand, item.model,
-            f"{item.ram} {item.storage_capacity}".strip(), item.total_quantity_in_stock,
-            get_buying_price(item),
-            float(item.selling_price), float(item.best_price) if item.best_price else 0,
-            'Active' if item.is_active else 'Inactive'
-        ])
-
-    # --- Fetch Accessories ---
-    accessories = Accessory.objects.filter(company=company)
-    if not is_viewing_company:
-        accessories = filter_by_user_access(accessories, request.user, 'product')
-    for item in accessories:
-        ws.append([
-            item.product_code, item.name, 'Accessory', item.brand, item.model,
-            item.accessory_type, item.total_quantity_in_stock,
-            get_buying_price(item),  # <--- Added here
-            float(item.selling_price), float(item.best_price) if item.best_price else 0, 
-            'Active' if item.is_active else 'Inactive'
-        ])
-
-    # Auto-adjust column widths for a clean look
-    for col in ws.columns:
-        max_length = 0
-        column = col[0].column_letter
-        for cell in col:
-            try:
-                if len(str(cell.value)) > max_length:
-                    max_length = len(str(cell.value))
-            except:
-                pass
-        ws.column_dimensions[column].width = max_length + 2
-
-    # Setup response headers
-    response = HttpResponse(
-        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    )
-    response['Content-Disposition'] = f'attachment; filename="Products_Export_{timezone.now().strftime("%Y%m%d_%H%M")}.xlsx"'
-    
-    wb.save(response)
-    return response
 
 
 # ============================================

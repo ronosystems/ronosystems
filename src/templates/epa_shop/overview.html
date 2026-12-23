@@ -213,7 +213,7 @@
     .finance-card .finance-sub { font-size: 0.65rem; color: #555; font-weight: 600; }
 
     /* ============================================
-       TABLES
+       TABLES — base
     ============================================ */
     .table-excel { border-collapse: collapse; width: 100%; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
     .table-excel th, .table-excel td { border: 1px solid #000000 !important; padding: 8px 12px; vertical-align: middle; }
@@ -231,13 +231,85 @@
     .badge-low-stock { background: #fff3cd; color: #856404; padding: 5px 12px; border-radius: 50px; font-size: 11px; border: 1px solid #000000; font-weight: 600; }
     .badge { padding: 4px 10px; border-radius: 50px; font-size: 11px; font-weight: 600; border: 1px solid #000000; }
 
-    .sales-stock-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-
     /* ============================================
-       STOCK MOVEMENT TABLE BADGES & QTY
+       RECENT SALES + STOCK MOVEMENTS — UNIFIED STYLE
+       (identical row heights, font sizes, column rhythm)
     ============================================ */
+    .sales-stock-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+        align-items: stretch;
+        margin-bottom: 24px;
+    }
+    .sales-stock-row .card {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+    }
+    .sales-stock-row .card-body {
+        flex: 1;
+        overflow: hidden;
+        padding: 0;
+    }
+    .sales-stock-row .table-responsive {
+        height: 100%;
+        max-height: 460px;
+        overflow-y: auto;
+    }
+    .sales-stock-row .table-excel {
+        table-layout: fixed;
+        width: 100%;
+        margin-bottom: 0;
+        font-size: 12px;
+        border-collapse: collapse;
+    }
+    .sales-stock-row .table-excel th,
+    .sales-stock-row .table-excel td {
+        padding: 6px 6px;
+        font-size: 12px;
+        line-height: 1.2;
+        vertical-align: middle;
+        height: 42px;
+        max-height: 42px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .sales-stock-row .table-excel thead th {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        background: #87CEEB !important;
+        color: #000 !important;
+        font-weight: 600;
+        border-bottom: 2px solid #000 !important;
+        position: sticky;
+        top: 0;
+        z-index: 10;
+    }
+    .sales-stock-row .table-excel .badge,
+    .sales-stock-row .table-excel .movement-type-badge {
+        display: inline-block;
+        padding: 2px 8px;
+        font-size: 10px;
+        line-height: 1.2;
+        border-radius: 50px;
+        border: 1px solid #000;
+        font-weight: 700;
+        white-space: nowrap;
+        text-transform: uppercase;
+    }
+
+    .movement-code-cell { font-family: monospace; font-size: 11px; font-weight: 700; color: #000; }
+    .movement-qty { font-weight: 800; font-size: 12px; }
+    .movement-qty.positive { color: #28a745; }
+    .movement-qty.negative { color: #dc3545; }
+    .movement-notes-cell { font-size: 11px; color: #555; }
+    .movement-date-cell  { font-size: 11px; color: #666; }
+
     .movement-type-badge {
-        padding: 3px 10px; border-radius: 50px; font-size: 10px; font-weight: 700;
+        padding: 2px 8px; border-radius: 50px; font-size: 10px; font-weight: 700;
         border: 1px solid #000; white-space: nowrap; text-transform: uppercase;
         display: inline-block;
     }
@@ -247,32 +319,6 @@
     .movement-adjustment{ background: #fff3cd; color: #856404; }
     .movement-transfer  { background: #d1ecf1; color: #0c5460; }
     .movement-damage    { background: #f5c6cb; color: #721c24; }
-
-    .movement-qty { font-weight: 800; font-size: 13px; }
-    .movement-qty.positive { color: #28a745; }
-    .movement-qty.negative { color: #dc3545; }
-
-    .movement-code-cell {
-        font-family: monospace;
-        font-size: 12px;
-        font-weight: 700;
-        color: #000;
-    }
-
-    .movement-notes-cell {
-        font-size: 11px;
-        color: #555;
-        max-width: 180px;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    .movement-date-cell {
-        font-size: 11px;
-        color: #666;
-        white-space: nowrap;
-    }
 
     .card-header-link {
         font-size: 0.72rem; font-weight: 700; color: #000 !important; text-decoration: none;
@@ -316,9 +362,57 @@
     .btn-danger    { background-color: #f8d7da; border: 2px solid #000000; color: #721c24; border-radius: 4px; font-weight: 600; }
 
     /* ============================================
+       80/20 TWO-COLUMN LAYOUT
+    ============================================ */
+    .dash-layout {
+        display: flex;
+        gap: 16px;
+        align-items: flex-start;
+        width: 100%;
+    }
+    .dash-main {
+        flex: 0 0 80%;
+        max-width: 80%;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+    }
+    .dash-side {
+        flex: 0 0 20%;
+        max-width: 20%;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        position: sticky;
+        top: 16px;
+    }
+    .dash-side .quick-actions { grid-template-columns: 1fr; gap: 8px; }
+    .dash-side .quick-actions .btn {
+        justify-content: flex-start; width: 100%;
+        font-size: 13px; padding: 10px 12px; gap: 8px;
+    }
+    .side-nav { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+    .side-nav a {
+        display: flex; align-items: center; gap: 8px;
+        padding: 9px 12px; border-radius: 6px; color: #000;
+        text-decoration: none; font-size: 13px; font-weight: 600;
+        border: 1px solid transparent; transition: all 0.15s ease;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .side-nav a i { color: #036a77; font-size: 13px; width: 16px; text-align: center; flex-shrink: 0; }
+    .side-nav a:hover { background: #f3f4f6; border-color: #000; }
+
+    /* ============================================
        RESPONSIVE
     ============================================ */
+    @media (max-width: 1200px) { .dash-layout { gap: 14px; } }
+
     @media (max-width: 992px) {
+        .dash-layout { flex-direction: column; }
+        .dash-main, .dash-side { flex: 1 1 100%; max-width: 100%; width: 100%; }
+        .dash-side { position: static; }
+
         .dashboard-charts-row { grid-template-columns: 1fr; gap: 16px; }
         .sales-stock-row { grid-template-columns: 1fr; gap: 12px; }
         .quick-actions { grid-template-columns: repeat(3, 1fr); }
@@ -334,10 +428,7 @@
         .admin-hero-branch { font-size: 0.85rem; letter-spacing: 2px; padding: 6px 14px; margin-top: 12px; }
         .admin-hero-pill { font-size: 0.65rem; padding: 4px 12px; margin-top: 14px; }
 
-        .hero-company-id {
-            display: flex; justify-content: space-between; align-items: center;
-            width: 100%; padding: 8px 12px; font-size: 0.85rem; margin-top: 14px;
-        }
+        .hero-company-id { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 8px 12px; font-size: 0.85rem; margin-top: 14px; }
         .hero-company-id .hci-value { font-size: 1rem; letter-spacing: 1px; }
 
         .admin-announce { flex-direction: column; align-items: stretch; gap: 12px; padding: 14px; }
@@ -353,6 +444,8 @@
         .quick-actions .btn { font-size: 11px; padding: 10px 6px; gap: 4px; }
         .quick-actions .btn i { font-size: 14px; }
         .table-excel th, .table-excel td { padding: 4px 6px; font-size: 11px; }
+        .sales-stock-row .table-excel th,
+        .sales-stock-row .table-excel td { padding: 4px 5px; font-size: 11px; height: 38px; }
     }
 
     @media (max-width: 480px) {
@@ -370,8 +463,12 @@
 {% endblock %}
 
 {% block content %}
-<div class="row">
-    <div class="col-12">
+<div class="dash-layout">
+
+    {# ============================================================ #}
+    {# LEFT COLUMN — 80% : hero/banner + tables (+ charts)            #}
+    {# ============================================================ #}
+    <div class="dash-main">
 
         {# 1. COMPANY AGENT #}
         {% if user.role == 'company_agent' %}
@@ -433,16 +530,6 @@
                     <div class="admin-hero-branch"><i class="fas fa-store"></i> {{ user.branch.name }} BRANCH</div>
                     {% endif %}
                     <div class="admin-hero-pill"><i class="fas fa-user-shield"></i> {{ user.role|title|cut:"_" }}</div>
-
-                    {% if user.company and user.company.company_id %}
-                    <div style="position: relative; z-index: 2;">
-                        <div class="hero-company-id" id="heroCompanyId" data-company-id="{{ user.company.company_id }}" title="Click to copy Company ID">
-                            <span class="hci-label"><i class="fas fa-hashtag"></i> Company ID</span>
-                            <span class="hci-value">{{ user.company.company_id }}</span>
-                            <span class="hci-copy" id="heroCopyHint"><i class="fas fa-copy"></i> Copy</span>
-                        </div>
-                    </div>
-                    {% endif %}
                 </div>
 
                 <div class="admin-announce">
@@ -535,21 +622,6 @@
                 </div>
             </div>
 
-            <!-- Quick Actions -->
-            <div class="card mb-4">
-                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Quick Actions</h6></div>
-                <div class="card-body">
-                    <div class="quick-actions">
-                        <a href="/epa_shop/pos/" class="btn btn-info btn-sm"><i class="fas fa-cash-register"></i> <span>POS</span></a>
-                        <a href="/epa_shop/sales/single/" class="btn btn-success btn-sm"><i class="fas fa-cart-plus"></i> <span>New Sale</span></a>
-                        <a href="/epa_shop/products/" class="btn btn-secondary btn-sm"><i class="fas fa-box"></i> <span>Products</span></a>
-                        <a href="/companies/expenses/" class="btn btn-danger btn-sm"><i class="fas fa-chart-bar"></i> <span>Expenses</span></a>
-                        <a href="/companies/reports/" class="btn btn-secondary btn-sm"><i class="fas fa-chart-bar"></i> <span>Reports</span></a>
-                        <a href="/epa_shop/inventory/" class="btn btn-info btn-sm"><i class="fas fa-warehouse"></i> <span>Inventory</span></a>
-                    </div>
-                </div>
-            </div>
-
             <!-- Recent Sales & Stock Movements -->
             <div class="sales-stock-row">
                 <!-- Recent Sales -->
@@ -561,18 +633,26 @@
                     <div class="card-body p-0">
                         <div class="table-responsive" style="border-top: 2px solid #000000;">
                             <table class="table-excel table-hover mb-0">
+                                <colgroup>
+                                    <col style="width: 22%;">
+                                    <col style="width: 22%;">
+                                    <col style="width: 10%;">
+                                    <col style="width: 16%;">
+                                    <col style="width: 14%;">
+                                    <col style="width: 16%;">
+                                </colgroup>
                                 <thead>
                                     <tr><th>Sale ID</th><th>Customer</th><th>Items</th><th>Total</th><th>Status</th><th>Date</th></tr>
                                 </thead>
                                 <tbody>
                                     {% for sale in recent_sales %}
                                     <tr>
-                                        <td>{{ sale.company_sale_id }}</td>
-                                        <td>{{ sale.customer_name }}</td>
+                                        <td title="{{ sale.company_sale_id }}">{{ sale.company_sale_id }}</td>
+                                        <td title="{{ sale.customer_name }}">{{ sale.customer_name }}</td>
                                         <td>{{ sale.item_count }}</td>
                                         <td>KSh {{ sale.net_amount|floatformat:0 }}</td>
                                         <td><span class="badge bg-{% if sale.payment_status == 'paid' %}success{% elif sale.payment_status == 'pending' %}warning{% else %}danger{% endif %}">{{ sale.payment_status|title }}</span></td>
-                                        <td>{{ sale.sale_date|date:"Y-m-d H:i" }}</td>
+                                        <td title="{{ sale.sale_date|date:'Y-m-d H:i' }}">{{ sale.sale_date|date:"m-d H:i" }}</td>
                                     </tr>
                                     {% empty %}
                                     <tr><td colspan="6" class="text-center py-3">No sales recorded yet.</td></tr>
@@ -583,7 +663,7 @@
                     </div>
                 </div>
 
-                <!-- Stock Movements (TABLE — ID instead of Code) -->
+                <!-- Stock Movements -->
                 <div class="card">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <h6 class="mb-0"><i class="fas fa-history"></i> Stock Movements</h6>
@@ -592,15 +672,22 @@
                     <div class="card-body p-0">
                         <div class="table-responsive" style="border-top: 2px solid #000000;">
                             <table class="table-excel table-hover mb-0">
+                                <colgroup>
+                                    <col style="width: 20%;">
+                                    <col style="width: 18%;">
+                                    <col style="width: 12%;">
+                                    <col style="width: 34%;">
+                                    <col style="width: 16%;">
+                                </colgroup>
                                 <thead>
-                                    <tr><th>ID</th><th>Type</th><th>Qty</th><th>Notes</th><th>Date</th></tr>
+                                    <tr><th>Movement ID</th><th>Type</th><th>Qty</th><th>Notes</th><th>Date</th></tr>
                                 </thead>
                                 <tbody>
                                     {% for movement in recent_movements %}
                                     <tr>
                                         <td class="movement-code-cell">
                                             <span class="badge" style="background: #e9ecef; color: #000; border: 1px solid #000; padding: 2px 10px; font-size: 11px; font-weight: 700; font-family: monospace;">
-                                                #{{ movement.id }}
+                                                {{ movement.company_movement_id|default:movement.id }}
                                             </span>
                                         </td>
                                         <td>
@@ -616,7 +703,7 @@
                                         <td class="movement-notes-cell" title="{{ movement.notes|default:'No notes' }}">
                                             {{ movement.notes|default:"-" }}
                                         </td>
-                                        <td class="movement-date-cell">{{ movement.created_at|date:"Y-m-d H:i" }}</td>
+                                        <td class="movement-date-cell" title="{{ movement.created_at|date:'Y-m-d H:i' }}">{{ movement.created_at|date:"m-d H:i" }}</td>
                                     </tr>
                                     {% empty %}
                                     <tr><td colspan="5" class="text-center py-3">No stock movements yet.</td></tr>
@@ -658,20 +745,6 @@
                 </div>
             </div>
 
-            <div class="card mb-4">
-                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Stock Actions</h6></div>
-                <div class="card-body">
-                    <div class="quick-actions">
-                        <a href="/epa_shop/products/" class="btn btn-secondary btn-sm"><i class="fas fa-box"></i> <span>Products</span></a>
-                        <a href="/epa_shop/products/add/" class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> <span>Add New Product</span></a>
-                        <a href="/epa_shop/inventory/" class="btn btn-info btn-sm"><i class="fas fa-warehouse"></i> <span>Inventory</span></a>
-                        <a href="{% url 'epa_shop:finance-purchase-create' %}" class="btn btn-success btn-sm"><i class="fas fa-truck"></i> <span>Product Purchase</span></a>
-                        <a href="{% url 'cart-orders:order-list' %}" class="btn btn-primary btn-sm"><i class="fas fa-clipboard-list"></i> <span>Orders</span></a>
-                        <a href="/epa_shop/inventory/bulk-transfer/" class="btn btn-success btn-sm"><i class="fas fa-exchange-alt"></i> <span>Product transfers</span></a>
-                    </div>
-                </div>
-            </div>
-
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <h6 class="mb-0"><i class="fas fa-history"></i> Recent Stock Movements</h6>
@@ -680,15 +753,22 @@
                 <div class="card-body p-0">
                     <div class="table-responsive" style="border-top: 2px solid #000000;">
                         <table class="table-excel table-hover mb-0">
+                            <colgroup>
+                                <col style="width: 12%;">
+                                <col style="width: 16%;">
+                                <col style="width: 10%;">
+                                <col style="width: 46%;">
+                                <col style="width: 16%;">
+                            </colgroup>
                             <thead>
-                                <tr><th>ID</th><th>Type</th><th>Qty</th><th>Notes</th><th>Date</th></tr>
+                                <tr><th>Movement ID</th><th>Type</th><th>Qty</th><th>Notes</th><th>Date</th></tr>
                             </thead>
                             <tbody>
                                 {% for movement in recent_movements %}
                                 <tr>
                                     <td class="movement-code-cell">
                                         <span class="badge" style="background: #e9ecef; color: #000; border: 1px solid #000; padding: 2px 10px; font-size: 11px; font-weight: 700; font-family: monospace;">
-                                            #{{ movement.id }}
+                                            #{{ movement.company_movement_id|default:movement.id }}
                                         </span>
                                     </td>
                                     <td>
@@ -704,7 +784,7 @@
                                     <td class="movement-notes-cell" title="{{ movement.notes|default:'No notes' }}">
                                         {{ movement.notes|default:"-" }}
                                     </td>
-                                    <td class="movement-date-cell">{{ movement.created_at|date:"Y-m-d H:i" }}</td>
+                                    <td class="movement-date-cell" title="{{ movement.created_at|date:'Y-m-d H:i' }}">{{ movement.created_at|date:"m-d H:i" }}</td>
                                 </tr>
                                 {% empty %}
                                 <tr><td colspan="5" class="text-center py-3">No stock movements yet.</td></tr>
@@ -744,16 +824,6 @@
                 </div>
             </div>
 
-            <div class="card mb-4">
-                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Repair Actions</h6></div>
-                <div class="card-body">
-                    <div class="quick-actions">
-                        <a href="{% url 'workshop:my-work' %}" class="btn btn-secondary btn-sm"><i class="fas fa-tools"></i> <span>Repairs</span></a>
-                        <a href="{% url 'cart-orders:order-list' %}" class="btn btn-primary btn-sm"><i class="fas fa-shopping-cart"></i> <span>Orders</span></a>
-                    </div>
-                </div>
-            </div>
-
         {# 6. CUSTOMER CARE #}
         {% elif user.role == 'customer_care' %}
             <div class="admin-hero-wrap">
@@ -779,18 +849,6 @@
                                 <span><i class="fas fa-calendar-day"></i> {{ today|date:"l, F d, Y" }}</span>
                             </div>
                         </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card mb-4">
-                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Support Actions</h6></div>
-                <div class="card-body">
-                    <div class="quick-actions">
-                        <a href="/epa_shop/units/" class="btn btn-primary btn-sm"><i class="fas fa-store"></i> <span>ALL Units</span></a>
-                        <a href="{% url 'epa_shop:customer-list' %}" class="btn btn-info btn-sm"><i class="fas fa-users"></i> <span>Customers</span></a>
-                        <a href="{% url 'workshop:my-work' %}" class="btn btn-secondary btn-sm"><i class="fas fa-tools"></i> <span>Repairs</span></a>
-                        <a href="{% url 'cart-orders:order-list' %}" class="btn btn-primary btn-sm"><i class="fas fa-shopping-cart"></i> <span>Orders</span></a>
                     </div>
                 </div>
             </div>
@@ -824,15 +882,6 @@
                 </div>
             </div>
 
-            <div class="card mb-4">
-                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Actions</h6></div>
-                <div class="card-body">
-                    <div class="quick-actions">
-                        <a href="/epa_shop/products/" class="btn btn-secondary btn-sm"><i class="fas fa-box"></i> <span>Products</span></a>
-                    </div>
-                </div>
-            </div>
-
         {# 8. FALLBACK #}
         {% else %}
             <div class="card">
@@ -848,6 +897,94 @@
         {% endif %}
 
     </div>
+    {# ============================================================ #}
+    {# RIGHT COLUMN — 20% : Quick Actions + Navigator links only     #}
+    {# ============================================================ #}
+    <aside class="dash-side">
+
+        {# QUICK ACTIONS — per role, moved from the main column #}
+        {# QUICK ACTIONS — merged from old Quick Actions + Navigate #}
+        {% if user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'company_manager' %}
+            <div class="card">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Quick Actions</h6></div>
+                <div class="card-body">
+                    <div class="quick-actions">
+                        <a href="/epa_shop/pos/" class="btn btn-info btn-sm"><i class="fas fa-cash-register"></i> <span>POS</span></a>
+                        <a href="/epa_shop/sales/single/" class="btn btn-success btn-sm"><i class="fas fa-cart-plus"></i> <span>New Sale</span></a>
+                        <a href="{% url 'cart-orders:order-list' %}" class="btn btn-primary btn-sm"><i class="fas fa-clipboard-list"></i> <span>Orders</span></a>
+                        <a href="/epa_shop/products/" class="btn btn-secondary btn-sm"><i class="fas fa-box"></i> <span>Products</span></a>
+                        <a href="/epa_shop/inventory/" class="btn btn-info btn-sm"><i class="fas fa-warehouse"></i> <span>Inventory</span></a>
+                        <a href="/epa_shop/inventory/movement/" class="btn btn-secondary btn-sm"><i class="fas fa-history"></i> <span>Movements</span></a>
+                        <a href="/companies/expenses/" class="btn btn-danger btn-sm"><i class="fas fa-money-bill-wave"></i> <span>Expenses</span></a>
+                        <a href="/companies/reports/" class="btn btn-secondary btn-sm"><i class="fas fa-chart-line"></i> <span>Reports</span></a>
+                    </div>
+                </div>
+            </div>
+
+        {% elif user.role == 'stock_controller' %}
+            <div class="card">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Stock Actions</h6></div>
+                <div class="card-body">
+                    <div class="quick-actions">
+                        <a href="/epa_shop/products/" class="btn btn-secondary btn-sm"><i class="fas fa-box"></i> <span>Products</span></a>
+                        <a href="/epa_shop/products/add/" class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> <span>Add New Product</span></a>
+                        <a href="/epa_shop/inventory/" class="btn btn-info btn-sm"><i class="fas fa-warehouse"></i> <span>Inventory</span></a>
+                        <a href="{% url 'epa_shop:finance-purchase-create' %}" class="btn btn-success btn-sm"><i class="fas fa-truck"></i> <span>Product Purchase</span></a>
+                        <a href="{% url 'cart-orders:order-list' %}" class="btn btn-primary btn-sm"><i class="fas fa-clipboard-list"></i> <span>Orders</span></a>
+                        <a href="/epa_shop/inventory/bulk-transfer/" class="btn btn-success btn-sm"><i class="fas fa-exchange-alt"></i> <span>Product transfers</span></a>
+                    </div>
+                </div>
+            </div>
+
+        {% elif user.role == 'company_technician' %}
+            <div class="card">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Repair Actions</h6></div>
+                <div class="card-body">
+                    <div class="quick-actions">
+                        <a href="{% url 'workshop:my-work' %}" class="btn btn-secondary btn-sm"><i class="fas fa-tools"></i> <span>Repairs</span></a>
+                        <a href="{% url 'cart-orders:order-list' %}" class="btn btn-primary btn-sm"><i class="fas fa-shopping-cart"></i> <span>Orders</span></a>
+                    </div>
+                </div>
+            </div>
+
+        {% elif user.role == 'customer_care' %}
+            <div class="card">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Support Actions</h6></div>
+                <div class="card-body">
+                    <div class="quick-actions">
+                        <a href="/epa_shop/units/" class="btn btn-primary btn-sm"><i class="fas fa-store"></i> <span>ALL Units</span></a>
+                        <a href="{% url 'epa_shop:customer-list' %}" class="btn btn-info btn-sm"><i class="fas fa-users"></i> <span>Customers</span></a>
+                        <a href="{% url 'workshop:my-work' %}" class="btn btn-secondary btn-sm"><i class="fas fa-tools"></i> <span>Repairs</span></a>
+                        <a href="{% url 'cart-orders:order-list' %}" class="btn btn-primary btn-sm"><i class="fas fa-shopping-cart"></i> <span>Orders</span></a>
+                    </div>
+                </div>
+            </div>
+
+        {% elif user.role == 'company_staff' %}
+            <div class="card">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Actions</h6></div>
+                <div class="card-body">
+                    <div class="quick-actions">
+                        <a href="/epa_shop/products/" class="btn btn-secondary btn-sm"><i class="fas fa-box"></i> <span>Products</span></a>
+                    </div>
+                </div>
+            </div>
+
+        {% elif user.role == 'company_agent' or user.role == 'mpesa_agent' %}
+            <div class="card">
+                <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Quick Actions</h6></div>
+                <div class="card-body">
+                    <div class="quick-actions">
+                        <a href="/epa_shop/pos/" class="btn btn-info btn-sm"><i class="fas fa-cash-register"></i> <span>POS</span></a>
+                        <a href="/epa_shop/sales/single/" class="btn btn-success btn-sm"><i class="fas fa-cart-plus"></i> <span>New Sale</span></a>
+                        <a href="/epa_shop/products/" class="btn btn-secondary btn-sm"><i class="fas fa-box"></i> <span>Products</span></a>
+                    </div>
+                </div>
+            </div>
+        {% endif %}
+
+    </aside>
+
 </div>
 
 <!-- ============================================ -->

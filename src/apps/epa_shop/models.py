@@ -1134,6 +1134,12 @@ class StockMovement(models.Model):
         related_name='stock_movements'
     )
 
+    # 👇 NEW — per-company sequential movement number, mirrors Sale.sale_number
+    movement_number = models.PositiveIntegerField(default=1, editable=False)
+    company_movement_id = models.CharField(
+        max_length=50, blank=True, editable=False
+    )
+
     movement_type = models.CharField(max_length=20, choices=MOVEMENT_TYPES)
     quantity = models.IntegerField()
     previous_quantity = models.IntegerField()
@@ -1154,10 +1160,38 @@ class StockMovement(models.Model):
             models.Index(fields=['company', 'reference_model', 'reference_id']),
             models.Index(fields=['company', 'movement_type', 'created_at']),
             models.Index(fields=['content_type', 'object_id']),
+            models.Index(fields=['company', 'movement_number']),      # 👈 NEW
         ]
         unique_together = [
             ['company', 'reference_model', 'reference_id', 'movement_type', 'content_type', 'object_id'],
+            ['company', 'movement_number'],                            # 👈 NEW
         ]
+
+    # 👇 NEW — mirrors Sale.save()
+    def save(self, *args, **kwargs):
+        from django.db.models import Max
+
+        if self._state.adding:
+            with transaction.atomic():
+                last = (
+                    StockMovement.objects.select_for_update()
+                    .filter(company=self.company)
+                    .aggregate(max_num=Max('movement_number'))
+                )
+                self.movement_number = (last['max_num'] or 0) + 1
+                self.company_movement_id = f"MOV-{str(self.movement_number).zfill(6)}"
+
+                for attempt in range(5):
+                    try:
+                        super().save(*args, **kwargs)
+                        return
+                    except IntegrityError:
+                        self.movement_number += 1
+                        self.company_movement_id = f"MOV-{str(self.movement_number).zfill(6)}"
+                        if attempt == 4:
+                            raise
+        else:
+            super().save(*args, **kwargs)
 
     @property
     def product_name(self):
