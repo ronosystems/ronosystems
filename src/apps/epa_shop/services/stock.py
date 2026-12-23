@@ -1,5 +1,7 @@
 # apps/epa_shop/services/stock.py
 
+import uuid
+
 from django.contrib.contenttypes.models import ContentType
 from django.db import transaction
 from django.utils import timezone
@@ -23,6 +25,13 @@ from apps.epa_shop.models import (
 def _ct(product):
     """ContentType for a product instance."""
     return ContentType.objects.get_for_model(product)
+
+
+def _unique_reference(prefix, user=None):
+    """Generate a unique reference_id for StockMovement rows."""
+    stamp = timezone.now().strftime('%Y%m%d%H%M%S')
+    uid = getattr(user, 'id', '') or 'anon'
+    return f"{prefix}-{stamp}-{uid}-{uuid.uuid4().hex[:6]}"
 
 
 def _live_available_count(product):
@@ -163,6 +172,10 @@ def adjust_stock(product, branch, delta, user, movement_type='adjustment',
 
     delta > 0 -> receipt
     delta < 0 -> issue (raises if insufficient)
+
+    A unique reference_id is auto-generated if the caller didn't supply one,
+    preventing UNIQUE constraint failures on epa_stock_movements when the same
+    product/branch/movement_type is adjusted multiple times.
     """
     ct = _ct(product)
 
@@ -204,6 +217,11 @@ def adjust_stock(product, branch, delta, user, movement_type='adjustment',
         'updated_at',
     ])
 
+    # ── Guarantee a unique reference_id for every movement row ──
+    ref = (reference_id or '').strip()
+    if not ref:
+        ref = _unique_reference((movement_type or 'MOVE').upper(), user)
+
     StockMovement.objects.create(
         company=product.company,
         branch=branch,
@@ -213,7 +231,7 @@ def adjust_stock(product, branch, delta, user, movement_type='adjustment',
         quantity=delta,
         previous_quantity=prev,
         new_quantity=new,
-        reference_id=reference_id,
+        reference_id=ref,
         notes=notes,
         performed_by=user,
     )
@@ -303,7 +321,7 @@ def _complete_transfer(transfer, user):
     adjust_stock(
         product, transfer.to_branch, +transfer.quantity, user,
         movement_type='transfer',
-        reference_id=transfer.transfer_number,
+        reference_id=f"{transfer.transfer_number}-IN",
         notes=f"Transfer from {transfer.from_branch}",
     )
 
@@ -327,11 +345,21 @@ def complete_transfer(transfer, user):
 @transaction.atomic
 def receive_stock(product, branch, quantity, user, unit_cost=None,
                   reference_id='', notes=''):
-    """Purchase receipt / initial stock load at a branch."""
+    """
+    Purchase receipt / initial stock load at a branch.
+
+    A unique reference_id is always generated when not supplied, so
+    repeated restocks on the same product will never hit the
+    epa_stock_movements UNIQUE constraint.
+    """
+    ref = (reference_id or '').strip()
+    if not ref:
+        ref = _unique_reference('RECV', user)
+
     return adjust_stock(
         product, branch, +quantity, user,
         movement_type='purchase',
-        reference_id=reference_id,
+        reference_id=ref,
         notes=notes,
     )
 

@@ -1,6 +1,7 @@
 import csv
 import json
 import time
+import uuid  
 import openpyxl
 import cloudinary
 import cloudinary.uploader
@@ -3902,7 +3903,6 @@ def stock_restock_suggestions(request):
 
 
 
-
 # ============================================
 # PRODUCT RESTOCK
 # ============================================
@@ -3925,13 +3925,18 @@ def product_restock(request, product_code):
         messages.error(request, f'Product with code "{product_code}" not found.')
         return redirect('/epa_shop/products/')
 
+    # ------------------------------------------------------------
+    # Existing units — ONLY for unit-tracked products.
+    # Accessories are quantity-based, so there are no Unit rows.
+    # ------------------------------------------------------------
     existing_units = []
     if product_type == 'Smartphone':
         existing_units = Unit.objects.filter(smartphone=product).order_by('-created_at')
     elif product_type == 'FeaturePhone':
         existing_units = Unit.objects.filter(featurephone=product).order_by('-created_at')
-    else:
+    elif product_type == 'Electronic':
         existing_units = Unit.objects.filter(electronic=product).order_by('-created_at')
+    # Accessory → leave existing_units = []
 
     if request.method == 'POST':
         try:
@@ -3998,7 +4003,7 @@ def product_restock(request, product_code):
                     else:
                         messages.warning(request, "Unsupported file format. Please upload .xlsx, .xls, or .csv")
 
-                # B. Check if manual input was provided
+                # B. Manual input from the JS unit builder
                 units_json = request.POST.get('units', '[]')
                 try:
                     parsed_units = json.loads(units_json)
@@ -4028,6 +4033,8 @@ def product_restock(request, product_code):
                             unit_type='imei', status='available', branch=branch
                         )
                     else:  # Electronic
+                        if Unit.objects.filter(identifier=identifier, unit_type='serial').exists():
+                            continue
                         Unit.objects.create(
                             electronic=product, identifier=identifier,
                             unit_type='serial', status='available', branch=branch
@@ -4047,16 +4054,34 @@ def product_restock(request, product_code):
 
             # 5. Save the stock
             if added_count > 0:
-                receive_stock(product, branch, added_count, request.user, notes="Restocked via Restock Page")
-                messages.success(request, f'✅ Successfully added {added_count} unit(s) to {product.name} at {branch.name}.')
+                # Unique reference per restock → prevents UNIQUE constraint
+                # failures on epa_stock_movements when the same product is
+                # restocked more than once.
+                restock_ref = (
+                    f"RESTOCK-{timezone.now().strftime('%Y%m%d%H%M%S')}"
+                    f"-{request.user.id}-{uuid.uuid4().hex[:6]}"
+                )
+
+                receive_stock(
+                    product, branch, added_count, request.user,
+                    reference_id=restock_ref,
+                    notes="Restocked via Restock Page",
+                )
+                messages.success(
+                    request,
+                    f'✅ Successfully added {added_count} unit(s) to '
+                    f'{product.name} at {branch.name}.'
+                )
             else:
-                messages.warning(request, 'No valid quantity or units provided. Please paste IMEIs or upload a valid file.')
+                messages.warning(
+                    request,
+                    'No valid quantity or units provided. Please paste IMEIs or upload a valid file.'
+                )
 
             product.save()
             return redirect('epa_shop:epa-stock-restock-scanner')
 
         except Exception as e:
-    
             messages.error(request, f'Error restocking product: {str(e)}')
             import traceback
             traceback.print_exc()
@@ -4072,6 +4097,7 @@ def product_restock(request, product_code):
         'page_subtitle': f'Code: {product.product_code}',
     }
     return render(request, 'epa_shop/product_restock.html', context)
+
 
 # ============================================
 # PRODUCT UNIT
