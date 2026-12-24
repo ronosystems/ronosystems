@@ -187,6 +187,43 @@
     }
 
     /* ============================================
+       PRICE CELL
+    ============================================ */
+    .price-cell {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        align-items: flex-end;
+    }
+    .price-cell .price-amount {
+        font-weight: 700;
+        font-size: 12px;
+        color: #000000;
+        white-space: nowrap;
+    }
+    .price-cell .price-amount.custom {
+        color: #b8860b;
+    }
+    .price-cell .price-tag {
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 8px;
+        width: fit-content;
+        background: #ffc107;
+        color: #000;
+    }
+    .price-cell.empty {
+        font-size: 11px;
+        color: #999;
+        font-style: italic;
+        align-items: flex-end;
+    }
+
+    /* ============================================
        TEXT MUTED OVERRIDE (matches detail file)
     ============================================ */
     .text-muted { color: #000000 !important; }
@@ -219,6 +256,8 @@
         .btn-primary { font-size: 12px; padding: 6px 12px; }
         .domain-cell .domain-name { font-size: 10px; }
         .domain-cell .domain-tag { font-size: 8px; }
+        .price-cell .price-amount { font-size: 11px; }
+        .price-cell .price-tag { font-size: 8px; }
     }
 
     @media (max-width: 480px) {
@@ -238,6 +277,8 @@
         .d-flex.justify-content-between p { font-size: 11px; margin-bottom: 0; }
         .domain-cell .domain-name { font-size: 8px; }
         .domain-cell .domain-tag { font-size: 7px; padding: 0 4px; }
+        .price-cell .price-amount { font-size: 9px; }
+        .price-cell .price-tag { font-size: 7px; padding: 0 4px; }
     }
 </style>
 {% endblock %}
@@ -307,14 +348,15 @@
                         <thead>
                             <tr>
                                 <th style="width:3%;">#</th>
-                                <th style="width:15%;">Company</th>
-                                <th style="width:10%;">Business Type</th>
-                                <th style="width:9%;">Plan</th>
-                                <th style="width:13%;">Subscription</th>
-                                <th style="width:14%;">Custom Domain</th>
-                                <th style="width:6%;">Staff</th>
-                                <th style="width:8%;">Status</th>
-                                <th style="width:22%;" class="text-end">Actions</th>
+                                <th style="width:14%;">Company</th>
+                                <th style="width:9%;">Business Type</th>
+                                <th style="width:8%;">Plan</th>
+                                <th style="width:8%;" class="text-end">Price</th>
+                                <th style="width:12%;">Subscription</th>
+                                <th style="width:13%;">Custom Domain</th>
+                                <th style="width:5%;" class="text-end">Staff</th>
+                                <th style="width:7%;">Status</th>
+                                <th style="width:21%;" class="text-end">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -350,6 +392,38 @@
                                     {% else %}
                                         <span class="badge bg-secondary">No Plan</span>
                                     {% endif %}
+                                </td>
+
+                                {# ---------- PRICE (current effective) ---------- #}
+                                <td class="text-end">
+                                    {% with sub=company.latest_subscription %}
+                                        {% if not sub %}
+                                            <div class="price-cell empty">—</div>
+                                        {% else %}
+                                            {% with eff=sub.effective_price %}
+                                                {% if eff is None %}
+                                                    <div class="price-cell empty">—</div>
+                                                {% elif eff <= 0 %}
+                                                    <div class="price-cell">
+                                                        <span class="badge bg-secondary">Free</span>
+                                                    </div>
+                                                {% else %}
+                                                    <div class="price-cell">
+                                                        {% if sub.custom_price is not None and sub.plan and sub.custom_price != sub.plan.price %}
+                                                            <span class="price-amount custom">
+                                                                KSh {{ eff|floatformat:0 }}
+                                                            </span>
+                                                            <span class="price-tag">Custom</span>
+                                                        {% else %}
+                                                            <span class="price-amount">
+                                                                KSh {{ eff|floatformat:0 }}
+                                                            </span>
+                                                        {% endif %}
+                                                    </div>
+                                                {% endif %}
+                                            {% endwith %}
+                                        {% endif %}
+                                    {% endwith %}
                                 </td>
 
                                 {# ---------- SUBSCRIPTION ---------- #}
@@ -462,7 +536,7 @@
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="9" class="text-center py-4">
+                                <td colspan="10" class="text-center py-4">
                                     <i class="fas fa-building fa-3x d-block mb-3" style="color: #000000;"></i>
                                     <p style="color: #000000;">No companies found.</p>
                                     <a href="{% url 'companies:company-create' %}" class="btn btn-danger btn-sm">
