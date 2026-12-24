@@ -428,16 +428,22 @@ class Company(models.Model):
         return True, "OK"
 
     def mark_subscription_expired(self):
+        """
+        Mark the underlying Subscription row as expired.
+
+        IMPORTANT: Do NOT touch Company.is_active / Company.status here.
+        Company.is_active / status are reserved for admin deactivation
+        (status='inactive'|'suspended'). Subscription expiry is enforced by
+        SubscriptionExpiryMiddleware, which redirects the user to the renewal
+        page. Deactivating the company row would make TenantMiddleware's
+        `is_active=True` lookup fail and 404 the whole host — locking the
+        user out of even the renewal page.
+        """
         changed = False
         sub = self.active_subscription
         if sub and sub.end_date and timezone.now() > sub.end_date and sub.status == 'active':
             sub.status = 'expired'
             sub.save(update_fields=['status'])
-            changed = True
-        if self.status == 'active':
-            self.status = 'inactive'
-            self.is_active = False
-            self.save(update_fields=['status', 'is_active'])
             changed = True
         return changed
 

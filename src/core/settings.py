@@ -193,26 +193,26 @@ MIDDLEWARE = [
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
-
-    # 1. Auth FIRST so request.user exists before tenant check
     'django.contrib.auth.middleware.AuthenticationMiddleware',
 
-    # 2. Tenant (sets request.company / request.tenant from Host)
+    # Messages MUST come before any custom middleware that calls messages.*
+    'django.contrib.messages.middleware.MessageMiddleware',
+
+    # 1. Tenant resolution
     'apps.companies.middleware.TenantMiddleware',
 
-    # 3. Active membership (JWT claims -> session -> tenant -> primary)
+    # 2. Active membership
     'apps.companies.middleware.ActiveMembershipMiddleware',
 
-    # 4. Subscription check (uses request.tenant)
+    # 3. Subscription check (needs MessageMiddleware above it)
     'apps.companies.middleware.SubscriptionExpiryMiddleware',
+
     'apps.epa_shop.middleware.EpaShopPinGuardMiddleware',
 
-    # 5. Housekeeping: Inactivity Check (MUST run BEFORE LoginRequired)
+    # 4. Housekeeping
     'apps.accounts.middleware.InactivityLogoutMiddleware',
-
-    # 6. Login gate + message framework
     'apps.accounts.middleware.LoginRequiredMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
+
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'allauth.account.middleware.AccountMiddleware',
 ]

@@ -1,5 +1,7 @@
 # apps/companies/middleware.py
 
+import re
+
 from django.conf import settings
 from django.http import Http404, HttpResponseForbidden
 from django.shortcuts import redirect, render
@@ -37,7 +39,7 @@ PLATFORM_ROOTS = (
     'ronosystems.com',
     'ronosystems.onrender.com',
     'localhost',
-    'vercel.app',  
+    'vercel.app',
 )
 
 # Runtime CSRF cache
@@ -53,7 +55,6 @@ def _trust_csrf_origin(origin: str) -> None:
     except Exception:
         pass
     _RUNTIME_TRUSTED_ORIGINS.add(origin)
-
 
 
 # ============================================================
@@ -83,7 +84,6 @@ class TenantMiddleware:
 
         # Bypass 2 — platform's own hosts (ronosystems.com, localhost, etc.)
         if host in PLATFORM_HOSTS or host.endswith('.vercel.app') or 'vercel.app' in host:
-            print(f"--> BYPASSING TENANT FOR HOST: {host}", flush=True)
             return self.get_response(request)
 
         # ---------- Resolve company by domain / subdomain ----------
@@ -140,7 +140,6 @@ class TenantMiddleware:
             if request.session.get('support_mode'):
                 return self.get_response(request)
 
-            # FIX: field is `company`, not `tenant`; state is `is_active`, not `status`
             has_access = Membership.objects.filter(
                 user=user, company=company, is_active=True,
             ).exists()
@@ -151,12 +150,10 @@ class TenantMiddleware:
                     has_access = True
 
             if not has_access:
-                # BYPASS: Allow the user to actually reach the error page and auth pages
                 allowed_paths = ['/accounts/', '/auth/', '/no-access/']
                 if any(request.path_info.startswith(p) for p in allowed_paths):
                     return self.get_response(request)
 
-                # Render the custom error page safely
                 return render(request, 'account/no_access.html', {
                     'company_name': company.display_name if hasattr(company, 'display_name') else company.name
                 }, status=403)
@@ -173,13 +170,10 @@ CustomDomainMiddleware = TenantMiddleware
 # ============================================================
 class ActiveMembershipMiddleware:
     """
-    Resolves request.membership for the current user.
-
-    Priority:
-      1. Already attached (by JWT auth class)
-      2. Session value (active_membership_id)
-      3. request.company match (tenant)
-      4. Primary membership
+    Resolves request.membership for the current user and fills
+    request.company / request.tenant from the user's membership when
+    TenantMiddleware skipped resolution (platform hosts like
+    ronosystems.com or localhost).
     """
 
     def __init__(self, get_response):
@@ -208,76 +202,110 @@ class ActiveMembershipMiddleware:
 
         # Tenant match
         if membership is None and getattr(request, 'company', None):
-            membership = user.get_membership_for_company(request.company)
+            try:
+                membership = user.get_membership_for_company(request.company)
+            except Exception:
+                membership = None
 
         # Primary
         if membership is None:
-            membership = user.get_primary_membership()
+            try:
+                membership = user.get_primary_membership()
+            except Exception:
+                membership = None
 
         request.membership = membership
+
+        # Derive request.company if tenant middleware skipped resolution
+        if getattr(request, 'company', None) is None:
+            derived = None
+            if membership is not None:
+                derived = getattr(membership, 'company', None)
+            if derived is None:
+                derived = getattr(user, 'company', None)
+            if derived is not None:
+                request.company = derived
+                request.tenant = derived
+                request.tenant_company = derived
+                request.current_company = derived
+
         return self.get_response(request)
 
 
 # ============================================================
-# SUBSCRIPTION EXPIRY
+# SUBSCRIPTION EXPIRY — HARD LOCK
 # ============================================================
-EXEMPT_URL_NAMES = {
-    'login', 'logout', 'register', 'forgot-password', 'reset-password',
-    'subscription-expired',
-    'company-payments', 'company-payments-initiate', 'company-payments-status',
-    'company-payments-callback', 'company-payments-dev-confirm',
-    'kcb-callback', 'mpesa-callback',
-}
-
-EXEMPT_URL_PREFIXES = (
-    '/admin/', '/static/', '/media/', '/auth/', '/accounts/',
-    '/api/support/', '/subscription-expired/',
-    '/payments/', '/plans/',
-)
-
-
 class SubscriptionExpiryMiddleware:
     """
-    Blocks requests from users whose company subscription has expired.
-    Uses request.tenant (set by TenantMiddleware) — NOT user.company.
+    Hard-locks the entire app when a company subscription is expired.
+
+    When expired, ONLY these paths are allowed through:
+      - /accounts/*, /auth/*, /admin/*          (login/logout/admin)
+      - /static/*, /media/*                     (assets)
+      - /payments/*, /plans/*, /mpesa/*         (callbacks & plan info)
+      - /api/support/*                          (support endpoints)
+      - /subscription-expired/                  (locked landing page)
+      - /companies/my-subscription/             (view plan + history)
+      - /companies/<id>/payments/               (renew + pay)
+
+    Everything else → 302 → /subscription-expired/.
     """
+
+    ALLOWED_PREFIXES = (
+        '/accounts/',
+        '/auth/',
+        '/admin/',
+        '/static/',
+        '/media/',
+        '/payments/',
+        '/plans/',
+        '/mpesa/',
+        '/api/support/',
+        '/subscription-expired/',
+        '/companies/my-subscription',
+    )
+
+    ALLOWED_PAYMENTS_RE = re.compile(r'^/companies/\d+/payments/?')
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
         path = request.path_info
-        if any(path.startswith(p) for p in EXEMPT_URL_PREFIXES):
+
+        # 1. Allow known-allowed paths
+        if any(path.startswith(p) for p in self.ALLOWED_PREFIXES):
+            return self.get_response(request)
+        if self.ALLOWED_PAYMENTS_RE.match(path):
             return self.get_response(request)
 
-        if not request.user.is_authenticated:
+        # 2. Unauthenticated → let auth middleware handle
+        user = getattr(request, 'user', None)
+        if not (user and user.is_authenticated):
             return self.get_response(request)
 
-        if request.user.is_superuser:
+        # 3. Super-admin bypass
+        if user.is_superuser:
             return self.get_response(request)
 
-        if request.session.get('support_mode') or request.session.get('viewing_company_id'):
-            return self.get_response(request)
-
-        try:
-            match = request.resolver_match
-            if match and match.url_name in EXEMPT_URL_NAMES:
-                return self.get_response(request)
-        except Exception:
-            pass
-
+        # 4. Find company
         company = (
             getattr(request, 'tenant', None)
             or getattr(request, 'company', None)
             or getattr(request, 'tenant_company', None)
+            or getattr(user, 'company', None)
         )
+        if company is None:
+            membership = getattr(request, 'membership', None)
+            if membership is not None:
+                company = getattr(membership, 'company', None)
         if company is None:
             return self.get_response(request)
 
+        # 5. Expiry check — block everything else
         try:
             allowed, reason = company.can_access_system()
         except Exception:
-            # If the method is missing, don't block the whole app
             return self.get_response(request)
 
         if not allowed:
@@ -285,11 +313,13 @@ class SubscriptionExpiryMiddleware:
                 company.mark_subscription_expired()
             except Exception:
                 pass
-
-            messages.error(
-                request,
-                "Your subscription has expired. Please renew to regain access.",
-            )
+            try:
+                messages.error(
+                    request,
+                    "Your subscription has expired. Please renew to regain access.",
+                )
+            except Exception:
+                pass
             try:
                 return redirect('subscription-expired')
             except NoReverseMatch:

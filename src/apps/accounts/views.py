@@ -169,7 +169,6 @@ def _bind_session(request, user, membership):
         request.session['active_membership_id'] = membership.id
         request.session['active_company_id'] = membership.company_id
         request.session['current_tenant_id'] = membership.company_id
-        request.session['viewing_company_id'] = membership.company_id
     else:
         request.session.pop('active_membership_id', None)
         request.session.pop('active_company_id', None)
@@ -518,7 +517,6 @@ class SwitchCompanyView(APIView):
         request.session['active_membership_id'] = membership.id
         request.session['active_company_id'] = membership.company_id
         request.session['current_tenant_id'] = membership.company_id
-        request.session['viewing_company_id'] = membership.company_id
 
         # Expose membership on the user for the response serializer
         request.user.active_membership = membership
