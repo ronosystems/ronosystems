@@ -524,7 +524,13 @@
         {% elif user.role == 'company_admin' or user.role == 'super_admin' or user.role == 'company_manager' %}
             <div class="admin-hero-wrap">
                 <div class="admin-hero {% if user.role == 'company_manager' %}manager-hero{% endif %}">
-                    <div class="admin-hero-company">{{ user.company.name|default:"COMPANY" }}</div>
+                    <div class="admin-hero-company">
+                    {% if is_support_mode and support_company %}
+                        <span class="company-name">{{ support_company.display_name }}</span>
+                    {% else %}
+                        <span class="company-name">{{ current_company.display_name|default:system_name }}</span>
+                    {% endif %}
+                    </div>
                     {% if user.branch %}
                     <div class="admin-hero-branch"><i class="fas fa-store"></i> {{ user.branch.name }} BRANCH</div>
                     {% endif %}
