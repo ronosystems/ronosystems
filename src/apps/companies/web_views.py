@@ -263,16 +263,6 @@ def _can_manage_company(user, company):
 def _next_start_for(company):
     """
     Return the datetime a NEW subscription for `company` should start.
-
-    Rule:
-      - If the company has an active subscription with an end_date in the future,
-        the new one starts where the current one ends (renewal extends, doesn't
-        reset the clock).
-      - Active lifetime subscriptions (end_date is None) intentionally do NOT
-        stack a renewal start date — a lifetime plan has no expiry to extend
-        from, so the new sub starts now. If you ever need to override that
-        behavior, do it explicitly at the call site.
-      - If the current sub is expired, cancelled, or has no end_date, start now.
     """
     current = (
         company.subscriptions
@@ -290,10 +280,7 @@ def _next_start_for(company):
 def _resolve_new_subscription_dates(company, plan, sub):
     """
     Ensure a pending subscription's dates don't overlap a still-active
-    subscription. Used by approval / callback / dev-confirm paths where the
-    pending row was created earlier and may be stale.
-
-    Mutates `sub.start_date` / `sub.end_date` in place and returns them.
+    subscription. Mutates `sub.start_date` / `sub.end_date` in place.
     """
     now = timezone.now()
     active = (
@@ -306,7 +293,6 @@ def _resolve_new_subscription_dates(company, plan, sub):
 
     start = sub.start_date
     if active and active.end_date and active.end_date > now:
-        # A still-running sub exists. The new sub must start where it ends.
         if not start or start < active.end_date:
             shift = active.end_date - (start or now)
             if shift.total_seconds() > 0:
@@ -314,7 +300,6 @@ def _resolve_new_subscription_dates(company, plan, sub):
                 if sub.end_date:
                     sub.end_date = sub.end_date + shift
     elif not start or start < now:
-        # No active sub, or stale start in the past — start now.
         start = now
 
     sub.start_date = start
@@ -332,6 +317,118 @@ def _cancel_sibling_pending_subs(company, keep_sub):
         .exclude(pk=keep_sub.pk)
         .update(status='cancelled')
     )
+
+
+# ============================================
+# SHARED PAYMENT-METHOD CONTEXT
+# ============================================
+
+def _build_payment_context(company):
+    """
+    Build the payment-method context shared by the payments page and the
+    my-subscription page. Single source of truth so the two modals never
+    drift apart.
+    """
+    def s(key, default=''):
+        try:
+            return SystemSetting.get_setting(key, default)
+        except Exception:
+            return default
+
+    def s_bool(key, default=False):
+        val = s(key, default)
+        if isinstance(val, bool):
+            return val
+        if val is None:
+            return bool(default)
+        return str(val).strip().lower() in ('true', '1', 'yes', 'on')
+
+    manual_methods = []
+
+    if s_bool('PAYMENT_BUY_GOODS_ENABLED', False):
+        till = (s('PAYMENT_BUY_GOODS_TILL', '') or '').strip()
+        name = (s('PAYMENT_BUY_GOODS_NAME', '') or '').strip()
+        lines = []
+        if till: lines.append(('Till Number', till))
+        if name: lines.append(('Business Name', name))
+        if lines:
+            manual_methods.append({
+                'id': 'buy_goods',
+                'title': 'Buy Goods (Till)',
+                'icon': 'fa-store',
+                'lines': lines,
+            })
+
+    if s_bool('PAYMENT_PAYBILL_ENABLED', False):
+        number  = (s('PAYMENT_PAYBILL_NUMBER', '') or '').strip()
+        account = (s('PAYMENT_PAYBILL_ACCOUNT', '') or '').strip()
+        name    = (s('PAYMENT_PAYBILL_NAME', '') or '').strip()
+        account = account.replace('{company_id}', str(company.id))
+        lines = []
+        if number:  lines.append(('Paybill Number', number))
+        if account: lines.append(('Account Number', account))
+        if name:    lines.append(('Business Name', name))
+        if lines:
+            manual_methods.append({
+                'id': 'paybill',
+                'title': 'Paybill',
+                'icon': 'fa-file-invoice',
+                'lines': lines,
+            })
+
+    if s_bool('PAYMENT_SEND_MONEY_ENABLED', False):
+        phone = (s('PAYMENT_SEND_MONEY_PHONE', '') or '').strip()
+        name  = (s('PAYMENT_SEND_MONEY_NAME', '') or '').strip()
+        lines = []
+        if phone: lines.append(('Phone Number', phone))
+        if name:  lines.append(('Recipient', name))
+        if lines:
+            manual_methods.append({
+                'id': 'send_money',
+                'title': 'Send Money',
+                'icon': 'fa-mobile-alt',
+                'lines': lines,
+            })
+
+    if s_bool('PAYMENT_BANK_ENABLED', False):
+        bank_name = (s('PAYMENT_BANK_NAME', '') or '').strip()
+        acc_name  = (s('PAYMENT_BANK_ACCOUNT_NAME', '') or '').strip()
+        acc_no    = (s('PAYMENT_BANK_ACCOUNT_NUMBER', '') or '').strip()
+        branch    = (s('PAYMENT_BANK_BRANCH', '') or '').strip()
+        swift     = (s('PAYMENT_BANK_SWIFT', '') or '').strip()
+        lines = []
+        if bank_name: lines.append(('Bank', bank_name))
+        if acc_name:  lines.append(('Account Name', acc_name))
+        if acc_no:    lines.append(('Account Number', acc_no))
+        if branch:    lines.append(('Branch', branch))
+        if swift:     lines.append(('SWIFT', swift))
+        if lines:
+            manual_methods.append({
+                'id': 'bank',
+                'title': 'Bank Transfer',
+                'icon': 'fa-university',
+                'lines': lines,
+            })
+
+    api_enabled = s_bool('PAYMENT_MPESA_API_ENABLED', False)
+    stk_toggle  = s_bool('PAYMENT_MPESA_STK_ENABLED', True)
+    stk_enabled = api_enabled or stk_toggle
+
+    hint_payment_methods = None
+    if not stk_enabled and not manual_methods:
+        hint_payment_methods = (
+            'No payment methods configured. '
+            'Enable "M-Pesa API Integration" (Settings → Payment), '
+            'or turn on at least one manual method '
+            '(Buy Goods, Paybill, Send Money, Bank Transfer).'
+        )
+
+    return {
+        'manual_methods':        manual_methods,
+        'stk_enabled':           stk_enabled,
+        'manual_instructions':   s('PAYMENT_MANUAL_INSTRUCTIONS', ''),
+        'hint_payment_methods':  hint_payment_methods,
+    }
 
 
 # ============================================
@@ -477,7 +574,6 @@ def approve_company_application(request, app_id):
         email = request.POST.get('email') or application.company_email
         phone = request.POST.get('phone') or application.company_phone
 
-        # Optional custom price from the approval form
         raw_custom = (request.POST.get('custom_price') or '').strip()
         custom_price = None
         if raw_custom:
@@ -963,7 +1059,6 @@ def _company_form_save(request, company, business_types, plans):
     custom_domain = _normalize_domain(post.get('custom_domain', ''))
     domain_verified = post.get('domain_verified') == 'on'
 
-    # ---------- Parse custom price ----------
     raw_custom = (post.get('custom_price') or '').strip()
     custom_price = None
     if raw_custom:
@@ -1244,101 +1339,6 @@ def company_payments(request, pk):
 
     plans = Plan.objects.filter(is_active=True, is_featured=True).order_by('order', 'price')
 
-    def s(key, default=''):
-        try:
-            val = SystemSetting.get_setting(key, default)
-            return val
-        except Exception:
-            return default
-
-    def s_bool(key, default=False):
-        val = s(key, default)
-        if isinstance(val, bool):
-            return val
-        if val is None:
-            return bool(default)
-        return str(val).strip().lower() in ('true', '1', 'yes', 'on')
-
-    manual_methods = []
-
-    if s_bool('PAYMENT_BUY_GOODS_ENABLED', False):
-        till = (s('PAYMENT_BUY_GOODS_TILL', '') or '').strip()
-        name = (s('PAYMENT_BUY_GOODS_NAME', '') or '').strip()
-        lines = []
-        if till: lines.append(('Till Number', till))
-        if name: lines.append(('Business Name', name))
-        if lines:
-            manual_methods.append({
-                'id': 'buy_goods',
-                'title': 'Buy Goods (Till)',
-                'icon': 'fa-store',
-                'lines': lines,
-            })
-
-    if s_bool('PAYMENT_PAYBILL_ENABLED', False):
-        number  = (s('PAYMENT_PAYBILL_NUMBER', '') or '').strip()
-        account = (s('PAYMENT_PAYBILL_ACCOUNT', '') or '').strip()
-        name    = (s('PAYMENT_PAYBILL_NAME', '') or '').strip()
-        account = account.replace('{company_id}', str(company.id))
-        lines = []
-        if number:  lines.append(('Paybill Number', number))
-        if account: lines.append(('Account Number', account))
-        if name:    lines.append(('Business Name', name))
-        if lines:
-            manual_methods.append({
-                'id': 'paybill',
-                'title': 'Paybill',
-                'icon': 'fa-file-invoice',
-                'lines': lines,
-            })
-
-    if s_bool('PAYMENT_SEND_MONEY_ENABLED', False):
-        phone = (s('PAYMENT_SEND_MONEY_PHONE', '') or '').strip()
-        name  = (s('PAYMENT_SEND_MONEY_NAME', '') or '').strip()
-        lines = []
-        if phone: lines.append(('Phone Number', phone))
-        if name:  lines.append(('Recipient', name))
-        if lines:
-            manual_methods.append({
-                'id': 'send_money',
-                'title': 'Send Money',
-                'icon': 'fa-mobile-alt',
-                'lines': lines,
-            })
-
-    if s_bool('PAYMENT_BANK_ENABLED', False):
-        bank_name = (s('PAYMENT_BANK_NAME', '') or '').strip()
-        acc_name  = (s('PAYMENT_BANK_ACCOUNT_NAME', '') or '').strip()
-        acc_no    = (s('PAYMENT_BANK_ACCOUNT_NUMBER', '') or '').strip()
-        branch    = (s('PAYMENT_BANK_BRANCH', '') or '').strip()
-        swift     = (s('PAYMENT_BANK_SWIFT', '') or '').strip()
-        lines = []
-        if bank_name: lines.append(('Bank', bank_name))
-        if acc_name:  lines.append(('Account Name', acc_name))
-        if acc_no:    lines.append(('Account Number', acc_no))
-        if branch:    lines.append(('Branch', branch))
-        if swift:     lines.append(('SWIFT', swift))
-        if lines:
-            manual_methods.append({
-                'id': 'bank',
-                'title': 'Bank Transfer',
-                'icon': 'fa-university',
-                'lines': lines,
-            })
-
-    api_enabled = s_bool('PAYMENT_MPESA_API_ENABLED', False)
-    stk_toggle  = s_bool('PAYMENT_MPESA_STK_ENABLED', True)
-    stk_enabled = api_enabled or stk_toggle
-
-    hint_payment_methods = None
-    if not stk_enabled and not manual_methods:
-        hint_payment_methods = (
-            'No payment methods configured. '
-            'Enable "M-Pesa API Integration" (Settings → Payment), '
-            'or turn on at least one manual method '
-            '(Buy Goods, Paybill, Send Money, Bank Transfer).'
-        )
-
     latest_sub = company.latest_subscription
     prev_custom = (
         company.subscriptions
@@ -1354,12 +1354,9 @@ def company_payments(request, pk):
         'current_subscription': latest_sub,
         'page_title': 'Renew Subscription',
         'page_subtitle': company.name,
-        'manual_methods':        manual_methods,
-        'stk_enabled':           stk_enabled,
-        'manual_instructions':   s('PAYMENT_MANUAL_INSTRUCTIONS', ''),
-        'hint_payment_methods':  hint_payment_methods,
         'custom_price': prev_custom,
     }
+    context.update(_build_payment_context(company))
     return render(request, 'companies/payments.html', context)
 
 
@@ -1424,6 +1421,7 @@ def my_subscription(request):
         'page_title': 'My Subscription',
         'page_subtitle': f'{company.name} — plan & payments',
     }
+    context.update(_build_payment_context(company))
     return render(request, 'companies/my_subscription.html', context)
 
 
@@ -1592,11 +1590,8 @@ def approve_payment(request, sub_id):
 
     company = sub.company
 
-    # Guard against a stale pending sub overlapping a still-running active one.
     _resolve_new_subscription_dates(company, sub.plan, sub)
 
-    # Expire any other active subs, and cancel sibling pending subs so only
-    # one pending sub can ever be activated at a time.
     company.subscriptions.filter(status='active').exclude(pk=sub.pk).update(status='expired')
     _cancel_sibling_pending_subs(company, keep_sub=sub)
 
@@ -1759,7 +1754,6 @@ def company_payments_initiate(request, pk):
             .first()
         )
 
-        # Renewal stacks from current sub's end; new companies start now.
         start_dt = _next_start_for(company)
         end_dt   = _compute_end_date(plan, start_dt)
 
@@ -1776,7 +1770,6 @@ def company_payments_initiate(request, pk):
 
         amount_to_charge = sub.effective_price
 
-        # Free plans can't be paid via STK — reject cleanly
         if not amount_to_charge or amount_to_charge <= 0:
             sub.delete()
             return JsonResponse({
@@ -2053,7 +2046,6 @@ def company_payments_callback(request):
                     ).order_by('-created_at').first()
 
                 if sub:
-                    # Guard against stale pending dates overlapping an active sub.
                     _resolve_new_subscription_dates(company, sub.plan, sub)
 
                     (
@@ -2126,7 +2118,6 @@ def company_payments_callback(request):
     company = sub.company
 
     if result_code == '0':
-        # Guard against stale pending dates overlapping an active sub.
         _resolve_new_subscription_dates(company, sub.plan, sub)
 
         (
@@ -2206,7 +2197,6 @@ def company_payments_dev_confirm(request, pk):
             status=404,
         )
 
-    # Guard against stale pending dates overlapping an active sub.
     _resolve_new_subscription_dates(company, sub.plan, sub)
 
     company.subscriptions.filter(status='active').exclude(pk=sub.pk).update(status='expired')
