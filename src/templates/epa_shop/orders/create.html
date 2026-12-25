@@ -20,7 +20,7 @@
 
     /* ============================================
        CARD BORDERS & HEADERS (Sky Blue)
-       ============================================ */
+    ============================================ */
     .card {
         border: 2px solid #000000 !important;
         border-radius: 8px !important;
@@ -33,7 +33,7 @@
 
     /* ============================================
        TABLE HEADERS (Yellow Background)
-       ============================================ */
+    ============================================ */
     .table thead th {
         background-color: #ff0707 !important; /* Yellow */
         color: #000000 !important;            /* Black text for readability */
@@ -44,7 +44,7 @@
 
     /* ============================================
        CART TABLE SUB-TITLES (Yellow)
-       ============================================ */
+    ============================================ */
     .cart-subtitle {
         color: #000000 !important; /* Yellow */
         font-weight: 700;
@@ -53,7 +53,7 @@
 
     /* ============================================
        INPUT STYLING (Black BG, White Placeholder, Green Text)
-       ============================================ */
+    ============================================ */
     .form-control, 
     .form-select, 
     textarea.form-control {
@@ -160,23 +160,6 @@
       </div>
       <!-- END OF CART CARD -->
 
-      <!-- NEW: BUTTONS OUTSIDE THE CARD -->
-      <div class="d-flex flex-wrap gap-2 justify-content-end mb-4">
-        <button type="button" class="btn btn-outline-primary btn-sm" id="btnSaveDraft">
-          <i class="bi bi-save me-1"></i>Save To Draft
-        </button>
-        <!-- Drafts Dropdown -->
-        <div class="dropdown">
-          <button class="btn btn-outline-secondary btn-sm dropdown-toggle" type="button" id="draftsDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-            <i class="bi bi-folder me-1"></i>Saved Drafts<span class="badge bg-secondary ms-1" id="draftCount">0</span>
-          </button>
-          <ul class="dropdown-menu dropdown-menu-end shadow" id="draftList" style="min-width: 320px; max-height: 300px; overflow-y: auto;">
-            <li><span class="dropdown-item-text text-muted small">No drafts saved.</span></li>
-          </ul>
-        </div>
-      </div>
-      <!-- END OF BUTTONS -->
-
     </div>
 
     <!-- ============================= -->
@@ -191,7 +174,7 @@
 
           <div class="mb-2">
             <label class="form-label small mb-1">Branch <span class="text-danger">*</span></label>
-            <select id="branchId" class="form-select form-select-sm">
+            <select id="branchId" class="form-select form-select-sm" required>
               <option value="">— Select branch —</option>
               {% for b in branches %}
                 <option value="{{ b.id }}">{{ b.name }}{% if b.code %} ({{ b.code }}){% endif %}</option>
@@ -200,15 +183,15 @@
           </div>
 
           <div class="mb-2">
-            <label class="form-label small mb-1">Customer Name</label>
+            <label class="form-label small mb-1">Customer Name <span class="text-danger">*</span></label>
             <input type="text" id="customerName" class="form-control form-control-sm"
-                   placeholder="Walk-in Customer" value="Walk-in Customer">
+                   placeholder="Walk-in Customer" required>
           </div>
 
           <div class="mb-2">
-            <label class="form-label small mb-1">Phone</label>
+            <label class="form-label small mb-1">Phone <span class="text-danger">*</span></label>
             <input type="tel" id="customerPhone" class="form-control form-control-sm"
-                   placeholder="07XX XXX XXX">
+                   placeholder="07XX XXX XXX" required>
           </div>
 
           <div class="mb-0">
@@ -340,6 +323,9 @@
   const $submitLabel  = document.getElementById("submitLabel");
   const $cartCount    = document.getElementById("cartItemCount");
   const $cartCard     = document.getElementById("cartCard");
+  const $customerName = document.getElementById("customerName");
+  const $customerPhone= document.getElementById("customerPhone");
+  const $branchId     = document.getElementById("branchId");
 
   // -------------------------------------------------------------------
   // HELPERS
@@ -662,13 +648,39 @@
   });
 
   // -------------------------------------------------------------------
+  // VALIDATION (REQUIRED FIELDS)
+  // -------------------------------------------------------------------
+  function validateRequiredFields() {
+    const branchId = $branchId.value.trim();
+    const customerName = $customerName.value.trim();
+    const customerPhone = $customerPhone.value.trim();
+
+    if (!branchId) {
+      showError("Please select a branch.");
+      $branchId.focus();
+      return false;
+    }
+    if (!customerName) {
+      showError("Customer name is required.");
+      $customerName.focus();
+      return false;
+    }
+    if (!customerPhone) {
+      showError("Customer phone is required.");
+      $customerPhone.focus();
+      return false;
+    }
+    return true;
+  }
+
+  // -------------------------------------------------------------------
   // BUILD PAYLOAD
   // -------------------------------------------------------------------
   function buildPayload() {
     return {
-      branch_id:      document.getElementById("branchId").value,
-      customer_name:  document.getElementById("customerName").value.trim() || "Walk-in Customer",
-      customer_phone: document.getElementById("customerPhone").value.trim(),
+      branch_id:      $branchId.value,
+      customer_name:  $customerName.value.trim(),
+      customer_phone: $customerPhone.value.trim(),
       customer_email: document.getElementById("customerEmail").value.trim(),
       payment_mode:   currentPaymentMode(),
       payment_method: $paymentMethod.value,
@@ -690,8 +702,7 @@
     clearError();
 
     if (cart.length === 0) { showError("Add at least one item."); return; }
-    const branchId = document.getElementById("branchId").value;
-    if (!branchId) { showError("Please select a branch."); return; }
+    if (!validateRequiredFields()) { return; }
 
     const mode = currentPaymentMode();
     if (mode === "now") {
@@ -776,6 +787,7 @@
   // -------------------------------------------------------------------
   $btnSaveDraft.addEventListener("click", () => {
     if (cart.length === 0) { showError("Add items before saving a draft."); return; }
+    if (!validateRequiredFields()) { return; }
     clearError();
     fetch(URLS.draftSave, {
       method: "POST",
@@ -857,9 +869,9 @@
     cart = [];
     
     // Fill customer fields
-    document.getElementById("branchId").value = draft.branch_id || "";
-    document.getElementById("customerName").value = draft.customer_name || "";
-    document.getElementById("customerPhone").value = draft.customer_phone || "";
+    $branchId.value = draft.branch_id || "";
+    $customerName.value = draft.customer_name || "";
+    $customerPhone.value = draft.customer_phone || "";
     document.getElementById("customerEmail").value = draft.customer_email || "";
     
     // Set payment mode
