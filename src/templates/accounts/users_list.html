@@ -370,12 +370,13 @@
                         <thead>
                             <tr>
                                 <th style="width:3%;">#</th>
-                                <th style="width:20%;">User</th>
-                                <th style="width:15%;">Company</th>
-                                <th style="width:12%;">Role</th>
-                                <th style="width:10%;">Status</th>
+                                <th style="width:18%;">User</th>
+                                <th style="width:14%;">Company</th>
+                                <th style="width:11%;">Role</th>
+                                <th style="width:8%;">Status</th>
                                 <th style="width:10%;">Joined</th>
-                                <th style="width:30%;" class="text-center">Actions</th>
+                                <th style="width:12%;">Last Login</th>
+                                <th style="width:24%;" class="text-center">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -489,6 +490,15 @@
                                     {{ u.date_joined|date:"d M Y" }}
                                 </td>
 
+                                {# ---------- LAST LOGIN ---------- #}
+                                <td>
+                                    {% if u.last_login %}
+                                        {{ u.last_login|date:"d M Y H:i" }}
+                                    {% else %}
+                                        <span class="badge bg-secondary">Never</span>
+                                    {% endif %}
+                                </td>
+
                                 {# ---------- ACTIONS ---------- #}
                                 <td class="text-center">
                                     <div class="btn-group btn-group-sm" role="group">
@@ -521,7 +531,7 @@
                             </tr>
                             {% empty %}
                             <tr>
-                                <td colspan="7" class="text-center py-4">
+                                <td colspan="8" class="text-center py-4">
                                     <i class="fas fa-users fa-3x d-block mb-3" style="color: #000000;"></i>
                                     <p style="color: #000000;">No users found.</p>
                                     <a href="{% url 'accounts:user-create' %}" class="btn btn-danger btn-sm">
