@@ -252,20 +252,40 @@
         display: flex;
         flex-direction: column;
         height: 100%;
+        overflow: hidden;
     }
     .sales-stock-row .card-body {
         flex: 1;
         overflow: hidden;
         padding: 0;
+        min-width: 0;
     }
+
+    /* Horizontal scroll container for tables */
     .sales-stock-row .table-responsive {
         height: 100%;
         max-height: 460px;
         overflow-y: auto;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        width: 100%;
+        min-width: 0;
     }
+    .sales-stock-row .table-responsive::-webkit-scrollbar { height: 8px; }
+    .sales-stock-row .table-responsive::-webkit-scrollbar-track {
+        background: #f1f1f1;
+        border-radius: 3px;
+    }
+    .sales-stock-row .table-responsive::-webkit-scrollbar-thumb {
+        background: #87CEEB;
+        border-radius: 3px;
+        border: 1px solid #000;
+    }
+
     .sales-stock-row .table-excel {
         table-layout: fixed;
         width: 100%;
+        min-width: 720px;   /* forces horizontal scroll on small screens */
         margin-bottom: 0;
         font-size: 12px;
         border-collapse: collapse;
@@ -379,8 +399,8 @@
         box-sizing: border-box;
     }
     .dash-main {
-        flex: 1 1 0;              /* grow, shrink, base 0 */
-        min-width: 0;             /* critical: prevents flex child overflow */
+        flex: 1 1 0;
+        min-width: 0;
         width: 80%;
         max-width: 80%;
         display: flex;
@@ -456,6 +476,9 @@
         .quick-actions .btn { font-size: 11px; padding: 10px 6px; gap: 4px; }
         .quick-actions .btn i { font-size: 14px; }
         .table-excel th, .table-excel td { padding: 4px 6px; font-size: 11px; }
+        .sales-stock-row .table-excel {
+            min-width: 640px;   /* mobile: scroll horizontally */
+        }
         .sales-stock-row .table-excel th,
         .sales-stock-row .table-excel td { padding: 4px 5px; font-size: 11px; height: 38px; }
     }
@@ -470,6 +493,7 @@
         .admin-announce-sub { font-size: 0.72rem; }
         .admin-announce-meta { font-size: 0.62rem; gap: 6px; }
         .finance-grid { grid-template-columns: 1fr; }
+        .sales-stock-row .table-excel { min-width: 600px; }
     }
 </style>
 {% endblock %}
@@ -938,10 +962,9 @@
                         <a href="{% url 'epa_shop:finance-purchase-records' %}" class="btn btn-success btn-sm"><i class="fas fa-truck"></i> <span>Purchases</span></a>
                         <a href="{% url 'epa_shop:finance-purchase-create' %}" class="btn btn-success btn-sm"><i class="fas fa-truck"></i> <span>New Purchases</span></a>
 
-
                         <a href="/epa_shop/inventory/" class="btn btn-info btn-sm"><i class="fas fa-warehouse"></i> <span>Inventory</span></a>
                         <a href="/epa_shop/inventory/movement/" class="btn btn-secondary btn-sm"><i class="fas fa-history"></i> <span>Movements</span></a>
-                        
+
                         <a href="/companies/expenses/" class="btn btn-danger btn-sm"><i class="fas fa-money-bill-wave"></i> <span>Expenses</span></a>
                         <a href="/companies/reports/" class="btn btn-success btn-sm"><i class="fas fa-chart-line"></i> <span>Reports</span></a>
                     </div>
