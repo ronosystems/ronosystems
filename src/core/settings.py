@@ -212,6 +212,7 @@ MIDDLEWARE = [
     # 4. Housekeeping
     'apps.accounts.middleware.InactivityLogoutMiddleware',
     'apps.accounts.middleware.LoginRequiredMiddleware',
+    'apps.accounts.middleware.LastActivityMiddleware',
 
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'allauth.account.middleware.AccountMiddleware',

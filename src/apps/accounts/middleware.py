@@ -5,6 +5,11 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.contrib.auth.views import redirect_to_login
 from django.urls import resolve, Resolver404
+from datetime import timedelta
+from django.utils import timezone
+
+
+
 
 PUBLIC_PREFIXES = (
     '/auth/',
@@ -103,4 +108,18 @@ class InactivityLogoutMiddleware:
             request.session['_last_activity'] = now
             request.session.modified = True
 
+        return self.get_response(request)
+
+class LastActivityMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.user.is_authenticated:
+            now = timezone.now()
+            last = getattr(request.user, 'last_activity', None)
+            # Throttle DB writes to at most once per minute
+            if last is None or (now - last) > timedelta(seconds=60):
+                request.user.last_activity = now
+                request.user.save(update_fields=['last_activity'])
         return self.get_response(request)

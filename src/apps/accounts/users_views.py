@@ -3,12 +3,14 @@
 SUPER ADMIN - GLOBAL USERS CRUD
 """
 import json
+from datetime import timedelta
+
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import BooleanField, Case, Q, Value, When
 from django.utils import timezone
 
 from apps.companies.models import Company
@@ -17,10 +19,15 @@ from apps.accounts.models import Membership
 
 User = get_user_model()
 
+# Online if the user was active within this many minutes
+ONLINE_WINDOW_MINUTES = 2
+
+
 def _is_super_admin(user):
     return user.is_authenticated and (
         user.is_superuser or getattr(user, 'role', '') == 'super_admin'
     )
+
 
 SUPER_ADMIN_ROLES = [
     ('super_admin', 'Super Admin - Platform Boss'),
@@ -44,6 +51,7 @@ SUPER_ADMIN_ROLES = [
     ('member', 'Member'),
 ]
 
+
 # ============================================
 # LIST
 # ============================================
@@ -59,10 +67,19 @@ def user_list(request):
     role_filter = request.GET.get('role', '').strip()
     status_filter = request.GET.get('status', '').strip()
 
+    online_cutoff = timezone.now() - timedelta(minutes=ONLINE_WINDOW_MINUTES)
+
     users = (
         User.objects.all()
         .select_related('company')
         .prefetch_related('memberships__company', 'memberships__branch')
+        .annotate(
+            online=Case(
+                When(last_activity__gte=online_cutoff, then=Value(True)),
+                default=Value(False),
+                output_field=BooleanField(),
+            )
+        )
         .order_by('-date_joined')
     )
 
@@ -104,6 +121,7 @@ def user_list(request):
         },
     }
     return render(request, 'accounts/users_list.html', context)
+
 
 # ============================================
 # CREATE
@@ -220,6 +238,7 @@ def user_create(request):
 
     return render(request, 'accounts/users_form.html', form_context())
 
+
 # ============================================
 # DETAIL
 # ============================================
@@ -260,7 +279,7 @@ def user_detail(request, user_id):
             else:
                 messages.success(request, f"Membership updated: {user.username} -> {company.name} ({role})")
         return redirect('accounts:user-detail', user_id=user.id)
-    
+
     context = {
         'detail_user': user,
         'memberships': user.memberships.select_related('company', 'branch').order_by('-is_primary', '-created_at'),
@@ -273,6 +292,7 @@ def user_detail(request, user_id):
         'roles_by_type_json': json.dumps(BUSINESS_TYPE_ROLES),
     }
     return render(request, 'accounts/users_detail.html', context)
+
 
 # ============================================
 # EDIT
@@ -377,6 +397,7 @@ def user_edit(request, user_id):
     }
     return render(request, 'accounts/users_form.html', context)
 
+
 # ============================================
 # ASSIGN COMPANY ADMIN
 # ============================================
@@ -430,6 +451,7 @@ def assign_company_admin(request, user_id):
         'companies': companies,
     })
 
+
 # ============================================
 # COMPANY USERS (Filtered by specific company)
 # ============================================
@@ -437,13 +459,22 @@ def assign_company_admin(request, user_id):
 @user_passes_test(_is_super_admin)
 def company_users(request, company_id):
     company = get_object_or_404(Company, id=company_id)
-    
+
+    online_cutoff = timezone.now() - timedelta(minutes=ONLINE_WINDOW_MINUTES)
+
     users = (
         User.objects.filter(
             Q(company=company) | Q(memberships__company=company)
         )
         .select_related('company')
         .prefetch_related('memberships__company', 'memberships__branch')
+        .annotate(
+            online=Case(
+                When(last_activity__gte=online_cutoff, then=Value(True)),
+                default=Value(False),
+                output_field=BooleanField(),
+            )
+        )
         .distinct()
         .order_by('-date_joined')
     )
@@ -465,8 +496,9 @@ def company_users(request, company_id):
         },
         'companies': Company.objects.filter(is_active=True).order_by('name'),
     }
-    
+
     return render(request, 'accounts/users_list.html', context)
+
 
 # ============================================
 # TOGGLE STATUS
@@ -481,7 +513,7 @@ def user_toggle_status(request, user_id):
 
     if request.method == 'POST':
         user.is_active = not user.is_active
-        user.save(update_fields=['is_active']) # Triggers the signal to sync status
+        user.save(update_fields=['is_active'])  # Triggers the signal to sync status
 
         Membership.objects.filter(user=user).update(is_active=user.is_active)
 
@@ -489,6 +521,7 @@ def user_toggle_status(request, user_id):
         messages.success(request, f"User '{user.username}' {status}.")
 
     return redirect('accounts:user-list')
+
 
 # ============================================
 # DELETE (Hard Delete)
@@ -504,7 +537,7 @@ def user_delete(request, user_id):
     if request.method == 'POST':
         username = user.username
         # Hard delete triggers CASCADE for Memberships and Chama Members
-        user.delete() 
+        user.delete()
 
         messages.success(
             request,

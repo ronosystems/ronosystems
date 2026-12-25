@@ -157,7 +157,7 @@
         border-radius: 50px; 
         font-size: 12px; 
         border: 1px solid #000000; 
-        color: #ffffff !important; /* Force white text for dark backgrounds */
+        color: #ffffff !important;
         font-weight: 600;
         display: inline-block;
     }
@@ -165,7 +165,7 @@
     .badge-company_admin { background: #2ed573; }
     .badge-company_manager { background: #1e90ff; }
     .badge-company_staff { background: #ffa502; }
-    .badge-cashier { background: #eccc68; color: #000000 !important; } /* Dark text for light bg */
+    .badge-cashier { background: #eccc68; color: #000000 !important; }
     .badge-company_cashier { background: #eccc68; color: #000000 !important; }
     .badge-technician { background: #a55eea; }
     .badge-company_technician { background: #a55eea; }
@@ -216,6 +216,53 @@
     small.text-muted { color: #000000 !important; }
 
     /* ============================================
+       ONLINE INDICATOR
+    ============================================ */
+    .online-indicator {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        vertical-align: middle;
+    }
+
+    .online-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+    }
+
+    .online-dots span {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: #2ed573;
+        border: 1px solid #000000;
+        display: inline-block;
+        animation: onlinePulse 1.4s infinite ease-in-out;
+    }
+
+    .online-dots span:nth-child(1) { animation-delay: 0s; }
+    .online-dots span:nth-child(2) { animation-delay: 0.2s; }
+    .online-dots span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes onlinePulse {
+        0%, 80%, 100% { opacity: 0.35; transform: scale(0.85); }
+        40% { opacity: 1; transform: scale(1); }
+    }
+
+    .online-label {
+        font-size: 10px;
+        font-weight: 700;
+        color: #155724;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+
+    .last-login-offline {
+        color: #000000;
+    }
+
+    /* ============================================
        RESPONSIVE
     ============================================ */
     @media (max-width: 768px) {
@@ -240,6 +287,8 @@
             text-align: center;
         }
         .btn-primary { font-size: 12px; padding: 6px 12px; }
+        .online-label { font-size: 8px; }
+        .online-dots span { width: 4px; height: 4px; }
     }
 
     @media (max-width: 480px) {
@@ -257,6 +306,8 @@
         .card-body { padding: 10px; }
         .btn-primary { font-size: 11px; padding: 4px 8px; }
         .d-flex.justify-content-between p { font-size: 11px; margin-bottom: 0; }
+        .online-label { font-size: 7px; }
+        .online-dots span { width: 3px; height: 3px; }
     }
 </style>
 {% endblock %}
@@ -492,8 +543,19 @@
 
                                 {# ---------- LAST LOGIN ---------- #}
                                 <td>
-                                    {% if u.last_login %}
-                                        {{ u.last_login|date:"d M Y H:i" }}
+                                    {% if u.online %}
+                                        <div class="online-indicator" title="Currently online">
+                                            <span class="online-dots">
+                                                <span></span><span></span><span></span>
+                                            </span>
+                                            <span class="online-label">Online</span>
+                                        </div>
+                                        <br>
+                                        <small class="last-login-offline">{{ u.last_login|date:"d M Y H:i" }}</small>
+                                    {% elif u.last_login %}
+                                        <span class="last-login-offline">{{ u.last_login|date:"d M Y H:i" }}</span>
+                                        <br>
+                                        <small class="last-login-offline" style="font-size:10px;">Offline</small>
                                     {% else %}
                                         <span class="badge bg-secondary">Never</span>
                                     {% endif %}
