@@ -222,7 +222,6 @@
                                 <select class="form-select" name="plan" id="planSelect" required>
                                     {% for plan in plans %}
                                     <option value="{{ plan.id }}"
-                                            data-price="{{ plan.price }}"
                                             data-currency="{{ plan.currency }}"
                                             data-cycle="{{ plan.get_billing_cycle_display }}"
                                             data-desc="{{ plan.description }}"
@@ -236,15 +235,16 @@
                                             data-bulk="{{ plan.has_bulk_import|yesno:'1,0' }}"
                                             data-domain="{{ plan.has_custom_domain|yesno:'1,0' }}"
                                             data-mpesa="{{ plan.has_mpesa_integration|yesno:'1,0' }}"
-                                            {% if form_data.plan == plan.id|stringformat:"s" %}selected{% elif not is_edit and plan.name == 'free' %}selected{% endif %}>
-                                        {{ plan.display_name }} — {{ plan.currency }} {{ plan.price }}/{{ plan.get_billing_cycle_display }}
+                                            data-kind="{{ plan.plan_kind }}"
+                                            {% if form_data.plan == plan.id|stringformat:"s" %}selected{% elif not is_edit and plan.plan_kind == 'free' %}selected{% endif %}>
+                                        {{ plan.display_name }}{% if not plan.is_active %} (Inactive){% endif %}
                                     </option>
                                     {% endfor %}
                                 </select>
                                 <div class="plan-preview" id="planPreview"></div>
                             </div>
 
-                            {# ============ NEW: CUSTOM PRICE FOR THIS COMPANY ============ #}
+                            {# ============ CUSTOM PRICE FOR THIS COMPANY ============ #}
                             <div class="custom-price-box">
                                 <label for="customPrice">
                                     <i class="fas fa-tags"></i> Custom Price for This Company
@@ -257,7 +257,7 @@
                                            id="customPrice"
                                            step="0.01"
                                            min="0"
-                                           placeholder="Leave blank to use plan default"
+                                           placeholder="Leave blank for FREE plan"
                                            value="{{ form_data.custom_price|default:'' }}">
                                 </div>
                                 <div class="help-text" id="customPriceHint">
@@ -315,17 +315,17 @@
 
 <script>
 (function () {
-    const planSelect   = document.getElementById('planSelect');
-    const preview      = document.getElementById('planPreview');
-    const subStart     = document.getElementById('subStart');
-    const nameInput    = document.getElementById('nameInput');
-    const subInput     = document.getElementById('subdomainInput');
-    const previewEl    = document.getElementById('subdomainPreview');
+    const planSelect     = document.getElementById('planSelect');
+    const preview        = document.getElementById('planPreview');
+    const subStart       = document.getElementById('subStart');
+    const nameInput      = document.getElementById('nameInput');
+    const subInput       = document.getElementById('subdomainInput');
+    const previewEl      = document.getElementById('subdomainPreview');
     const localPreviewEl = document.getElementById('subdomainLocalPreview');
-    const currencyEl   = document.getElementById('priceCurrency');
-    const priceInput   = document.getElementById('customPrice');
-    const priceHint    = document.getElementById('customPriceHint');
-    let   subTouched   = !!subInput.value;
+    const currencyEl     = document.getElementById('priceCurrency');
+    const priceInput     = document.getElementById('customPrice');
+    const priceHint      = document.getElementById('customPriceHint');
+    let   subTouched     = !!subInput.value;
 
     function slugify(s) {
         return s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -358,20 +358,38 @@
         if (opt.dataset.domain === '1')   feats.push('Custom Domain');
         if (opt.dataset.mpesa === '1')    feats.push('M-Pesa Integration');
 
-        let html = `<div class="price">${opt.dataset.currency || ''} ${opt.dataset.price || '0'} <span style="font-weight:400;">/ ${opt.dataset.cycle || ''}</span></div>`;
+        const kind = (opt.dataset.kind || '').toLowerCase();
+        const currency = opt.dataset.currency || 'KES';
+
+        let priceLine = '';
+        if (kind === 'free') {
+            priceLine = `<div class="price">FREE <span style="font-weight:400;">/ ${opt.dataset.cycle || ''}</span></div>`;
+        } else if (priceInput && priceInput.value) {
+            priceLine = `<div class="price">${currency} ${parseFloat(priceInput.value).toFixed(2)} <span style="font-weight:400;">/ ${opt.dataset.cycle || ''}</span> (custom)</div>`;
+        } else {
+            priceLine = `<div class="price">${currency} — custom per company <span style="font-weight:400;">/ ${opt.dataset.cycle || ''}</span></div>`;
+        }
+
+        let html = priceLine;
         if (opt.dataset.desc) html += `<div style="margin-top:4px;">${opt.dataset.desc}</div>`;
         html += `<div style="margin-top:6px;"><strong>Limits:</strong> ${opt.dataset.maxEmp || '-'} employees · ${opt.dataset.maxBranch || '-'} branches · ${opt.dataset.storage || '-'} MB storage</div>`;
         if (feats.length) html += `<ul class="feat-list">${feats.map(f => `<li><i class="fas fa-check"></i>${f}</li>`).join('')}</ul>`;
         preview.innerHTML = html;
 
-        // ---- Update the custom-price currency symbol + hint ----
-        if (currencyEl) currencyEl.textContent = opt.dataset.currency || 'KES';
-        if (priceHint && opt) {
-            const planPrice = opt.dataset.price || '0';
-            priceHint.textContent = `Optional. Leave blank to use the plan's default (${opt.dataset.currency || 'KES'} ${planPrice}).`;
+        if (currencyEl) currencyEl.textContent = currency;
+        if (priceHint) {
+            if (kind === 'free') {
+                priceHint.textContent = 'This plan is FREE — leave blank.';
+            } else {
+                priceHint.textContent = `Required for paid plans. Leave blank only for FREE plans.`;
+            }
         }
     }
+
     planSelect.addEventListener('change', renderPreview);
+    if (priceInput) {
+        priceInput.addEventListener('input', renderPreview);
+    }
     renderPreview();
     updateSubPreview();
 })();

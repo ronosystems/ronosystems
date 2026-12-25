@@ -3,6 +3,7 @@
 from decimal import Decimal, InvalidOperation
 
 from django.conf import settings as django_settings
+from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
 
@@ -38,27 +39,37 @@ def _as_int(value, default=0):
 # ============================================================
 
 class Plan(models.Model):
-    """Subscription plans for companies."""
+    """Subscription plans for companies.
+
+    NOTE: Pricing is no longer stored on Plan. Each company/tenant has its
+    own negotiated price via `Subscription.custom_price`. Plan describes
+    only *what you get* (features + limits + billing cycle).
+    """
 
     PLAN_TYPES = (
-        ('free', 'FREE'),
-        ('basic', 'BASIC'),
-        ('premium', 'PREMIUM'),
-        ('standard', 'STANDARD'),
-        ('enterprise', 'ENTERPRISE'),
+        ('free',           'FREE'),
+        ('basic',          'BASIC'),
+        ('basic pro',      'BASIC PRO'),
+        ('basic pro plus', 'BASIC PRO PLUS'),
+        ('premium',        'PREMIUM'),
+        ('premium pro',    'PREMIUM PRO'),
+        ('premium pro plus', 'PREMIUM PRO PLUS'),
+        ('standard',       'STANDARD'),
+        ('standard pro',   'STANDARD PRO'),
+        ('standard pro plus', 'STANDARD PRO PLUS'),
+        ('enterprise',     'ENTERPRISE'),
+        ('enterprise pro', 'ENTERPRISE PRO'),
+        ('enterprise pro plus', 'ENTERPRISE PRO PLUS'),
     )
 
     BILLING_CYCLES = (
-        ('monthly', 'Monthly'),
-        ('yearly', 'Yearly'),
-        ('lifetime', 'Lifetime'),
+        ('daily',    'DAILY'),
+        ('weekly',   'WEEKLY'),
+        ('monthly',  'MONTHLY'),
+        ('yearly',   'YEARLY'),
+        ('lifetime', 'LIFETIME'),
     )
 
-    # CHANGED: `name` is no longer `choices`+`unique` — that combination
-    # limited you to 5 plans ever. We keep `plan_kind` for the grouping
-    # (used by the UI to say "show all Premium plans"), and make
-    # (name, billing_cycle) unique so Premium Monthly and Premium Yearly
-    # can coexist as separate purchasable rows.
     plan_kind = models.CharField(
         max_length=20,
         choices=PLAN_TYPES,
@@ -72,8 +83,7 @@ class Plan(models.Model):
     display_name = models.CharField(max_length=100)
     description = models.TextField(blank=True)
 
-    # Pricing
-    price = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # Billing cycle + currency (price lives on Subscription.custom_price)
     billing_cycle = models.CharField(
         max_length=20, choices=BILLING_CYCLES, default='monthly',
     )
@@ -90,8 +100,8 @@ class Plan(models.Model):
     has_custom_branding = models.BooleanField(default=False)
     has_mpesa_integration = models.BooleanField(default=False)
     has_treasury = models.BooleanField(default=False)
-    has_workshop = models.BooleanField(default=False,)
-    has_advanced_reports = models.BooleanField(default=False)    
+    has_workshop = models.BooleanField(default=False)
+    has_advanced_reports = models.BooleanField(default=False)
     has_priority_support = models.BooleanField(default=False)
     has_api_access = models.BooleanField(default=False)
     has_bulk_import = models.BooleanField(default=False)
@@ -112,26 +122,23 @@ class Plan(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    # NEW: Single source of truth for feature flags. Iterating this list
-    # drives forms, serialization, and get_feature_list() — so adding a
-    # new feature is a one-line change instead of eight.
+    # Single source of truth for feature flags.
     FEATURE_FLAGS = (
-        ('has_custom_domain',       'Custom Domain'),
-        ('has_custom_branding',     'Custom Branding'),
-        ('has_mpesa_integration',   'M-Pesa Integration'),
-        ('has_treasury',            'MpesaShop'),
-        ('has_workshop',            'Workshop'),
-        ('has_advanced_reports',    'Advanced Reports'),   
-        ('has_priority_support',    'Priority Support'),
-        ('has_api_access',          'API Access'),
-        ('has_bulk_import',         'Bulk Import'),
-        ('has_ai_assistant',        'Ai Assistant'),
+        ('has_custom_domain',     'Custom Domain'),
+        ('has_custom_branding',   'Custom Branding'),
+        ('has_mpesa_integration', 'M-Pesa Integration'),
+        ('has_treasury',          'MpesaShop'),
+        ('has_workshop',          'Workshop'),
+        ('has_advanced_reports',  'Advanced Reports'),
+        ('has_priority_support',  'Priority Support'),
+        ('has_api_access',        'API Access'),
+        ('has_bulk_import',       'Bulk Import'),
+        ('has_ai_assistant',      'Ai Assistant'),
     )
 
     class Meta:
         db_table = 'plans'
-        ordering = ['order', 'price']
-        # CHANGED: name alone is no longer unique.
+        ordering = ['order', 'name']
         unique_together = (('name', 'billing_cycle'),)
         indexes = [
             models.Index(fields=['is_active', 'order']),
@@ -160,13 +167,21 @@ class Plan(models.Model):
                 features.append(label)
         return features
 
+    @property
+    def is_free(self):
+        return self.plan_kind == 'free'
+
 
 # ============================================================
 # SUBSCRIPTION
 # ============================================================
 
 class Subscription(models.Model):
-    """A company's subscription to a plan."""
+    """A company's subscription to a plan.
+
+    Pricing lives on `custom_price` — one company can negotiate a different
+    amount than another for the same plan. `Plan` has no price field.
+    """
 
     STATUS_CHOICES = (
         ('active', 'Active'),
@@ -187,10 +202,15 @@ class Subscription(models.Model):
         related_name='subscriptions',
     )
 
-    custom_price = models.DecimalField(max_digits=10, decimal_places=2,
+    custom_price = models.DecimalField(
+        max_digits=10, decimal_places=2,
         null=True, blank=True,
-        help_text="Company-specific price. Falls back to plan.price when empty.")
-        
+        help_text=(
+            "Company-specific price. Required for paid plans; "
+            "leave blank for free plans (plan_kind='free')."
+        ),
+    )
+
     start_date = models.DateTimeField(default=timezone.now)
     end_date = models.DateTimeField(null=True, blank=True)
 
@@ -240,19 +260,52 @@ class Subscription(models.Model):
         return f"{self.company.name} - {self.plan.display_name}"
 
     # ============================================
+    # VALIDATION
+    # ============================================
+
+    def clean(self):
+        """
+        Paid plans must have a custom_price. Free plans may leave it blank.
+
+        This is a soft validation (called by ModelForm / admin). Direct
+        `.save()` calls bypass it — view code should still validate or set
+        `custom_price` before saving.
+        """
+        super().clean()
+
+        if self.plan_id:
+            plan_kind = (self.plan.plan_kind or '').lower()
+            is_free_plan = plan_kind == 'free'
+
+            if not is_free_plan and self.custom_price is None:
+                raise ValidationError({
+                    'custom_price': (
+                        'Custom price is required for paid plans. '
+                        'Leave blank only for FREE plans.'
+                    ),
+                })
+
+            if is_free_plan and self.custom_price not in (None, Decimal('0')):
+                raise ValidationError({
+                    'custom_price': 'Free plans must have a price of 0 or blank.',
+                })
+
+    # ============================================
     # PRICING
     # ============================================
 
     @property
     def effective_price(self):
         """
-        The amount this company should pay for this subscription.
-        Uses `custom_price` when set; otherwise falls back to the plan's
-        default price.
+        The amount this company pays for this subscription.
+
+        With per-tenant pricing, `custom_price` is the only source of
+        truth. Free plans default to 0; paid plans must have a
+        `custom_price` set (validated by `clean()` and `approve()`).
         """
         if self.custom_price is not None:
             return self.custom_price
-        return self.plan.price if self.plan_id else Decimal('0')
+        return Decimal('0')
 
     # ============================================
     # CORE HELPERS
@@ -302,7 +355,6 @@ class Subscription(models.Model):
         Days until end_date.
         - None if lifetime (no end_date)
         - 0 if already expired or expiring today
-        Kept clamped for backwards compatibility with templates.
         """
         if not self.end_date:
             return None
@@ -311,10 +363,7 @@ class Subscription(models.Model):
 
     @property
     def signed_days_until_expiry(self):
-        """
-        NEW: Like days_until_expiry but can be negative.
-        Useful for analytics; templates should use display_state instead.
-        """
+        """Like days_until_expiry but can be negative."""
         if not self.end_date:
             return None
         return (self.end_date - timezone.now()).days
@@ -358,12 +407,15 @@ class Subscription(models.Model):
     def has_receipt(self):
         return bool(self.payment_receipt and self.payment_receipt.strip())
 
+    # Auto-confirmed payment methods (do not require manual review)
+    AUTO_METHODS = {'mpesa', 'stk', 'card', 'stripe'}
+
     @property
     def is_manual_pending(self):
-        """Pending manual payment awaiting review (not M-Pesa/STK)."""
+        """Pending manual payment awaiting review (not auto-confirmed)."""
         if self.status != 'pending' or not self.payment_method:
             return False
-        return self.payment_method not in ('mpesa', 'stk')
+        return self.payment_method.lower() not in self.AUTO_METHODS
 
     def get_receipt_url(self):
         """Cloudinary URL (image or raw) with a MEDIA_URL fallback."""
@@ -403,11 +455,23 @@ class Subscription(models.Model):
     def approve(self, by_user, note='', save=True):
         """
         Approve this pending payment → status becomes 'active'.
-        Expires any other active subscription for the same company and
-        rebuilds the Company cache. All writes are atomic.
+
+        - Guard: paid plans require `custom_price`.
+        - Expires any other active subscription for the same company.
+        - Syncs the Company's cached plan/dates via
+          `sync_company_from_subscription()`.
         """
         if self.status != 'pending':
             return False
+
+        # Guard: paid plans must have a price before approval
+        if self.plan_id:
+            plan_kind = (self.plan.plan_kind or '').lower()
+            if plan_kind != 'free' and self.custom_price is None:
+                raise ValueError(
+                    'Cannot approve a paid subscription without custom_price. '
+                    'Set the price first.'
+                )
 
         # Expire other active subs (skip self).
         (self.company.subscriptions
@@ -425,7 +489,6 @@ class Subscription(models.Model):
                 'status', 'reviewed_by', 'reviewed_at',
                 'review_note', 'updated_at',
             ])
-            # NEW: all Company-side sync flows through one function.
             sync_company_from_subscription(self.company)
 
         return True
@@ -451,7 +514,7 @@ class Subscription(models.Model):
 
     @transaction.atomic
     def cancel(self, by_user=None, note='', save=True):
-        """NEW: Cancel an active subscription (not just pending ones)."""
+        """Cancel an active or pending subscription."""
         if self.status not in ('active', 'pending'):
             return False
 
@@ -509,8 +572,11 @@ def sync_company_from_subscription(company, active_sub=None):
     Rebuild Company.plan / subscription_start / subscription_end / status /
     is_active from the company's CURRENT active subscription.
 
-    If `active_sub` is passed, we trust the caller that it's the active one.
-    Otherwise we look it up.
+    - If `active_sub` is passed, we trust the caller that it's the active one.
+    - Otherwise we look it up (latest active subscription by created_at).
+    - When no active sub exists, the Company is marked inactive but
+      `company.plan` is preserved as the last-known plan so the UI can
+      still say "Your Premium subscription expired on …".
     """
     if active_sub is None:
         active_sub = (
@@ -531,9 +597,6 @@ def sync_company_from_subscription(company, active_sub=None):
             'status', 'is_active',
         ])
     else:
-        # No active sub → mark company inactive but DO NOT clear company.plan.
-        # Keeping the last known plan preserves history and lets the UI
-        # show "Your Premium subscription expired on …".
         company.status = 'inactive'
         company.is_active = False
         company.save(update_fields=['status', 'is_active'])

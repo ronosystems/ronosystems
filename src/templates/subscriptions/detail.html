@@ -138,12 +138,8 @@
         text-align: center;
         font-size: 12px;
     }
-    .feature-list li.disabled i {
-        color: #dc3545;
-    }
-    .feature-list li.disabled {
-        color: #999;
-    }
+    .feature-list li.disabled i { color: #dc3545; }
+    .feature-list li.disabled   { color: #999; }
 
     /* ============================================ */
     /* BUTTONS                                       */
@@ -245,14 +241,48 @@
                             <div class="info-label"><i class="fas fa-crown"></i> Plan</div>
                             <div class="info-value">{{ subscription.plan.display_name }}</div>
                             <div class="info-sub">
-                                {{ subscription.plan.currency }} {{ subscription.plan.price|floatformat:0 }}
+                                {{ subscription.plan.get_billing_cycle_display }}
+                                · {{ subscription.plan.plan_kind|upper }}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {# ---------- Row 2: Custom Price + Effective Price ---------- #}
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <div class="info-block">
+                            <div class="info-label"><i class="fas fa-tags"></i> Custom Price (per-tenant)</div>
+                            <div class="info-value">
+                                {% if subscription.custom_price is not None %}
+                                    {{ subscription.plan.currency|default:'KES' }} {{ subscription.custom_price|floatformat:2 }}
+                                {% else %}
+                                    <span style="opacity:0.6;">Not set</span>
+                                {% endif %}
+                            </div>
+                            <div class="info-sub">
+                                {% if subscription.custom_price is not None %}
+                                    Negotiated for {{ subscription.company.name }}
+                                {% else %}
+                                    Falls back to 0 for free plans
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="info-block" style="border-color:#28a745;">
+                            <div class="info-label"><i class="fas fa-coins"></i> Effective Price</div>
+                            <div class="info-value" style="color:#1a7f37;">
+                                {{ subscription.plan.currency|default:'KES' }} {{ subscription.effective_price|floatformat:2 }}
+                            </div>
+                            <div class="info-sub">
                                 / {{ subscription.plan.get_billing_cycle_display }}
                             </div>
                         </div>
                     </div>
                 </div>
 
-                {# ---------- Row 2: Status + Days Remaining ---------- #}
+                {# ---------- Row 3: Status + Days Remaining ---------- #}
                 <div class="row g-2 mb-2">
                     <div class="col-md-6">
                         <div class="info-block">
@@ -297,7 +327,7 @@
                     </div>
                 </div>
 
-                {# ---------- Row 3: Start + End ---------- #}
+                {# ---------- Row 4: Start + End ---------- #}
                 <div class="row g-2 mb-2">
                     <div class="col-md-6">
                         <div class="info-block">
@@ -321,7 +351,7 @@
                     </div>
                 </div>
 
-                {# ---------- Row 4: Payment ---------- #}
+                {# ---------- Row 5: Payment ---------- #}
                 <div class="row g-2">
                     <div class="col-12">
                         <div class="info-block">
@@ -345,9 +375,9 @@
 
             </div>
         </div>
-        
+
         {# ---------- COMPANY INFO ---------- #}
-        <div class="card">
+        <div class="card mt-3">
             <div class="card-header">
                 <h6><i class="fas fa-building"></i> Company Details</h6>
             </div>
@@ -382,7 +412,6 @@
                 <h6><i class="fas fa-cog"></i> Quick Actions</h6>
             </div>
             <div class="card-body d-grid gap-2">
-                {# Renew — jumps to the company payments page #}
                 <a href="{% url 'companies:company-payments' subscription.company.id %}"
                    class="btn btn-success">
                     <i class="fas fa-credit-card"></i> Renew / Pay Now
@@ -406,7 +435,6 @@
                 </a>
             </div>
         </div>
-
 
         {# ---------- PLAN FEATURES ---------- #}
         <div class="card mt-3">

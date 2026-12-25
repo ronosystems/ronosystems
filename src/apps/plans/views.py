@@ -1,6 +1,7 @@
 # apps/plans/views.py
 
 from decimal import Decimal, InvalidOperation
+
 from apps.companies.support_utils import get_active_company
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
@@ -58,28 +59,30 @@ def _as_int(value, default=0):
 
 
 def _apply_plan_form(plan, post):
-    """
-    Populate a Plan from POST data. Single source of truth for
-    create + edit so they can never drift apart.
-
-    NOTE: price / currency / billing_cycle are NOT submitted by the
-    plan form anymore — those are per-company / custom-set elsewhere.
-    On CREATE we set safe model defaults; on EDIT we leave them alone.
-
-    Returns (plan, error_message_or_None).
-    """
-    name = (post.get('name') or '').strip()
-    if not name:
-        return plan, 'Plan name is required.'
+    import re
 
     plan_kind = post.get('plan_kind') or 'basic'
     valid_kinds = {k for k, _ in Plan.PLAN_TYPES}
     if plan_kind not in valid_kinds:
         plan_kind = 'basic'
 
-    plan.name = name
+    billing_cycle = post.get('billing_cycle') or plan.billing_cycle or 'monthly'
+    valid_cycles = {c for c, _ in Plan.BILLING_CYCLES}
+    if billing_cycle not in valid_cycles:
+        billing_cycle = 'monthly'
+
+    # Auto-generate internal name: "<plan-kind>-<billing-cycle>"
+    def _slug(s):
+        s = str(s or '').lower().strip()
+        s = re.sub(r'[^a-z0-9\-_]+', '-', s)
+        s = re.sub(r'-+', '-', s).strip('-')
+        return s
+
+    auto_name = f"{_slug(plan_kind)}-{_slug(billing_cycle)}"
+
+    plan.name = auto_name
     plan.plan_kind = plan_kind
-    plan.display_name = (post.get('display_name') or name.title()).strip()
+    plan.billing_cycle = billing_cycle
     plan.description = post.get('description', '')
     plan.max_employees = _as_int(post.get('max_employees'), 5)
     plan.max_companies = _as_int(post.get('max_companies'), 1)
@@ -87,21 +90,23 @@ def _apply_plan_form(plan, post):
     plan.max_storage = _as_int(post.get('max_storage'), 100)
     plan.is_active = post.get('is_active') == 'on'
     plan.is_featured = post.get('is_featured') == 'on'
-    plan.order = _as_int(post.get('order'), 0)
 
-    # Iterate FEATURE_FLAGS so adding a new flag never needs a view edit.
+    # display_name: derive from kind + cycle
+    kind_label = dict(Plan.PLAN_TYPES).get(plan_kind, plan_kind).replace('-', ' ')
+    cycle_label = dict(Plan.BILLING_CYCLES).get(billing_cycle, billing_cycle)
+    plan.display_name = f"{kind_label} {cycle_label}".strip().title()
+
+    # order: keep existing on edit, default 0 on create
+    if not plan.pk:
+        plan.order = _as_int(post.get('order'), 0)
+
     for flag, _label in Plan.FEATURE_FLAGS:
         setattr(plan, flag, post.get(flag) == 'on')
 
-    # Pricing / currency / cycle: only set on CREATE with safe defaults.
-    # On EDIT: leave whatever is already stored on the plan.
     if not plan.pk:
-        plan.price = _as_decimal(post.get('price', 0))
-        plan.billing_cycle = post.get('billing_cycle') or 'monthly'
         plan.currency = (post.get('currency') or 'KES').strip().upper()[:3]
 
     return plan, None
-
 
 def _subscription_features(plan):
     """Feature dict for a plan — safe when plan is None."""
@@ -136,9 +141,6 @@ def _can_view_company_subscription(user, company):
 def company_subscription(request):
     """
     Show ONLY the logged-in user's company subscription + payments.
-    - Current plan
-    - Active / past subscriptions for THIS company only
-    - Available plans (filtered by company business_type)
     """
     company, is_viewing_company = get_active_company(request)
 
@@ -175,7 +177,7 @@ def company_subscription(request):
     current_sub = active_sub or latest_sub
     current_plan = company.current_plan
 
-    # ---- Payments / history (this company ONLY) ----
+    # ---- Payments / history ----
     subscriptions = (
         Subscription.objects
         .filter(company=company)
@@ -191,7 +193,7 @@ def company_subscription(request):
             Q(allowed_business_types=business_type) |
             Q(allowed_business_types__isnull=True)
         ).distinct()
-    available_plans = plans_qs.order_by('order', 'price')
+    available_plans = plans_qs.order_by('order', 'name')
 
     pending_subs = subscriptions.filter(status='pending')
 
@@ -217,7 +219,7 @@ def company_subscription(request):
 @login_required
 @staff_member_required
 def plan_list(request):
-    plans = Plan.objects.all().order_by('order', 'price')
+    plans = Plan.objects.all().order_by('order', 'name')
     context = {
         'plans': plans,
         'total_count': plans.count(),
@@ -244,7 +246,6 @@ def plan_create(request):
             messages.error(request, error)
             return _render_plan_form(request, business_types, is_edit=False)
 
-        # Uniqueness check (name, billing_cycle) — matches the model constraint.
         if Plan.objects.filter(
             name=plan.name, billing_cycle=plan.billing_cycle
         ).exists():
@@ -317,7 +318,6 @@ def plan_edit(request, pk):
                 request, business_types, plan=plan, is_edit=True,
             )
 
-        # Uniqueness check excluding self.
         if Plan.objects.filter(
             name=plan.name, billing_cycle=plan.billing_cycle,
         ).exclude(pk=pk).exists():
@@ -489,7 +489,7 @@ def subscription_detail(request, pk):
 @staff_member_required
 def subscription_create(request):
     companies = Company.objects.all().order_by('name')
-    plans = Plan.objects.filter(is_active=True).order_by('order', 'price')
+    plans = Plan.objects.filter(is_active=True).order_by('order', 'name')
     preset_plan_id = request.GET.get('plan')
 
     if request.method == 'POST':
@@ -516,6 +516,12 @@ def subscription_create(request):
             payment_method = request.POST.get('payment_method', '')
             payment_reference = request.POST.get('payment_reference', '')
 
+            # Per-tenant pricing — custom_price comes from the form.
+            custom_price_raw = request.POST.get('custom_price', '').strip()
+            custom_price = (
+                _as_decimal(custom_price_raw) if custom_price_raw != '' else None
+            )
+
             if end_dt is None and plan.billing_cycle != 'lifetime' and status == 'active':
                 messages.error(
                     request,
@@ -538,6 +544,7 @@ def subscription_create(request):
             subscription = Subscription.objects.create(
                 company=company,
                 plan=plan,
+                custom_price=custom_price,
                 start_date=start_dt,
                 end_date=end_dt,
                 status=status,
@@ -550,7 +557,8 @@ def subscription_create(request):
             messages.success(
                 request,
                 f'Subscription created for "{company.name}" '
-                f'with plan "{plan.display_name}"',
+                f'with plan "{plan.display_name}"'
+                + (f' (custom price: {custom_price})' if custom_price is not None else ''),
             )
             return redirect('plans:subscription-detail', pk=subscription.id)
 
@@ -576,7 +584,7 @@ def subscription_create(request):
 def subscription_edit(request, pk):
     subscription = get_object_or_404(Subscription, pk=pk)
     companies = Company.objects.all().order_by('name')
-    plans = Plan.objects.filter(is_active=True).order_by('order', 'price')
+    plans = Plan.objects.filter(is_active=True).order_by('order', 'name')
 
     if request.method == 'POST':
         try:
@@ -612,6 +620,13 @@ def subscription_edit(request, pk):
                     'page_title': f'Edit Subscription #{subscription.id}',
                     'page_subtitle': 'Edit subscription details',
                 })
+
+            # Per-tenant pricing — custom_price comes from the form.
+            custom_price_raw = request.POST.get('custom_price', '').strip()
+            if custom_price_raw != '':
+                subscription.custom_price = _as_decimal(custom_price_raw)
+            else:
+                subscription.custom_price = None
 
             subscription.plan = plan
             subscription.start_date = start_dt
@@ -689,7 +704,7 @@ def get_plans_api(request):
             'name': plan.name,
             'plan_kind': plan.plan_kind,
             'display_name': plan.display_name,
-            'price': float(plan.price),
+            # NOTE: no 'price' — pricing is per-tenant via Subscription.custom_price.
             'billing_cycle': plan.billing_cycle,
             'currency': plan.currency,
             'max_employees': plan.max_employees,
@@ -711,7 +726,7 @@ def get_plan_detail_api(request, pk):
         'plan_kind': plan.plan_kind,
         'display_name': plan.display_name,
         'description': plan.description,
-        'price': float(plan.price),
+        # NOTE: no 'price' — pricing is per-tenant via Subscription.custom_price.
         'billing_cycle': plan.billing_cycle,
         'currency': plan.currency,
         'max_employees': plan.max_employees,
@@ -753,7 +768,9 @@ def get_company_subscription_api(request, company_id):
                 'is_active': sub.is_active_subscription(),
                 'has_workshop': sub.has_workshop_access,
                 'features': sub.plan.enabled_features(),
-                'has_ai_assistant': sub.plan.has_ai_assistant,  # FIXED: was `plan`
+                'has_ai_assistant': sub.plan.has_ai_assistant,
+                'custom_price': float(sub.custom_price or 0),
+                'effective_price': float(sub.effective_price or 0),
             }
         else:
             data = {
@@ -769,6 +786,8 @@ def get_company_subscription_api(request, company_id):
                 'is_active': False,
                 'has_workshop': False,
                 'features': {},
+                'custom_price': 0,
+                'effective_price': 0,
             }
 
         return JsonResponse(data)

@@ -1,15 +1,41 @@
-# apps/company/dashboard_views.py (or wherever this view lives)
+# apps/accounts/super_dashboard.py  (or wherever this view lives)
 
-from django.contrib.auth.decorators import login_required
-from django.shortcuts import render, redirect
-from django.contrib import messages
-from django.utils import timezone
 from datetime import timedelta
-from django.db.models import Count, Q
 
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.db.models import Count, Q
+from django.shortcuts import redirect, render
+from django.utils import timezone
+
+from apps.accounts.models import User
 from apps.companies.models import Company
 from apps.plans.models import Plan, Subscription
-from apps.accounts.models import User
+
+
+# ============================================================
+# MRR NORMALIZATION HELPER
+# ============================================================
+
+def _monthly_amount(sub):
+    """
+    Monthly-normalized price for a subscription:
+      - monthly   → custom_price
+      - yearly    → custom_price / 12
+      - lifetime  → 0 (no recurring revenue)
+      - anything else → custom_price
+    Falls back to 0 when custom_price is missing.
+    """
+    price = float(sub.effective_price or 0)
+    cycle = (getattr(getattr(sub, 'plan', None), 'billing_cycle', '') or '').lower()
+
+    if cycle == 'monthly':
+        return price
+    if cycle == 'yearly':
+        return price / 12
+    if cycle == 'lifetime':
+        return 0.0
+    return price
 
 
 @login_required
@@ -19,11 +45,9 @@ def super_admin_dashboard(request):
 
     Shows YOUR business metrics:
       - How many tenants you have
-      - How much YOU earn monthly (MRR)
+      - How much YOU earn monthly (MRR) — from Subscription.custom_price
       - Renewals coming up
       - Growth trends
-
-    Does NOT show tenants' internal sales/revenue — that's their data.
     """
     if request.user.role != 'super_admin' and not request.user.is_superuser:
         messages.warning(request, 'Access denied.')
@@ -34,7 +58,7 @@ def super_admin_dashboard(request):
     seven_days_from_now = now + timedelta(days=7)
 
     # ============================================
-    # TOP-LEVEL KPIs — your business
+    # TOP-LEVEL KPIs
     # ============================================
     total_companies = Company.objects.count()
     active_companies = Company.objects.filter(is_active=True, status='active').count()
@@ -49,62 +73,51 @@ def super_admin_dashboard(request):
     active_subs = Subscription.objects.filter(
         status='active',
         end_date__gt=now,
-    )
+    ).select_related('company', 'plan')
+
     expiring_soon = Subscription.objects.filter(
         status='active',
         end_date__gte=now,
         end_date__lte=seven_days_from_now,
-    )
-    # Only count TRULY expired (avoid double-counting with active filter)
+    ).select_related('company', 'plan')
+
     expired_subs = Subscription.objects.filter(
         Q(status='expired') |
         Q(status='active', end_date__lt=now)
     )
 
     # ============================================
-    # MONTHLY RECURRING REVENUE (MRR) — your money
+    # MONTHLY RECURRING REVENUE (MRR)
     # ============================================
-    # Sum the price of each ACTIVE company's current plan (monthly-normalized).
-    # Uses Company.plan (single source of truth per company), not raw subscription rows.
-    mrr = 0
+    # Price comes from Subscription.custom_price (per-tenant). Free-plan
+    # subscriptions contribute 0.
+    mrr = 0.0
     mrr_by_plan = {}
 
-    for company in Company.objects.filter(is_active=True, status='active').select_related('plan'):
-        plan = company.current_plan
-        if not plan or not plan.price:
+    for sub in active_subs:
+        monthly_amount = _monthly_amount(sub)
+        if monthly_amount <= 0:
             continue
-
-        # Normalize to monthly
-        if plan.billing_cycle == 'monthly':
-            monthly_amount = float(plan.price)
-        elif plan.billing_cycle == 'yearly':
-            monthly_amount = float(plan.price) / 12
-        elif plan.billing_cycle == 'lifetime':
-            monthly_amount = 0  # no recurring revenue
-        else:
-            monthly_amount = float(plan.price)
 
         mrr += monthly_amount
 
-        # Track per-plan totals
-        plan_name = plan.display_name
+        plan = sub.plan
+        plan_name = plan.display_name if plan else 'Unknown'
+
         if plan_name not in mrr_by_plan:
             mrr_by_plan[plan_name] = {
                 'plan': plan,
                 'companies': 0,
-                'monthly_total': 0,
+                'monthly_total': 0.0,
             }
         mrr_by_plan[plan_name]['companies'] += 1
         mrr_by_plan[plan_name]['monthly_total'] += monthly_amount
 
-    # Yearly forecast (simple: MRR × 12)
     yearly_forecast = mrr * 12
-
-    # Average revenue per company
-    arpc = (mrr / active_companies) if active_companies else 0
+    arpc = (mrr / active_companies) if active_companies else 0.0
 
     # ============================================
-    # RECENT COMPANIES (last 5)
+    # RECENT COMPANIES
     # ============================================
     recent_companies = (
         Company.objects
@@ -113,21 +126,21 @@ def super_admin_dashboard(request):
     )
 
     # ============================================
-    # COMPANIES EXPIRING SOON (need attention)
+    # COMPANIES EXPIRING SOON
     # ============================================
     attention_companies = []
-    for sub in expiring_soon.select_related('company', 'plan').order_by('end_date')[:5]:
+    for sub in expiring_soon.order_by('end_date')[:5]:
         days_left = (sub.end_date - now).days if sub.end_date else None
         attention_companies.append({
             'company': sub.company,
             'plan': sub.plan,
             'days_left': days_left,
             'end_date': sub.end_date,
-            'renewal_amount': sub.plan.price if sub.plan else 0,
+            'renewal_amount': float(sub.effective_price or 0),
         })
 
     # ============================================
-    # PLAN DISTRIBUTION (companies per plan)
+    # PLAN DISTRIBUTION
     # ============================================
     plan_distribution = []
     for plan in Plan.objects.filter(is_active=True).order_by('order'):
@@ -149,7 +162,7 @@ def super_admin_dashboard(request):
     )
 
     # ============================================
-    # RECENT SIGNUPS (last 30 days)
+    # RECENT SIGNUPS
     # ============================================
     recent_signups = (
         Company.objects
@@ -159,7 +172,7 @@ def super_admin_dashboard(request):
     )
 
     # ============================================
-    # PLATFORM HEALTH INDICATORS
+    # PLATFORM HEALTH
     # ============================================
     health = {
         'active_rate': round((active_companies / total_companies * 100), 1) if total_companies else 0,
@@ -170,19 +183,16 @@ def super_admin_dashboard(request):
 
     context = {
         'stats': {
-            # Your tenants
             'total_companies': total_companies,
             'active_companies': active_companies,
             'suspended_companies': suspended_companies,
             'total_users': total_users,
             'new_users_30d': new_users_30d,
 
-            # Your subscriptions
             'active_subscriptions': active_subs.count(),
             'expiring_soon': expiring_soon.count(),
             'expired_subscriptions': expired_subs.count(),
 
-            # Your money
             'mrr': round(mrr, 2),
             'yearly_forecast': round(yearly_forecast, 2),
             'arpc': round(arpc, 2),

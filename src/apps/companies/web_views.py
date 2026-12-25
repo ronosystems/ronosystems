@@ -6,12 +6,17 @@ import re
 import socket
 import uuid
 from datetime import timedelta
+
+import cloudinary
+import cloudinary.uploader
 from django.conf import settings
+from django.conf import settings as django_settings
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.hashers import make_password
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
 from django.http import JsonResponse
@@ -20,17 +25,14 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
-from apps.settings.models import SystemSetting
-from apps.companies.models import Branch
+
 from apps.accounts.models import Membership
-from apps.plans.models import Plan, Subscription
-from .models import Company, BusinessType, CompanyJoinRequest, CompanyApplication
-from .kcb_client import KCBClient
-import cloudinary
-import cloudinary.uploader
-from django.conf import settings as django_settings
+from apps.companies.models import Branch
 from apps.companies.support_utils import get_active_company
-from django.core.paginator import Paginator
+from apps.plans.models import Plan, Subscription
+from apps.settings.models import SystemSetting
+from .kcb_client import KCBClient
+from .models import Company, BusinessType, CompanyJoinRequest, CompanyApplication
 
 
 logger = logging.getLogger(__name__)
@@ -42,7 +44,6 @@ User = get_user_model()
 # ============================================
 
 def _receipt_cloudinary_config():
-    """Point the Cloudinary SDK at the credentials from Django settings."""
     cfg = getattr(django_settings, 'CLOUDINARY_STORAGE', {})
     cloudinary.config(
         cloud_name=cfg.get('CLOUD_NAME', ''),
@@ -53,10 +54,6 @@ def _receipt_cloudinary_config():
 
 
 def _upload_receipt(file_obj, company_id, subscription_id):
-    """
-    Upload a payment receipt to Cloudinary and return its public_id.
-    Layout: payment_receipts/<company_id>/<subscription_id>_<timestamp>
-    """
     import time as _time
 
     _receipt_cloudinary_config()
@@ -261,9 +258,6 @@ def _can_manage_company(user, company):
 
 
 def _next_start_for(company):
-    """
-    Return the datetime a NEW subscription for `company` should start.
-    """
     current = (
         company.subscriptions
         .filter(status='active')
@@ -278,10 +272,6 @@ def _next_start_for(company):
 
 
 def _resolve_new_subscription_dates(company, plan, sub):
-    """
-    Ensure a pending subscription's dates don't overlap a still-active
-    subscription. Mutates `sub.start_date` / `sub.end_date` in place.
-    """
     now = timezone.now()
     active = (
         company.subscriptions
@@ -310,7 +300,6 @@ def _resolve_new_subscription_dates(company, plan, sub):
 
 
 def _cancel_sibling_pending_subs(company, keep_sub):
-    """Cancel any other pending subs so only one can be activated at a time."""
     (
         company.subscriptions
         .filter(status='pending')
@@ -324,11 +313,6 @@ def _cancel_sibling_pending_subs(company, keep_sub):
 # ============================================
 
 def _build_payment_context(company):
-    """
-    Build the payment-method context shared by the payments page and the
-    my-subscription page. Single source of truth so the two modals never
-    drift apart.
-    """
     def s(key, default=''):
         try:
             return SystemSetting.get_setting(key, default)
@@ -559,7 +543,7 @@ def approve_company_application(request, app_id):
         return redirect('companies:company-application-list')
 
     business_types = BusinessType.objects.filter(is_active=True).order_by('name')
-    plans = Plan.objects.filter(is_active=True).order_by('order', 'price')
+    plans = Plan.objects.filter(is_active=True).order_by('order', 'name')
 
     if request.method == 'POST':
         plan_id = request.POST.get('plan')
@@ -974,7 +958,7 @@ def company_list(request):
 
 
 # ============================================
-# COMPANY CREATE / EDIT - SHARED FORM
+# COMPANY CREATE / EDIT — SHARED FORM
 # ============================================
 
 @login_required
@@ -994,7 +978,7 @@ def _company_form(request, company=None):
     """Shared create/edit logic. One template: companies/form.html"""
     is_edit = company is not None
     business_types = BusinessType.objects.filter(is_active=True).order_by('name')
-    plans = Plan.objects.filter(is_active=True).order_by('order', 'price')
+    plans = Plan.objects.filter(is_active=True).order_by('order', 'name')
 
     if request.method == 'POST':
         return _company_form_save(request, company, business_types, plans)
@@ -1337,7 +1321,7 @@ def company_payments(request, pk):
             messages.error(request, "You don't have access to this payment page.")
             return redirect('subscription-expired')
 
-    plans = Plan.objects.filter(is_active=True, is_featured=True).order_by('order', 'price')
+    plans = Plan.objects.filter(is_active=True, is_featured=True).order_by('order', 'name')
 
     latest_sub = company.latest_subscription
     prev_custom = (
@@ -1408,7 +1392,7 @@ def my_subscription(request):
             Q(allowed_business_types=company.business_type) |
             Q(allowed_business_types__isnull=True)
         ).distinct()
-    available_plans = plans_qs.order_by('order', 'price')
+    available_plans = plans_qs.order_by('order', 'name')
 
     context = {
         'company': company,
@@ -1661,7 +1645,8 @@ def _pending_payments_count():
 def company_payments_initiate(request, pk):
     """
     Initiate an STK Push for a subscription payment.
-    Charges the effective price (custom_price if set, else plan.price).
+    Charges the subscription's effective price (custom_price if set,
+    else 0 for free plans).
     """
     try:
         from apps.mpesa.models import MpesaTransaction
