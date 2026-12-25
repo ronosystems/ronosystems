@@ -5,23 +5,87 @@
 {% block extra_css %}
 <style>
     /* ============================================
-       FINANCE DASHBOARD STYLES
+       FINANCE DASHBOARD — matches main dashboard
     ============================================ */
 
-    .finance-dashboard {
-        padding: 10px 0;
+    /* ---------- 80/20 TWO-COLUMN LAYOUT ---------- */
+    .dash-layout {
+        display: flex;
+        gap: 16px;
+        align-items: flex-start;
+        width: 100%;
+    }
+    .dash-main {
+        flex: 0 0 80%;
+        max-width: 80%;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+    }
+    .dash-side {
+        flex: 0 0 20%;
+        max-width: 20%;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        position: sticky;
+        top: 16px;
     }
 
-    /* ============================================
-       BALANCE CARDS — 2 IN ONE ROW
-    ============================================ */
+    /* ---------- CARDS ---------- */
+    .card {
+        border: 2px solid #000000;
+        border-radius: 4px;
+        box-shadow: none;
+        background: #ffffff;
+    }
+    .card-header {
+        background-color: #87CEEB !important;
+        border-bottom: 2px solid #000000;
+        padding: 12px 20px;
+        color: #000000 !important;
+        border-radius: 0 !important;
+    }
+    .card-header h5,
+    .card-header h6 {
+        color: #000000 !important;
+        font-weight: 600;
+        margin: 0;
+    }
+    .card-body { color: #000000; }
+
+    .panel-card {
+        background: #ffffff;
+        border: 2px solid #000000;
+        border-radius: 6px;
+        padding: 16px;
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.03);
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+    .panel-title {
+        font-size: 0.85rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        color: #000;
+        margin-bottom: 12px;
+        border-bottom: 2px solid #000;
+        padding-bottom: 6px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    /* ---------- BALANCE CARDS — 2 IN ONE ROW ---------- */
     .balance-grid {
         display: grid;
         grid-template-columns: repeat(2, 1fr);
         gap: 14px;
         margin-bottom: 20px;
     }
-
     .balance-card {
         background: white;
         border-radius: 8px;
@@ -35,14 +99,12 @@
         display: block;
         color: inherit;
     }
-
     .balance-card:hover {
         transform: translateY(-4px);
-        box-shadow: 0 8px 25px rgba(0,0,0,0.12);
+        box-shadow: 0 8px 25px rgba(0, 0, 0, 0.12);
         text-decoration: none;
         color: inherit;
     }
-
     .balance-card .card-icon {
         font-size: 2rem;
         opacity: 0.15;
@@ -52,12 +114,10 @@
         bottom: 16px;
         transition: all 0.3s ease;
     }
-
     .balance-card:hover .card-icon {
         opacity: 0.3;
         transform: scale(1.1);
     }
-
     .balance-card .card-label {
         font-size: 0.72rem;
         text-transform: uppercase;
@@ -69,7 +129,6 @@
         overflow: hidden;
         text-overflow: ellipsis;
     }
-
     .balance-card .card-value {
         font-size: 1.6rem;
         font-weight: 800;
@@ -77,36 +136,30 @@
         line-height: 1.15;
         word-break: break-word;
     }
-
     .balance-card .card-sub {
         font-size: 0.7rem;
         color: #6c757d;
         margin-top: 6px;
         line-height: 1.3;
     }
-
     .balance-card.cogs-balance {
         border-left: 6px solid #007bff;
         background: linear-gradient(135deg, #f8f9fa 0%, #ffffff 100%);
     }
     .balance-card.cogs-balance .card-value { color: #007bff; }
-
     .balance-card.profit-balance {
         border-left: 6px solid #28a745;
         background: linear-gradient(135deg, #f8f9fa 0%, #ffffff 100%);
     }
     .balance-card.profit-balance .card-value { color: #28a745; }
 
-    /* ============================================
-       NAV ACTION CARDS — 5 IN ONE ROW (desktop)
-    ============================================ */
+    /* ---------- NAV ACTION CARDS — 4 IN ONE ROW ---------- */
     .nav-actions-grid {
         display: grid;
-        grid-template-columns: repeat(5, 1fr);
+        grid-template-columns: repeat(4, 1fr);
         gap: 12px;
         margin-bottom: 20px;
     }
-
     .nav-action-card {
         background: white;
         border-radius: 8px;
@@ -125,14 +178,12 @@
         cursor: pointer;
         text-align: left;
     }
-
     .nav-action-card:hover {
         transform: translateY(-3px);
-        box-shadow: 0 6px 20px rgba(0,0,0,0.1);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1);
         text-decoration: none;
         color: inherit;
     }
-
     .nav-action-card .action-icon {
         font-size: 1.3rem;
         width: 38px;
@@ -144,16 +195,13 @@
         flex-shrink: 0;
         transition: all 0.3s ease;
     }
-
     .nav-action-card:hover .action-icon {
         transform: scale(1.1) rotate(-5deg);
     }
-
     .nav-action-card .action-content {
         flex: 1;
         min-width: 0;
     }
-
     .nav-action-card .action-title {
         font-size: 0.78rem;
         font-weight: 700;
@@ -163,7 +211,6 @@
         overflow: hidden;
         text-overflow: ellipsis;
     }
-
     .nav-action-card .action-desc {
         font-size: 0.65rem;
         color: #6c757d;
@@ -172,7 +219,6 @@
         overflow: hidden;
         text-overflow: ellipsis;
     }
-
     .nav-action-card .action-arrow {
         font-size: 1rem;
         color: #6c757d;
@@ -180,64 +226,33 @@
         transition: all 0.3s ease;
         flex-shrink: 0;
     }
-
     .nav-action-card:hover .action-arrow {
         opacity: 1;
         transform: translateX(5px);
         color: #000000;
     }
-
     .nav-action-card.purchase-action { border-left: 4px solid #28a745; }
-    .nav-action-card.purchase-action .action-icon {
-        background: #d4edda;
-        color: #28a745;
-    }
-
+    .nav-action-card.purchase-action .action-icon { background: #d4edda; color: #28a745; }
     .nav-action-card.cogs-action { border-left: 4px solid #007bff; }
-    .nav-action-card.cogs-action .action-icon {
-        background: #cce5ff;
-        color: #007bff;
-    }
-
+    .nav-action-card.cogs-action .action-icon { background: #cce5ff; color: #007bff; }
     .nav-action-card.sales-action { border-left: 4px solid #fd7e14; }
-    .nav-action-card.sales-action .action-icon {
-        background: #ffe5d0;
-        color: #fd7e14;
-    }
-
+    .nav-action-card.sales-action .action-icon { background: #ffe5d0; color: #fd7e14; }
     .nav-action-card.reports-action { border-left: 4px solid #6f42c1; }
-    .nav-action-card.reports-action .action-icon {
-        background: #e2d9f3;
-        color: #6f42c1;
-    }
-
+    .nav-action-card.reports-action .action-icon { background: #e2d9f3; color: #6f42c1; }
     .nav-action-card.expense-action { border-left: 4px solid #09fc01; }
-    .nav-action-card.expense-action .action-icon {
-        background: #e9ecef;
-        color: #6c757d;
-    }
+    .nav-action-card.expense-action .action-icon { background: #e9ecef; color: #6c757d; }
 
-    /* ============================================
-       EXPENSE DROPDOWN
-    ============================================ */
-    .expense-dropdown-wrap {
-        position: relative;
-        height: 100%;
-    }
-
-    .expense-dropdown-wrap .dropdown-toggle::after {
-        display: none;
-    }
-
+    /* ---------- EXPENSE DROPDOWN (sidebar) ---------- */
+    .expense-dropdown-wrap { position: relative; width: 100%; }
+    .expense-dropdown-wrap .dropdown-toggle::after { display: none; }
     .expense-dropdown-menu {
         width: 100%;
         border: 2px solid #000000;
         border-radius: 8px;
         padding: 6px;
         margin-top: 4px;
-        box-shadow: 0 6px 20px rgba(0,0,0,0.12);
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
     }
-
     .expense-dropdown-menu .dropdown-item {
         border-radius: 6px;
         padding: 10px 12px;
@@ -248,37 +263,31 @@
         align-items: center;
         gap: 10px;
     }
-
     .expense-dropdown-menu .dropdown-item:hover {
         background-color: #f1f5f9;
         color: #000000;
     }
-
     .expense-dropdown-menu .dropdown-item i {
         width: 18px;
         text-align: center;
     }
 
-    /* ============================================
-       RECENT TRANSACTIONS
-    ============================================ */
+    /* ---------- RECENT TRANSACTIONS ---------- */
     .recent-tx-card {
         background: #ffffff;
         border: 2px solid #000000;
-        border-radius: 8px;
+        border-radius: 4px;
         overflow: hidden;
     }
-
     .recent-tx-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 12px 16px;
+        padding: 12px 20px;
         background-color: #87CEEB;
         border-bottom: 2px solid #000000;
         gap: 10px;
     }
-
     .recent-tx-header h5 {
         margin: 0;
         font-weight: 700;
@@ -289,9 +298,7 @@
         overflow: hidden;
         text-overflow: ellipsis;
     }
-
     .recent-tx-header h5 i { margin-right: 6px; }
-
     .recent-tx-link {
         font-size: 0.72rem;
         font-weight: 700;
@@ -305,25 +312,20 @@
         white-space: nowrap;
         flex-shrink: 0;
     }
-
     .recent-tx-link:hover {
         background: #000000;
         color: #ffffff;
         text-decoration: none;
     }
+    .recent-tx-link i { margin-left: 4px; font-size: 0.7rem; }
 
-    .recent-tx-link i {
-        margin-left: 4px;
-        font-size: 0.7rem;
-    }
-
+    /* ---------- TABLE (excel look) ---------- */
     .recent-tx-table {
         width: 100%;
         border-collapse: collapse;
         font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
         table-layout: auto;
     }
-
     .recent-tx-table thead th {
         background: #f1f5f9;
         color: #000000;
@@ -336,7 +338,6 @@
         text-align: left;
         white-space: nowrap;
     }
-
     .recent-tx-table tbody td {
         padding: 12px 14px;
         border-bottom: 1px solid #e9ecef;
@@ -345,20 +346,11 @@
         vertical-align: middle;
         white-space: nowrap;
     }
-
     .recent-tx-table tbody tr:last-child td { border-bottom: none; }
     .recent-tx-table tbody tr:hover td { background-color: #f9fafb; }
 
-    .tx-date {
-        font-weight: 700;
-        color: #000000;
-        font-size: 0.82rem;
-    }
-    .tx-time {
-        font-size: 0.7rem;
-        color: #6c757d;
-        margin-top: 2px;
-    }
+    .tx-date { font-weight: 700; color: #000000; font-size: 0.82rem; }
+    .tx-time { font-size: 0.7rem; color: #6c757d; margin-top: 2px; }
 
     .tx-badge {
         display: inline-flex;
@@ -373,7 +365,6 @@
         letter-spacing: 0.3px;
         white-space: nowrap;
     }
-
     .tx-badge-success { background: #d4edda; color: #155724; }
     .tx-badge-danger  { background: #f8d7da; color: #721c24; }
     .tx-badge-warning { background: #fff3cd; color: #856404; }
@@ -389,17 +380,11 @@
         font-weight: 600;
         white-space: nowrap;
     }
-
     .tx-desc { color: #333; font-size: 0.82rem; }
     .tx-user { font-size: 0.8rem; color: #333; font-weight: 500; }
     .tx-muted { color: #adb5bd; }
 
-    .tx-amount {
-        font-weight: 700;
-        font-size: 0.88rem;
-        white-space: nowrap;
-    }
-
+    .tx-amount { font-weight: 700; font-size: 0.88rem; white-space: nowrap; }
     .tx-amount-success { color: #155724; }
     .tx-amount-danger  { color: #721c24; }
     .tx-amount-warning { color: #856404; }
@@ -411,7 +396,6 @@
         color: #6c757d;
         font-size: 0.85rem;
     }
-
     .tx-empty i { margin-right: 6px; }
 
     .table-responsive {
@@ -426,9 +410,80 @@
         border: 1px solid #000000;
     }
 
-    /* ============================================
-       BOTTOM QUICK LINKS
-    ============================================ */
+    /* ---------- BUTTONS (matches dashboard) ---------- */
+    .btn-primary   { background-color: #87CEEB; border: 2px solid #000000; color: #000000; border-radius: 4px; font-weight: 600; }
+    .btn-success   { background-color: #d4edda; border: 2px solid #000000; color: #155724; border-radius: 4px; font-weight: 600; }
+    .btn-info      { background-color: #cce5ff; border: 2px solid #000000; color: #004085; border-radius: 4px; font-weight: 600; }
+    .btn-secondary { background-color: #f8f9fa; border: 2px solid #000000; color: #000000; border-radius: 4px; font-weight: 600; }
+    .btn-danger    { background-color: #f8d7da; border: 2px solid #000000; color: #721c24; border-radius: 4px; font-weight: 600; }
+    .btn-outline-secondary {
+        border: 2px solid #000000;
+        border-radius: 4px;
+        font-weight: 600;
+        background: transparent;
+        color: #000000;
+    }
+    .btn-outline-secondary:hover {
+        background: #87CEEB;
+        color: #000000;
+    }
+    .btn-sm { padding: 4px 12px; font-size: 12px; }
+
+    /* ---------- QUICK ACTIONS (sidebar) ---------- */
+    .quick-actions {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 8px;
+        width: 100%;
+    }
+    .quick-actions .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 8px;
+        white-space: nowrap;
+        font-size: 13px;
+        padding: 10px 12px;
+        min-width: 0;
+        width: 100%;
+        text-align: left;
+    }
+    .quick-actions .btn i {
+        font-size: 14px;
+        margin: 0;
+        width: 18px;
+        text-align: center;
+        flex-shrink: 0;
+    }
+
+    /* Payments dropdown button inside sidebar (looks like a quick-action btn) */
+    .quick-actions .payments-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        white-space: nowrap;
+        font-size: 13px;
+        padding: 10px 12px;
+        width: 100%;
+        text-align: left;
+        background-color: #f8d7da;
+        border: 2px solid #000000;
+        border-radius: 4px;
+        font-weight: 600;
+        color: #721c24;
+        cursor: pointer;
+    }
+    .quick-actions .payments-toggle .pay-left {
+        display: inline-flex; align-items: center; gap: 8px;
+    }
+    .quick-actions .payments-toggle .pay-left i {
+        font-size: 14px; width: 18px; text-align: center; flex-shrink: 0;
+    }
+    .quick-actions .payments-toggle .pay-caret {
+        font-size: 11px; opacity: 0.7;
+    }
+
     .bottom-quick-links {
         display: flex;
         flex-wrap: wrap;
@@ -441,20 +496,17 @@
        RESPONSIVE — TABLET (≤992px)
     ============================================ */
     @media (max-width: 992px) {
+        .dash-layout { flex-direction: column; gap: 14px; }
+        .dash-main, .dash-side { flex: 1 1 100%; max-width: 100%; width: 100%; }
+        .dash-side { position: static; }
+
         .balance-grid { gap: 10px; }
         .balance-card { padding: 16px 14px; }
         .balance-card .card-value { font-size: 1.4rem; }
 
-        .nav-actions-grid {
-            grid-template-columns: repeat(3, 1fr);
-            gap: 10px;
-        }
+        .nav-actions-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
         .nav-action-card { padding: 10px 12px; }
-        .nav-action-card .action-icon {
-            font-size: 1.15rem;
-            width: 34px;
-            height: 34px;
-        }
+        .nav-action-card .action-icon { font-size: 1.15rem; width: 34px; height: 34px; }
         .nav-action-card .action-title { font-size: 0.72rem; }
         .nav-action-card .action-desc { font-size: 0.6rem; }
     }
@@ -463,49 +515,14 @@
        RESPONSIVE — MOBILE (≤768px)
     ============================================ */
     @media (max-width: 768px) {
-        /* Balance cards — 2 in one row */
-        .balance-grid {
-            grid-template-columns: repeat(2, 1fr);
-            gap: 6px;
-            margin-bottom: 14px;
-        }
-        .balance-card {
-            padding: 12px 10px;
-            border-radius: 6px;
-        }
-        .balance-card .card-icon {
-            font-size: 1.4rem;
-            right: 10px;
-            bottom: 10px;
-        }
-        .balance-card .card-label {
-            font-size: 0.6rem;
-            letter-spacing: 0.5px;
-            margin-bottom: 4px;
-        }
-        .balance-card .card-value {
-            font-size: 1.05rem;
-        }
-        .balance-card .card-sub {
-            font-size: 0.58rem;
-            line-height: 1.2;
-        }
+        .balance-grid { grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 14px; }
+        .balance-card { padding: 12px 10px; border-radius: 6px; }
+        .balance-card .card-icon { font-size: 1.4rem; right: 10px; bottom: 10px; }
+        .balance-card .card-label { font-size: 0.6rem; letter-spacing: 0.5px; margin-bottom: 4px; }
+        .balance-card .card-value { font-size: 1.05rem; }
+        .balance-card .card-sub { font-size: 0.58rem; line-height: 1.2; }
 
-        /* Nav actions — 6-col grid: 3 in row 1, 2 in row 2 (50/50) */
-        .nav-actions-grid {
-            grid-template-columns: repeat(6, 1fr);
-            gap: 5px;
-            margin-bottom: 14px;
-        }
-        .nav-actions-grid > *:nth-child(1),
-        .nav-actions-grid > *:nth-child(2),
-        .nav-actions-grid > *:nth-child(3) {
-            grid-column: span 2;   /* 3 cards, each 1/3 width */
-        }
-        .nav-actions-grid > *:nth-child(4),
-        .nav-actions-grid > *:nth-child(5) {
-            grid-column: span 3;   /* 2 cards, each 1/2 width */
-        }
+        .nav-actions-grid { grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 14px; }
 
         .nav-action-card {
             padding: 8px 8px;
@@ -515,20 +532,9 @@
             text-align: center;
             border-width: 1.5px;
         }
-        .nav-action-card .action-icon {
-            font-size: 1.1rem;
-            width: 32px;
-            height: 32px;
-            margin: 0 auto;
-        }
-        .nav-action-card .action-content {
-            width: 100%;
-        }
-        .nav-action-card .action-title {
-            font-size: 0.62rem;
-            letter-spacing: 0.1px;
-            margin-bottom: 1px;
-        }
+        .nav-action-card .action-icon { font-size: 1.1rem; width: 32px; height: 32px; margin: 0 auto; }
+        .nav-action-card .action-content { width: 100%; }
+        .nav-action-card .action-title { font-size: 0.62rem; letter-spacing: 0.1px; margin-bottom: 1px; }
         .nav-action-card .action-desc {
             font-size: 0.5rem;
             line-height: 1.1;
@@ -540,95 +546,60 @@
         }
         .nav-action-card .action-arrow { display: none; }
 
-        /* Recent tx header */
         .recent-tx-header { padding: 10px 12px; }
         .recent-tx-header h5 { font-size: 0.82rem; }
         .recent-tx-link { font-size: 0.65rem; padding: 3px 8px; }
 
-        /* Table scroll */
         .recent-tx-table { min-width: 720px; }
         .recent-tx-table thead th,
-        .recent-tx-table tbody td {
-            padding: 8px 10px;
-            font-size: 0.75rem;
-        }
+        .recent-tx-table tbody td { padding: 8px 10px; font-size: 0.75rem; }
         .tx-ref { font-size: 0.7rem; padding: 2px 6px; }
         .tx-badge { font-size: 0.62rem; padding: 3px 8px; }
         .tx-desc { font-size: 0.72rem; }
         .tx-user { font-size: 0.7rem; }
         .tx-amount { font-size: 0.78rem; }
 
-        /* Bottom quick links */
-        .bottom-quick-links {
-            gap: 8px;
-            margin-top: 14px;
-        }
+        .bottom-quick-links { gap: 8px; margin-top: 14px; }
         .bottom-quick-links .btn {
             font-size: 0.75rem;
             padding: 6px 10px;
             flex: 1 1 calc(50% - 8px);
             text-align: center;
         }
+
+        .quick-actions { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+        .quick-actions .btn,
+        .quick-actions .payments-toggle {
+            font-size: 12px;
+            padding: 10px 8px;
+            gap: 6px;
+            justify-content: center;
+        }
+        .quick-actions .btn i,
+        .quick-actions .payments-toggle .pay-left i { font-size: 13px; }
     }
 
     /* ============================================
        RESPONSIVE — SMALL MOBILE (≤480px)
     ============================================ */
     @media (max-width: 480px) {
-        /* Balance cards — still 2 in one row, tighter */
         .balance-grid { gap: 4px; }
-        .balance-card {
-            padding: 10px 8px;
-            border-width: 1.5px;
-            border-left-width: 4px;
-        }
-        .balance-card .card-icon {
-            font-size: 1.1rem;
-            right: 8px;
-            bottom: 8px;
-        }
-        .balance-card .card-label {
-            font-size: 0.52rem;
-            letter-spacing: 0.2px;
-        }
+        .balance-card { padding: 10px 8px; border-width: 1.5px; border-left-width: 4px; }
+        .balance-card .card-icon { font-size: 1.1rem; right: 8px; bottom: 8px; }
+        .balance-card .card-label { font-size: 0.52rem; letter-spacing: 0.2px; }
         .balance-card .card-value { font-size: 0.85rem; }
         .balance-card .card-sub { font-size: 0.5rem; }
 
-        /* Nav actions — still 3 in row 1, 2 in row 2 (50/50) */
-        .nav-actions-grid {
-            grid-template-columns: repeat(6, 1fr);
-            gap: 4px;
-        }
-        .nav-actions-grid > *:nth-child(1),
-        .nav-actions-grid > *:nth-child(2),
-        .nav-actions-grid > *:nth-child(3) {
-            grid-column: span 2;
-        }
-        .nav-actions-grid > *:nth-child(4),
-        .nav-actions-grid > *:nth-child(5) {
-            grid-column: span 3;
-        }
+        .nav-actions-grid { grid-template-columns: repeat(2, 1fr); gap: 6px; }
 
-        .nav-action-card {
-            padding: 6px 4px;
-            border-width: 1px;
-            border-left-width: 3px;
-        }
-        .nav-action-card .action-icon {
-            font-size: 0.95rem;
-            width: 26px;
-            height: 26px;
-        }
+        .nav-action-card { padding: 6px 4px; border-width: 1px; border-left-width: 3px; }
+        .nav-action-card .action-icon { font-size: 0.95rem; width: 26px; height: 26px; }
         .nav-action-card .action-title { font-size: 0.55rem; }
         .nav-action-card .action-desc { font-size: 0.44rem; }
 
-        /* Table */
         .recent-tx-table { min-width: 680px; }
         .recent-tx-table thead th,
-        .recent-tx-table tbody td {
-            padding: 6px 8px;
-            font-size: 0.68rem;
-        }
+        .recent-tx-table tbody td { padding: 6px 8px; font-size: 0.68rem; }
         .tx-date { font-size: 0.65rem; }
         .tx-time { font-size: 0.58rem; }
         .tx-ref { font-size: 0.6rem; padding: 1px 5px; }
@@ -642,241 +613,253 @@
         .recent-tx-header h5 { font-size: 0.72rem; }
         .recent-tx-link { font-size: 0.6rem; padding: 2px 6px; }
 
-        /* Bottom quick links */
-        .bottom-quick-links .btn {
-            flex: 1 1 100%;
-            font-size: 0.72rem;
-        }
+        .bottom-quick-links .btn { flex: 1 1 100%; font-size: 0.72rem; }
+
+        .quick-actions { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+        .quick-actions .btn,
+        .quick-actions .payments-toggle { font-size: 11px; padding: 8px 6px; gap: 4px; }
     }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid finance-dashboard">
+<div class="dash-layout">
 
-    <!-- ============================================
-         BALANCE CARDS — 2 IN ONE ROW
-    ============================================ -->
-    {% if user.role == 'company_admin' or user.role == 'company_manager' or user.role == 'super_admin' %}
-    <div class="balance-grid">
-        <!-- COGS Balance Card -->
-        <a href="{% url 'epa_shop:finance-cogs-report' %}" class="balance-card cogs-balance">
-            <div class="card-icon"><i class="fas fa-coins"></i></div>
-            <div class="card-label">
-                <i class="fas fa-tag"></i> Cost Of Goods Sold
-            </div>
-            <div class="card-value">KSh {{ current_balance|floatformat:2|default:"0.00" }}</div>
-            <div class="card-sub">Available for inventory & stock purchases</div>
-        </a>
+    {# ============================================================ #}
+    {# LEFT COLUMN — 80% : finance content                          #}
+    {# ============================================================ #}
+    <div class="dash-main">
 
-        <!-- Profit Balance Card -->
-        <a href="/companies/reports/" class="balance-card profit-balance">
-            <div class="card-icon"><i class="fas fa-chart-line"></i></div>
-            <div class="card-label">
-                <i class="fas fa-hand-holding-usd"></i> Profit + Commissions
-            </div>
-            <div class="card-value">KSh {{ current_profit_balance|floatformat:2|default:"0.00" }}</div>
-            <div class="card-sub">
-                Revenue + Commissions − COGS − Expenses
-            </div>
-        </a>
-    </div>
-    {% endif %}
-
-    <!-- ============================================
-         NAV ACTION CARDS
-         Desktop: 5 in one row
-         Mobile:  3 in row 1 · 2 in row 2 (50/50)
-    ============================================ -->
-    <div class="nav-actions-grid">
-
-        <!-- 1. Purchase Report -->
-        <a href="{% url 'epa_shop:finance-cogs-report' %}" class="nav-action-card cogs-action">
-            <div class="action-icon"><i class="fas fa-file-alt"></i></div>
-            <div class="action-content">
-                <div class="action-title">Purchases</div>
-                <p class="action-desc">Purchase report</p>
-            </div>
-            <div class="action-arrow"><i class="fas fa-chevron-right"></i></div>
-        </a>
-
-        <!-- 2. Expense Report -->
-        <a href="{% url 'companies:company-expenses-dashboard' %}" class="nav-action-card sales-action">
-            <div class="action-icon"><i class="fas fa-chart-bar"></i></div>
-            <div class="action-content">
-                <div class="action-title">Expenses</div>
-                <p class="action-desc">Expense report</p>
-            </div>
-            <div class="action-arrow"><i class="fas fa-chevron-right"></i></div>
-        </a>
-
-        <!-- 3. Revenue Report -->
-        <a href="{% url 'companies:company-reports-dashboard' %}" class="nav-action-card sales-action">
-            <div class="action-icon"><i class="fas fa-chart-bar"></i></div>
-            <div class="action-content">
-                <div class="action-title">Revenue</div>
-                <p class="action-desc">Revenue report</p>
-            </div>
-            <div class="action-arrow"><i class="fas fa-chevron-right"></i></div>
-        </a>
-
-        <!-- 4. Purchase (50% on mobile row 2) -->
-        <a href="{% url 'epa_shop:finance-purchase-create' %}" class="nav-action-card purchase-action">
-            <div class="action-icon"><i class="fas fa-plus"></i></div>
-            <div class="action-content">
-                <div class="action-title">Purchase</div>
-                <p class="action-desc">Add stock</p>
-            </div>
-            <div class="action-arrow"><i class="fas fa-chevron-right"></i></div>
-        </a>
-
-        <!-- 5. Payments (50% on mobile row 2) -->
-        <div class="dropdown expense-dropdown-wrap">
-            <button type="button"
-                    class="nav-action-card expense-action dropdown-toggle"
-                    data-bs-toggle="dropdown"
-                    aria-expanded="false">
-                <div class="action-icon"><i class="fas fa-plus"></i></div>
-                <div class="action-content">
-                    <div class="action-title">Payments</div>
-                    <p class="action-desc">Choose category</p>
+        <!-- ============================================
+             BALANCE CARDS — 2 IN ONE ROW
+        ============================================ -->
+        {% if user.role == 'company_admin' or user.role == 'company_manager' or user.role == 'super_admin' %}
+        <div class="balance-grid">
+            <a href="{% url 'epa_shop:finance-cogs-report' %}" class="balance-card cogs-balance">
+                <div class="card-icon"><i class="fas fa-coins"></i></div>
+                <div class="card-label">
+                    <i class="fas fa-tag"></i> Cost Of Goods Sold
                 </div>
-                <div class="action-arrow"><i class="fas fa-chevron-down"></i></div>
-            </button>
-            <ul class="dropdown-menu expense-dropdown-menu">
-                <li>
-                    <a class="dropdown-item" href="{% url 'companies:company-salaries-create' %}">
-                        <i class="fas fa-users text-success"></i>
-                        <span>Pay Salary</span>
-                    </a>
-                </li>
-                <li><hr class="dropdown-divider"></li>
-                <li>
-                    <a class="dropdown-item" href="{% url 'companies:company-rents-create' %}">
-                        <i class="fas fa-building text-primary"></i>
-                        <span>Pay Rent</span>
-                    </a>
-                </li>
-                <li><hr class="dropdown-divider"></li>
-                <li>
-                    <a class="dropdown-item" href="{% url 'companies:company-bills-create' %}">
-                        <i class="fas fa-file-invoice text-danger"></i>
-                        <span>Pay Bills</span>
-                    </a>
-                </li>
-                <li><hr class="dropdown-divider"></li>
-                <li>
-                    <a class="dropdown-item" href="{% url 'companies:company-general-create' %}">
-                        <i class="fas fa-shopping-cart text-info"></i>
-                        <span>General Expense</span>
-                    </a>
-                </li>
-            </ul>
-        </div>
-    </div>
+                <div class="card-value">KSh {{ current_balance|floatformat:2|default:"0.00" }}</div>
+                <div class="card-sub">Available for inventory & stock purchases</div>
+            </a>
 
-    <!-- ============================================
-         RECENT TRANSACTIONS TABLE
-    ============================================ -->
-    <div class="recent-tx-card">
-        <div class="recent-tx-header">
-            <h5>
-                <i class="fas fa-history"></i> Recent Transactions
-            </h5>
-            <a href="{% url 'epa_shop:all-transactions-records' %}" class="recent-tx-link">
-                View all <i class="fas fa-arrow-right"></i>
+            <a href="/companies/reports/" class="balance-card profit-balance">
+                <div class="card-icon"><i class="fas fa-chart-line"></i></div>
+                <div class="card-label">
+                    <i class="fas fa-hand-holding-usd"></i> Profit + Commissions
+                </div>
+                <div class="card-value">KSh {{ current_profit_balance|floatformat:2|default:"0.00" }}</div>
+                <div class="card-sub">Revenue + Commissions − COGS − Expenses</div>
             </a>
         </div>
-
-        <div class="table-responsive">
-            <table class="recent-tx-table">
-                <thead>
-                    <tr>
-                        <th>Date</th>
-                        <th>Type</th>
-                        <th>Reference</th>
-                        <th>Description</th>
-                        <th>Recorded By</th>
-                        <th class="text-end">Amount</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for tx in recent_transactions %}
-                    <tr>
-                        <td>
-                            <div class="tx-date">{{ tx.date|date:"M d, Y" }}</div>
-                            <div class="tx-time">{{ tx.date|date:"H:i" }}</div>
-                        </td>
-                        <td>
-                            <span class="tx-badge tx-badge-{{ tx.type_class }}">
-                                <i class="fas {{ tx.icon }}"></i>
-                                {{ tx.type_label }}
-                            </span>
-                        </td>
-                        <td>
-                            <span class="tx-ref">{{ tx.reference }}</span>
-                        </td>
-                        <td>
-                            <div class="tx-desc">{{ tx.description }}</div>
-                        </td>
-                        <td>
-                            {% if tx.user %}
-                                <div class="tx-user">
-                                    {{ tx.user.get_full_name|default:tx.user.username }}
-                                </div>
-                            {% else %}
-                                <span class="tx-muted">—</span>
-                            {% endif %}
-                        </td>
-                        <td class="text-end">
-                            <span class="tx-amount tx-amount-{{ tx.type_class }}">
-                                {{ tx.sign }} KSh {{ tx.amount|floatformat:2 }}
-                            </span>
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="6" class="tx-empty">
-                            <i class="fas fa-info-circle"></i>
-                            No transactions recorded yet.
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <!-- ============================================
-         BOTTOM QUICK LINKS
-    ============================================ -->
-    <div class="bottom-quick-links">
-        <a href="{% url 'companies:company-expenses-all' %}" class="btn btn-outline-secondary btn-sm">
-            <i class="fas fa-list"></i> All Expenses History
-        </a>
-
-        <a href="{% url 'epa_shop:finance-purchase-records' %}" class="btn btn-outline-secondary btn-sm">
-            <i class="fas fa-list"></i> All Purchases History
-        </a>
-        
-        {# Commissions — admins go company-wide, others go branch-scoped #}
-        {% if request.user.role == 'super_admin' or request.user.role == 'company_admin' %}
-        <a href="{% url 'treasury:company_commissions_list' company.id %}"
-        class="btn btn-outline-secondary btn-sm">
-            <i class="fas fa-list"></i> All Commissions History
-        </a>
-        {% elif treasury_branch %}
-        <a href="{% url 'treasury:commissions_list' company.id treasury_branch.id %}"
-        class="btn btn-outline-secondary btn-sm">
-            <i class="fas fa-list"></i> Branch Commissions History
-        </a>
-        {% else %}
-        <button class="btn btn-outline-secondary btn-sm" disabled
-                title="No branch available">
-            <i class="fas fa-list"></i> Commissions History
-        </button>
         {% endif %}
+
+        <!-- ============================================
+             NAV ACTION CARDS — 4 IN ONE ROW
+        ============================================ -->
+        <div class="nav-actions-grid">
+
+            <a href="{% url 'epa_shop:finance-cogs-report' %}" class="nav-action-card cogs-action">
+                <div class="action-icon"><i class="fas fa-file-alt"></i></div>
+                <div class="action-content">
+                    <div class="action-title">Purchases</div>
+                    <p class="action-desc">Purchase report</p>
+                </div>
+                <div class="action-arrow"><i class="fas fa-chevron-right"></i></div>
+            </a>
+
+            <a href="{% url 'companies:company-expenses-dashboard' %}" class="nav-action-card sales-action">
+                <div class="action-icon"><i class="fas fa-chart-bar"></i></div>
+                <div class="action-content">
+                    <div class="action-title">Expenses</div>
+                    <p class="action-desc">Expense report</p>
+                </div>
+                <div class="action-arrow"><i class="fas fa-chevron-right"></i></div>
+            </a>
+
+            <a href="{% url 'companies:company-reports-dashboard' %}" class="nav-action-card sales-action">
+                <div class="action-icon"><i class="fas fa-chart-bar"></i></div>
+                <div class="action-content">
+                    <div class="action-title">Revenue</div>
+                    <p class="action-desc">Revenue report</p>
+                </div>
+                <div class="action-arrow"><i class="fas fa-chevron-right"></i></div>
+            </a>
+
+            <a href="{% url 'epa_shop:finance-purchase-create' %}" class="nav-action-card purchase-action">
+                <div class="action-icon"><i class="fas fa-plus"></i></div>
+                <div class="action-content">
+                    <div class="action-title">Purchase</div>
+                    <p class="action-desc">Add stock</p>
+                </div>
+                <div class="action-arrow"><i class="fas fa-chevron-right"></i></div>
+            </a>
+
+        </div>
+
+        <!-- ============================================
+             RECENT TRANSACTIONS TABLE
+        ============================================ -->
+        <div class="recent-tx-card">
+            <div class="recent-tx-header">
+                <h5><i class="fas fa-history"></i> Recent Transactions</h5>
+                <a href="{% url 'epa_shop:all-transactions-records' %}" class="recent-tx-link">
+                    View all <i class="fas fa-arrow-right"></i>
+                </a>
+            </div>
+
+            <div class="table-responsive">
+                <table class="recent-tx-table">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Type</th>
+                            <th>Reference</th>
+                            <th>Description</th>
+                            <th>Recorded By</th>
+                            <th class="text-end">Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for tx in recent_transactions %}
+                        <tr>
+                            <td>
+                                <div class="tx-date">{{ tx.date|date:"M d, Y" }}</div>
+                                <div class="tx-time">{{ tx.date|date:"H:i" }}</div>
+                            </td>
+                            <td>
+                                <span class="tx-badge tx-badge-{{ tx.type_class }}">
+                                    <i class="fas {{ tx.icon }}"></i>
+                                    {{ tx.type_label }}
+                                </span>
+                            </td>
+                            <td><span class="tx-ref">{{ tx.reference }}</span></td>
+                            <td><div class="tx-desc">{{ tx.description }}</div></td>
+                            <td>
+                                {% if tx.user %}
+                                    <div class="tx-user">
+                                        {{ tx.user.get_full_name|default:tx.user.username }}
+                                    </div>
+                                {% else %}
+                                    <span class="tx-muted">—</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end">
+                                <span class="tx-amount tx-amount-{{ tx.type_class }}">
+                                    {{ tx.sign }} KSh {{ tx.amount|floatformat:2 }}
+                                </span>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="6" class="tx-empty">
+                                <i class="fas fa-info-circle"></i>
+                                No transactions recorded yet.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
     </div>
+
+    {# ============================================================ #}
+    {# RIGHT COLUMN — 20% : ALL QUICK ACTIONS + PAYMENTS            #}
+    {# ============================================================ #}
+    <aside class="dash-side">
+
+        <div class="card">
+            <div class="card-header"><h6 class="mb-0"><i class="fas fa-bolt"></i> Quick Actions</h6></div>
+            <div class="card-body">
+                <div class="quick-actions">
+                    <a href="{% url 'epa_shop:finance-cogs-report' %}" class="btn btn-info btn-sm">
+                        <i class="fas fa-file-alt"></i> <span>Purchases Report</span>
+                    </a>
+                    <a href="{% url 'companies:company-expenses-dashboard' %}" class="btn btn-danger btn-sm">
+                        <i class="fas fa-chart-bar"></i> <span>Expenses Report</span>
+                    </a>
+                    <a href="{% url 'companies:company-reports-dashboard' %}" class="btn btn-success btn-sm">
+                        <i class="fas fa-chart-line"></i> <span> Revenue Report</span>
+                    </a>
+                    <a href="{% url 'epa_shop:finance-purchase-create' %}" class="btn btn-primary btn-sm">
+                        <i class="fas fa-plus"></i> <span> New Purchase</span>
+                    </a>
+
+                    {# Payments dropdown — moved from left column #}
+                    <div class="dropdown expense-dropdown-wrap">
+                        <button type="button"
+                                class="payments-toggle"
+                                data-bs-toggle="dropdown"
+                                aria-expanded="false">
+                            <span class="pay-left">
+                                <i class="fas fa-money-bill-wave"></i>
+                                <span> Make Payments</span>
+                            </span>
+                            <i class="fas fa-chevron-down pay-caret"></i>
+                        </button>
+                        <ul class="dropdown-menu expense-dropdown-menu">
+                            <li>
+                                <a class="dropdown-item" href="{% url 'companies:company-salaries-create' %}">
+                                    <i class="fas fa-users text-success"></i>
+                                    <span>Pay Salary</span>
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'companies:company-rents-create' %}">
+                                    <i class="fas fa-building text-primary"></i>
+                                    <span>Pay Rent</span>
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'companies:company-bills-create' %}">
+                                    <i class="fas fa-file-invoice text-danger"></i>
+                                    <span>Pay Bills</span>
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li>
+                                <a class="dropdown-item" href="{% url 'companies:company-general-create' %}">
+                                    <i class="fas fa-shopping-cart text-info"></i>
+                                    <span>General Expense</span>
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <a href="{% url 'epa_shop:all-transactions-records' %}" class="btn btn-secondary btn-sm">
+                        <i class="fas fa-history"></i> <span>Transaction Records</span>
+                    </a>
+                    <a href="{% url 'companies:company-expenses-all' %}" class="btn btn-outline-secondary btn-sm">
+                        <i class="fas fa-list"></i> <span>Expenses History</span>
+                    </a>
+                    <a href="{% url 'epa_shop:finance-purchase-records' %}" class="btn btn-outline-secondary btn-sm">
+                        <i class="fas fa-list"></i> <span>Purchases History</span>
+                    </a>
+                    {% if request.user.role == 'super_admin' or request.user.role == 'company_admin' %}
+                    <a href="{% url 'treasury:company_commissions_list' company.id %}"
+                       class="btn btn-outline-secondary btn-sm">
+                        <i class="fas fa-list"></i> <span>Commissions History</span>
+                    </a>
+                    {% elif treasury_branch %}
+                    <a href="{% url 'treasury:commissions_list' company.id treasury_branch.id %}"
+                       class="btn btn-outline-secondary btn-sm">
+                        <i class="fas fa-list"></i> <span>Branch Commissions</span>
+                    </a>
+                    {% else %}
+                    <button class="btn btn-outline-secondary btn-sm" disabled title="No branch available">
+                        <i class="fas fa-list"></i> <span>Commissions History</span>
+                    </button>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+    </aside>
 
 </div>
 {% endblock %}
